@@ -391,7 +391,17 @@
         var b = document.createElement('button');
         b.className = 'icon-btn';
         b.innerHTML = window.icon(a.icon, 22);
-        b.onclick = a.onClick;
+        if (a.dl && a.dl.url) {
+          /* 带下载任务的按钮：只写 data-*，点击交给 document 上的事件委托。
+             为什么不直接 onclick：这块工具栏会被 appendChannel/DL 反复重建，
+             任何一次重建都可能把绑好的 onclick 弄丢，表现就是「点了没反应」。 */
+          b.setAttribute('data-dl', a.dl.url);
+          b.setAttribute('data-n', a.dl.name || 'download');
+          b.setAttribute('aria-label', window.I18n.t('下载'));
+          b.title = window.I18n.t('下载');
+        } else {
+          b.onclick = a.onClick;
+        }
         box.appendChild(b);
       });
       /* 通道按钮必须排在下载按钮**之前**：下载按钮在右边（末尾），
@@ -1979,6 +1989,30 @@
     function endPull() { pulling = false; decided = false; xHost = null; }
     view.addEventListener('touchend', endPull, { passive: true });
     view.addEventListener('touchcancel', endPull, { passive: true });
+
+    /*
+      下载委托：**唯一**的下发口。
+
+      发布页的附件行和右上角「下载」图标都只带 data-dl / data-n，
+      处理函数统一在这里取（window.Pages.releaseDownloadFrom）。
+
+      为什么不再逐个 onclick 绑：页面内容会被翻译回填、骨架屏重绘、
+      路由复用容器，重刷一次新节点上就没有处理函数了 —— 用户看到的是
+      「点了没提示、也没效果」，而且连报错都不会有。挂在 document 上，
+      DOM 怎么变都不影响点击。
+
+      捕获阶段 + stopPropagation：避免同一次点击又触发别的委托
+      （比如 a[target=_blank] 那条把 Release 附件当外链丢给浏览器）。
+    */
+    document.addEventListener('click', function (e) {
+      var el = e.target && e.target.closest ? e.target.closest('[data-dl]') : null;
+      if (!el) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (window.Pages && typeof window.Pages.releaseDownloadFrom === 'function') {
+        window.Pages.releaseDownloadFrom(el);
+      }
+    }, true);
 
     // 兜底委托：任何带 data-go / data-p 的元素都能导航
     // 用标记位去重，已单独绑定 onclick 的元素不会重复触发

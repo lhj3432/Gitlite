@@ -58,6 +58,56 @@
     return false;
   }
 
+  /* ── 发布页下载：唯一入口 ──
+
+     为什么要抽成一个函数、并且**不再依赖给元素逐个 onclick**：
+
+     用户反馈「点右上角下载图标或点附件，没有任何提示，也没有任何效果」。
+     这种情况只有一种解释 —— 点击根本没进到处理函数里。而页面里的按钮是
+     渲染完之后再 `b.onclick = ...` 绑上去的，只要这块 DOM 后来被谁重刷过
+     （翻译回填、骨架屏重绘、路由复用容器），新节点就是一张白纸，点了没反应，
+     而且连报错都没有。
+
+     所以改成：按钮只带 data-* 属性，真正的处理统一挂在 document 上做事件
+     委托（见 app.js 的 delegatedDownload）。DOM 怎么重刷都不会丢处理函数。
+
+     另外所有分支都保证「至少给一句话」：以前失败是直接 return，用户看到
+     的就是按钮坏了。 */
+  function releaseDownloadFrom(el) {
+    var UIi = window.UI, Ni = window.Native;
+    try {
+      var url = el.getAttribute('data-dl');
+      var name = el.getAttribute('data-n') || 'download';
+      var tag = el.getAttribute('data-tag') || '';
+      if (!url) { UIi.toast('这条下载没有地址'); return true; }
+      if (/\.apk$/i.test(name)) {
+        if (installTracked(url, name, tag, name, el.getAttribute('data-repo'))) {
+          UIi.toast(window.I18n.t('开始下载 ') + name);
+          return true;
+        }
+      }
+      if (!Ni || typeof Ni.download !== 'function') {
+        UIi.toast('下载器不可用（原生桥未就绪）');
+        return true;
+      }
+      if (Ni.download(url, name, Ni.authHeaders ? Ni.authHeaders() : null, 'release')) {
+        UIi.toast(window.I18n.t('开始下载 ') + name);
+        return true;
+      }
+      UIi.toast('下载器不可用，已改为在浏览器打开');
+      if (Ni.openExternal) Ni.openExternal(url);
+      else window.open(url, '_blank');
+      return true;
+    } catch (e) {
+      /* 出了异常也必须让用户看见，不能静默 */
+      try { UIi.toast('下载出错：' + (e && e.message ? e.message : e)); } catch (e2) { }
+      return true;
+    }
+  }
+  /* app.js 的事件委托从这里取处理函数 */
+  window.Pages = window.Pages || {};
+  window.Pages.releaseDownloadFrom = releaseDownloadFrom;
+
   /* 正文渲染：有官方渲染好的 HTML 就用它（类型、宽高都是现成的），
    * 没有（老缓存、接口没给）就退回自己渲染 Markdown —— 行为与以前一致。 */
   function mountBody(el, it, full) {
@@ -1106,8 +1156,10 @@
           '<div class="card"><div class="md" style="padding:14px" id="rbody"></div></div>' +
           (rel.assets && rel.assets.length ? '<div class="section-title">' + window.icon('package', 14) + ' 附件（' + rel.assets.length + '）</div><div class="list">' +
             rel.assets.map(function (a) {
-              /* data-repo：来源钉死在这一行上，点它就只会绑这个仓库 */
-              return '<button class="list-row" data-dl="' + U.esc(a.browser_download_url) + '" data-n="' + U.esc(a.name) + '" data-repo="' + U.esc(full) + '">' +
+              /* data-repo：来源钉死在这一行上，点它就只会绑这个仓库
+                 data-tag：安装包记来源时要用；处理函数由 document 上的
+                 事件委托统一负责（见 releaseDownloadFrom 的注释） */
+              return '<button type="button" class="list-row" data-dl="' + U.esc(a.browser_download_url) + '" data-n="' + U.esc(a.name) + '" data-tag="' + U.esc(rel.tag_name || '') + '" data-repo="' + U.esc(full) + '">' +
                 window.icon('package', 16) +
                 '<span class="row-main"><span class="row-title mono tiny">' + U.esc(a.name) + '</span>' +
                 '<span class="row-desc">' + U.bytes(a.size) + ' · 下载 ' + U.num(a.download_count) + ' 次</span></span></button>';
@@ -1116,36 +1168,24 @@
         if (window.UI) UI.noticeRefresh(UI.$('#rbody', host));
         /* 指纹由发布者写进说明正文（Markdown 表格），这里原样渲染即可 ——
            不再额外插一张 App 猜出来的「校验信息」卡片。 */
-        UI.$$('[data-dl]', host).forEach(function (b) {
-          b.onclick = function () {
-            var url = b.getAttribute('data-dl'), name = b.getAttribute('data-n');
-            /* APK 附件：直接下载并拉起系统安装器（应用库已删除，
-               不再记来源）。其它类型（zip / tar.gz / 校验文件）照旧只下载。 */
-            if (/\.apk$/i.test(name || '')) {
-              if (installTracked(url, name, rel.tag_name, name,
-                    b.getAttribute('data-repo'))) {
-                UI.toast(window.I18n.t('开始下载 ') + name);
-                return;
-              }
-            }
-            // 带认证头：私有仓库的资产、以及 API 返回的下载链接都需要 Authorization
-            // Release 附件统一落 GitLite/release
-            var ok = window.Native.download(url, name, window.Native.authHeaders(), 'release');
-            if (ok) UI.toast(window.I18n.t('开始下载 ') + name);
-            /* 以前这里失败是**一声不吭**的：点了没反应，也没有任何提示，
-               用户只能以为按钮坏了。现在至少说清楚「没开始」并给一条退路。 */
-            else UI.toast('下载器不可用，已改为在浏览器打开');
-          };
-        });
+        /* 附件不再逐个绑 onclick：按钮上带 data-*，点击由 document 上的
+           事件委托处理（app.js delegatedDownload → releaseDownloadFrom）。
+           这样这块 DOM 被翻译回填或重绘之后，点击照样有效。 */
         window.App.setActions([{
-          icon: 'download', onClick: function () {
-            if (!rel.tarball_url) return;
-            // 源码包同样来自 Release → GitLite/release
-            var name = (rel.tag_name || 'source') + '.tar.gz';
-            var ok = window.Native.download(rel.tarball_url, name,
-                  window.Native.authHeaders(), 'release');
-            if (ok) UI.toast(window.I18n.t('开始下载 ') + name);
-            else window.open(rel.tarball_url, '_blank');
+          icon: 'download',
+          dl: rel.tarball_url
+            ? { url: rel.tarball_url, name: (rel.tag_name || 'source') + '.tar.gz' }
+            : null,
+          onClick: function () {
+            if (!rel.tarball_url) { UI.toast('这条发布没有源码包地址'); return; }
+            releaseDownloadFrom({
+              getAttribute: function (k) {
+                if (k === 'data-dl') return rel.tarball_url;
+                if (k === 'data-n') return (rel.tag_name || 'source') + '.tar.gz';
+                if (k === 'data-tag') return rel.tag_name || '';
+                return null;
+              }
+            });
           }
         }]);
       }).catch(function (e) {

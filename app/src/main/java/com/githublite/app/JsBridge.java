@@ -4081,6 +4081,10 @@ public class JsBridge {
     private boolean tryAssetStream(String url, String name, String headersJson,
                                    String category, boolean autoInstall) {
         if (!isGithubAssetUrl(url)) return false;
+        /* 先给一句原生 Toast：万一网页那边没弹出来（页面被重刷、WebView 的
+           JS 出了异常），用户至少知道「点了有用、正在下」，而不是面对一个
+           毫无反应的按钮。 */
+        toast("开始下载：" + name);
         final java.util.List<String> cands =
                 new java.util.ArrayList<>(candidateUrls(url, DownloadChannels.isMirrorable(url)));
         /* 公开内容镜像匿名就能取；私有内容镜像必然 404，直接放弃镜像省时间 */
