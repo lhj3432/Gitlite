@@ -1108,6 +1108,57 @@
     });
   }
 
+  /* ------------------------------------------------------------
+   * 下载仓库里的单个文件（长按菜单里的「下载此文件」）
+   *
+   * 老实现拼的是
+   *   raw.githubusercontent.com/{owner}/{repo}/{ref}/{path}
+   * 有两个致命伤，正是「这个功能点了没反应 / 下下来是坏的」的根因：
+   *
+   *   1) **私有仓库一律 404**。raw 这个域名不认 Authorization ——
+   *      给它一个 Bearer 令牌也没用，GitHub 仍然按「匿名访问私有内容」处理。
+   *      而用户手里的仓库多半是私有的，于是这个菜单项在自建库上等于废掉。
+   *   2) **分支名带斜杠就拼坏**。旧代码用 encodeURIComponent('feat/x')，
+   *      得到 feat%2Fx，而 raw 把 %2F 当字面量，路径根本对不上 → 404。
+   *
+   * 现在按仓库可见性分两条路，都是官方支持的做法：
+   *   · 私有 → api.github.com/repos/{r}/contents/{path}?ref={ref}
+   *            + `Accept: application/vnd.github.raw`
+   *            原生侧会「首跳带令牌，跳去签名地址前把令牌摘掉」
+   *   · 公开 → 继续用 raw 域名，且**不带令牌**（令牌只该发给 API 主机）
+   * ref 与 path 都按「路径段」编码，斜杠保留原样。
+   * ------------------------------------------------------------ */
+  function downloadRepoEntry(repo, ref, fpath, entry) {
+    var name = (entry && entry.name) || fpathBase(fpath) || 'download';
+    var rawUrl = 'https://raw.githubusercontent.com/' + repo.full_name + '/' +
+      encodePath(ref) + '/' + encodePath(fpath);
+    var apiUrl = 'https://api.github.com/repos/' + repo.full_name + '/contents/' +
+      encodePath(fpath) + '?ref=' + encodeURIComponent(ref);
+
+    /* 只有私有仓库才需要令牌；公开仓库带上令牌反而把凭据多送一份给非 API 主机 */
+    var headers = null;
+    if (repo.private && window.Native && typeof window.Native.authHeaders === 'function') {
+      headers = window.Native.authHeaders();
+      if (headers) headers.Accept = 'application/vnd.github.raw';
+    }
+    var url = headers ? apiUrl : rawUrl;
+
+    if (window.Native && typeof window.Native.download === 'function') {
+      /* 不传 category：仓库文件就落在 Download/GitLite/ 根下，
+         以前传的是 'file'，会在下载目录里平白多出一层 file/ 子文件夹。 */
+      if (window.Native.download(url, name, headers)) {
+        UI.toast(window.I18n.t('开始下载 ') + name);
+        return;
+      }
+    }
+    /* 没有原生下载能力时（网页里调试、或桥上缺方法）退回浏览器打开 raw 地址 */
+    if (window.NativeBridge && typeof window.NativeBridge.openExternal === 'function') {
+      window.NativeBridge.openExternal(rawUrl);
+    } else {
+      window.open(rawUrl, '_blank');
+    }
+  }
+
   function bindFileLongPress(repo, ref, entries, box) {
     if (!window.UI || typeof window.UI.bindLongPress !== 'function') return;
     var canWrite = window.Session.isLogin && canPush(repo);
@@ -1151,14 +1202,7 @@
         return window.Router.go(refUrl(repo, isDir ? 'tree' : 'blob', fpath, ref));
       }
       if (k === 'dl') {
-        var raw = 'https://raw.githubusercontent.com/' + repo.full_name + '/' +
-          encodeURIComponent(ref) + '/' + encodePath(fpath);
-        if (window.Native && window.Native.download) {
-          if (window.Native.download(raw, entry.name, window.Native.authHeaders(), 'file')) {
-            return UI.toast(window.I18n.t('开始下载 ') + entry.name);
-          }
-        }
-        window.open(raw, '_blank');
+        downloadRepoEntry(repo, ref, fpath, entry);
         return null;
       }
       if (k === 'ren') return openPathSheet(repo, ref, entry, fpath, isDir, 'ren', el);

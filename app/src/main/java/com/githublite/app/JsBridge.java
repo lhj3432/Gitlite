@@ -7607,6 +7607,16 @@ public class JsBridge {
         String h = DownloadChannels.hostOf(url);
         if (h == null) return false;
         if ("raw.githubusercontent.com".equals(h)) return true;
+        /*
+         * 私有仓库的单个文件拿不到 raw 域名（那个域名不认 Authorization，
+         * 带令牌也一律 404），前端会改走官方 contents / git-blobs 接口 +
+         * `Accept: application/vnd.github.raw`。这类地址同样属于「单个小文件」，
+         * 应该走直取，而不是被丢进为 Release 大文件准备的多通道下载。
+         */
+        if ("api.github.com".equals(h)) {
+            String lc = url.toLowerCase(java.util.Locale.US);
+            return lc.contains("/contents/") || lc.contains("/git/blobs/");
+        }
         if (!"github.com".equals(h)) return false;
         String lc = url.toLowerCase(java.util.Locale.US);
         return lc.contains("/raw/") || lc.contains("/blob/");
@@ -7654,7 +7664,20 @@ public class JsBridge {
 
                 /* 直连被本机 DNS/hosts 劫持到 127.0.0.1 时，自动换加速通道。
                    以前这里只直连一次，失败就把那句 localhost 错误原样弹出来。 */
-                Http.RawResponse r = fetchWithMirrorFallback(url, headers, "*/*");
+                Http.RawResponse r;
+                if ("api.github.com".equals(DownloadChannels.hostOf(url))) {
+                    /*
+                     * 私有仓库文件走的是 API：首跳要带令牌，但 GitHub 会 302 到
+                     * 一段**带签名的对象存储地址**。若照直连那条路每跳都带着
+                     * Authorization，签名地址会收到一个它不认识的 Bearer 而报
+                     * 400/403 —— 和 Actions 日志当时踩的是同一个坑。
+                     * 所以这里用「首跳带凭据、离开 api.github.com 就摘掉」的取法，
+                     * 并且不走镜像（镜像没有用户的令牌，私有内容它取不到）。
+                     */
+                    r = Http.requestLogs(url, headers);
+                } else {
+                    r = fetchWithMirrorFallback(url, headers, "*/*");
+                }
                 if (r == null || r.code < 200 || r.code >= 300) {
                     reason = r == null
                             ? "直连与加速通道都连不上（本机可能把 raw.githubusercontent.com 解析到了 127.0.0.1，请检查 hosts / VPN）"
