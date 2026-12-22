@@ -699,7 +699,7 @@
         ? (probe.fallback
           ? probe.custom + window.I18n.t("（取不到，暂用内置默认）")
           : probe.custom)
-        : window.I18n.t("默认（cli/cli 的 Release 附件）");
+        : window.I18n.t("默认（本项目的 Release 附件）");
 
       var body =
         '<div class="ch-tip">' + window.I18n.t("共 ") + rows.length + window.I18n.t(" 条通道。点一条可以改地址或名字，右侧垃圾桶直接删掉；改完下一轮测速立刻按新清单走。") +

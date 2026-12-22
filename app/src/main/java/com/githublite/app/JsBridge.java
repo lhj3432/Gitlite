@@ -4677,8 +4677,16 @@ public class JsBridge {
      * 换成 Release 附件直链：这是所有镜像的标准用法，成功率天差地别。
      * 文件约 1MB，读满 64KB 就够算速度了。
      */
+    /* 默认样本 = **本项目自己的 Release 附件**。
+     *
+     * 以前借的是 cli/cli 的附件：能测，但尺子握在别人手里 —— 上游哪天清掉
+     * 旧版本附件、或者把它挪走，全app 的测速会同时变哑，而用户看到的却是
+     * 「我的通道全挂了」。改成自己的附件后，它和这个 App 同生共死：
+     * 只要还有一个能装上的安装包，就还有一把能用的尺子。
+     * 文件约 1.2MB，读 64KB 就够算速度，不会真的把整包拉一遍。
+     */
     private static final String PROBE_TARGET =
-            "https://github.com/cli/cli/releases/download/v2.40.0/gh_2.40.0_linux_amd64.tar.gz";
+            "https://github.com/lhj3432/Gitlite/releases/download/v1.2.21/GitLite-1.2.21-arm64-v8a.apk";
     /**
      * 备用靶标：主靶标取不到时按顺序试。
      *
@@ -4695,7 +4703,8 @@ public class JsBridge {
      */
     private static final String[] PROBE_TARGETS = {
             PROBE_TARGET,
-            /* gh 3.0 的附件同样长期存在，且体积中等（约 10MB），读 1MB 足够 */
+            /* 备用仍然是别人的老附件：自有附件万一被删（换 tag、清 Release），
+               还有两条十几年的老链接兜底，不至于整块功能变哑 */
             "https://github.com/cli/cli/releases/download/v2.63.2/gh_2.63.2_linux_amd64.tar.gz",
             /* jq 的静态二进制，约 4MB，十几年的老附件，几乎不会消失 */
             "https://github.com/stedolan/jq/releases/download/jq-1.6/jq-linux64",
@@ -4704,13 +4713,13 @@ public class JsBridge {
     };
     /* ================= 用户自定义测速样本 =================
      *
-     * 「尺子」以前写死在代码里：主靶标 cli/cli 的 Release 附件 + 三个备用。
+     * 「尺子」以前写死在代码里：主靶标（现在是本项目自己的 Release 附件）+ 三个备用。
      * 问题是它握在我们手里 —— 哪天那个附件被上游删了、或者你所在的网络
      * 独独对它不友好（只有它慢，别的通道都正常），面板就会一片「不可用」，
      * 而用户手里明明有一条能跑满的通道，只是没有一把合适的尺子。
      *
      * 所以开放一个可选的自定义样本地址：填了就优先拿它当靶标，
-     * 留空则回落到内置那四个。自定义的地址取不到时（404 / 超时 / 不是文件），
+     * 留空则回落到内置那四个（首个即本项目附件）。自定义的地址取不到时（404 / 超时 / 不是文件），
      * **自动退回内置靶标**并在面板上标一句，绝不让整个面板集体判死。
      *
      * 存档键 ch_probe_url 与下载目录同一个 SharedPreferences（GitLite_dl），

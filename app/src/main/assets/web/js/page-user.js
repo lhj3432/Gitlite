@@ -1555,6 +1555,8 @@ var ed = UI.$('#edit', host);
         '<div class="section"></div>' +
         '<div class="set-group">' +
         setItem('globe', L('settings.lang'), langText(), 'lang') +
+        setItem('globe', window.I18n.t('翻译引擎管理'), trEngineText(), 'trmgr') +
+        setItem('pulse', window.I18n.t('通道管理'), chChannelText(), 'chmgr') +
         '</div>' +
         /* 「关于」也挪到「我的」页、设置按钮下方 —— 设置页只留真正会被调整的
            取值项（外观 / 字体 / 下载位置 / 语言 …），「配额」「关于」这类
@@ -1610,6 +1612,14 @@ var ed = UI.$('#edit', host);
             { key: 'profile', label: L('settings.startTab.profile'), icon: 'person' }
           ], s.startTab, function (v) { window.Store.set('startTab', v); window.Router.reload(); });
           if (k === 'lang') { if (window.I18n && window.I18n.chooseSheet) return window.I18n.chooseSheet(); return UI.toast(window.I18n.t('当前版本不支持')); }
+          if (k === 'trmgr') {
+            if (window.GhTranslator && window.GhTranslator.manage) return window.GhTranslator.manage();
+            return UI.toast(window.I18n.t('当前版本不支持'));
+          }
+          if (k === 'chmgr') {
+            if (window.App && window.App.openChannelManager) return window.App.openChannelManager();
+            return UI.toast(window.I18n.t('当前版本不支持'));
+          }
           /* quota / about 两个入口已挪到「我的」页（设置按钮下方） */
         };
       });
@@ -1875,6 +1885,49 @@ var ed = UI.$('#edit', host);
     return { root: 'GitLite', path: 'Download/GitLite', label: '',
              mode: 'download', custom: false, isDefault: true, has: false };
   }
+  /* ---- 设置页里「翻译引擎管理」「通道管理」两行的副标题 ----
+   *
+   * 这两块原来只能从各自的入口进：翻译引擎要先进翻译菜单，通道管理要先进
+   * 下载页右上角。设置页是「所有能调的东西的总目录」，缺了它们就得靠记性。
+   * 副标题不写「点进去管理」这种废话，直接给当前状态 —— 不看也知道现在
+   * 第一顺位是谁、一共几条通道。
+   */
+  function trEngineText() {
+    try {
+      var T = window.GhTranslator;
+      if (!T || !T._order) return '';
+      var ord = T._order() || [];
+      var off = (T._off && T._off()) || [];
+      var first = ord.length ? (((T.engines || {})[ord[0]] || {}).label || ord[0]) : window.I18n.t('无可用引擎');
+      /* 片段式拼接在英文里会拼出「·  · 」这种鬼东西：整句带占位符再替换，
+         中文 / 英文各自的语序和分隔符都在词条里，不在代码里 */
+      var out = window.I18n.t('自动优先 {0}').replace('{0}', first);
+      if (off.length) out += window.I18n.t('（已停用 {0} 个）').replace('{0}', off.length);
+      return out;
+    } catch (e) { return ''; }
+  }
+
+  function chChannelText() {
+    try {
+      var NB = window.NativeBridge;
+      if (!NB) return '';
+      var cur = '';
+      try { cur = NB.getChannel() || ''; } catch (e) {
+     }
+      var list = [];
+      try { list = JSON.parse(NB.channelsJson() || '[]') || []; } catch (e) {
+     }
+      var name = window.I18n.t('自动（最快）');
+      if (cur && cur !== 'auto') {
+        name = cur;
+        list.forEach(function (r) {
+          if (r.id === cur || r.prefix === cur) name = r.label;
+        });
+      }
+      return name + window.I18n.t('· 共 {0} 条').replace('{0}', list.length);
+    } catch (e) { return ''; }
+  }
+
   function dlDirText() { return dlDirInfo().path; }
   function dlDirSheet() {
     var info = dlDirInfo();
