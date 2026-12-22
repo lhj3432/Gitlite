@@ -1237,6 +1237,14 @@ var ed = UI.$('#edit', host);
           '<button class="set-row" id="clearcache"><span class="ico">' + window.icon('trash', 16) + '</span>' +
           '<span class="k">' + L('settings.cache') + '</span></button>' +
           setRow('gear', L('me.settings'), '/settings') +
+          /* 「API 配额」「关于」从设置页挪到这里（设置按钮下方）：
+             这两项都是打开看一眼就关的东西，不是需要来回调的设置项，
+             挤在设置页里只是让那一屏更长。 */
+          '<button class="set-row" id="myquota"><span class="ico">' + window.icon('graph', 16) + '</span>' +
+          '<span class="k">' + L('settings.quota') + '</span>' + window.icon('chevron-right', 16) + '</button>' +
+          '<button class="set-row" id="myabout"><span class="ico">' + window.icon('info', 16) + '</span>' +
+          '<span class="k">' + L('settings.about') + '</span>' +
+          '<span class="v">v' + U.esc(appVer()) + '</span>' + window.icon('chevron-right', 16) + '</button>' +
         '</div>';
         // data-go 由 app.js 全局委托处理
         starCount(u.login).then(function (n) {
@@ -1259,6 +1267,10 @@ var ed = UI.$('#edit', host);
         if (ev) ev.onclick = function () {
           if (window.RepoTools) window.RepoTools.events(u.login);
         };
+        var qb = UI.$('#myquota', host);
+        if (qb) qb.onclick = function () { quota(host); };
+        var ab = UI.$('#myabout', host);
+        if (ab) ab.onclick = function () { about(); };
         var ea = UI.$('#editavatar', host);
         if (ea) ea.onclick = function () {
           UI.confirm(window.I18n.t('更换头像'),
@@ -1494,7 +1506,6 @@ var ed = UI.$('#edit', host);
          顶栏会一直停在旧语言。每次 render 刷一次最省事。 */
       P.settings.title = L('settings.title');
       var s = window.Store.settings || window.Store.load();
-      var ver = 'v' + appVer();
       var themeText = { auto: L('settings.appearance.auto'), light: L('settings.appearance.light'), dark: L('settings.appearance.dark') }[s.theme];
       host.innerHTML =
         '<div class="set-group">' +
@@ -1543,20 +1554,11 @@ var ed = UI.$('#edit', host);
         */
         '<div class="section"></div>' +
         '<div class="set-group">' +
-        /* 「清除缓存」按用户要求挪到「我的」页、设置按钮正上方（见 P.profile）——
-           它其实不是「设置」，是个动作；放在一屏都是取值项的设置页里反而扎眼。 */
-        setItem('graph', L('settings.quota'), '', 'quota') +
-        '</div>' +
-        '<div class="section"></div>' +
-        '<div class="set-group">' +
         setItem('globe', L('settings.lang'), langText(), 'lang') +
         '</div>' +
-        '<div class="section"></div>' +
-        '<div class="set-group">' +
-        /* 按用户要求删除了「检查更新」这一行（连同它下面解释版本号规则的说明）：
-           本版 App 不再检测更新，设置里也不该留一个点了没用的入口。 */
-        setItem('info', L('settings.about'), ver, 'about') +
-        '</div>' +
+        /* 「关于」也挪到「我的」页、设置按钮下方 —— 设置页只留真正会被调整的
+           取值项（外观 / 字体 / 下载位置 / 语言 …），「配额」「关于」这类
+           「看一眼就走」的信息归到「我的」更顺手。 */
         '<div class="section"></div>' +
         (window.Session.isLogin ?
           /* 用着内置令牌时也要给「登录」入口 —— 否则用户没法换成自己的
@@ -1608,8 +1610,7 @@ var ed = UI.$('#edit', host);
             { key: 'profile', label: L('settings.startTab.profile'), icon: 'person' }
           ], s.startTab, function (v) { window.Store.set('startTab', v); window.Router.reload(); });
           if (k === 'lang') { if (window.I18n && window.I18n.chooseSheet) return window.I18n.chooseSheet(); return UI.toast(window.I18n.t('当前版本不支持')); }
-          if (k === 'quota') return quota(host);
-          if (k === 'about') return about();
+          /* quota / about 两个入口已挪到「我的」页（设置按钮下方） */
         };
       });
       var lg = UI.$('#logout', host);
@@ -1964,8 +1965,12 @@ var ed = UI.$('#edit', host);
 
   function quota(host) {
     window.API.rateLimit().then(function (r) {
-      var d = r.data && r.data.rate;
-      if (!d) return UI.toast(window.I18n.t("无法获取配额"));
+      /* 官方 /rate_limit 同时给 rate（主接口）和 resources.core，两者一般一样；
+         以前只读 .rate，一旦那个字段缺失（或代理层裁过响应）就只弹一句
+         「无法获取配额」，面板连标题都不出 —— 用户看到的是「点了没反应」。
+         现在按 rate → resources.core 依次兜底。 */
+      var d = (r.data && (r.data.rate || (r.data.resources && r.data.resources.core)));
+      if (!d || d.limit == null) return UI.toast(window.I18n.t("无法获取配额"));
       UI.sheet({
         title: window.I18n.t("API 配额"),
         body: '<div class="card" style="padding:14px">' +

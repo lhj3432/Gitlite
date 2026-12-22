@@ -20,7 +20,23 @@
   'use strict';
 
   var T = function (s) { return window.I18n.t(s); };
-  var esc = function (s) { return window.U.esc(s == null ? '' : String(s)); };
+  /* 工具对象的全局名是 window.Util —— 这里原来写成 window.U，
+     而 window.U 根本不存在（各页面文件里的 `var U = window.Util` 是模块内
+     局部别名）。后果是这一整个文件里每个走 esc() 的面板在渲染时都会抛
+     TypeError，而且异常发生在 .then 里 → 被 .catch 再吞一次 →
+     界面永远停在骨架屏上（「最近动态」点了没内容就是这么来的）。
+     统一走 window.Util，并且再兜一层：取不到就原样返回字符串，绝不抛。 */
+  var util = function () { return window.Util || window.U || null; };
+  var esc = function (s) {
+    var u = util();
+    var v = s == null ? '' : String(s);
+    return u && u.esc ? u.esc(v) : v;
+  };
+  var ago = function (t) {
+    var u = util();
+    if (u && u.timeAgo) return u.timeAgo(t);
+    return t ? String(t).slice(0, 10) : '';
+  };
 
   /* ---------- 小工具 ---------- */
 
@@ -277,7 +293,7 @@
               return '<div class="rowflex" style="padding:8px 6px;border-bottom:1px solid var(--border-muted)">' +
                 '<span class="grow mono tiny">' + esc(b.commit || '') + '</span>' +
                 '<span class="tiny">' + esc(b.status || '') + '</span>' +
-                '<span class="muted tiny" style="margin-left:8px">' + esc(window.U.timeAgo(b.updated_at)) + '</span></div>';
+                '<span class="muted tiny" style="margin-left:8px">' + esc(ago(b.updated_at)) + '</span></div>';
             }).join('') + '</div>' : '<div class="muted tiny" style="padding:0 4px">' + T('还没有构建记录') + '</div>');
 
           var go = host.querySelector('#pg-open');
@@ -603,7 +619,7 @@
         }
         host.innerHTML = '<div class="card" style="padding:6px">' + list.map(function (e) {
           var x = eventText(e);
-          var t = window.U.timeAgo(e.created_at);
+          var t = ago(e.created_at);
           return '<button class="list-row" data-repo="' + esc(x.sub) + '">' +
             '<span style="flex:none;margin-top:2px">' + window.icon(x.icon, 16) + '</span>' +
             '<span class="row-main"><span class="row-title">' + esc(x.title) + '</span>' +

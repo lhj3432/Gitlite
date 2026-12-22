@@ -141,6 +141,9 @@
   --safe-l: env(safe-area-inset-left, 0px);
   --safe-r: env(safe-area-inset-right, 0px);
   --appbar-h: 52px;
+  /* 全高/高弹层的顶部让位：状态栏 + 顶栏 + 12px 呼吸。
+     用途与原因见 .sheet.full 那段注释（edge-to-edge 下视口含状态栏）。 */
+  --sheet-top-gap: calc(var(--safe-t, 0px) + var(--appbar-h, 52px) + 12px);
   /* 胶囊本体 64 = 内衬 4 + 内容 56 + 内衬 4，与 violet_Box 的 64dp/56dp 一致 */
   --tabbar-h: 64px;
   --tabbar-lift: 14px;    /* 胶囊离屏幕底边的抬升 */
@@ -660,12 +663,32 @@ html[data-theme="dark"] .toast { background: #30363d; }
   */
   height: 86vh;
   height: calc(var(--vvh, 100vh) * 0.9);
-  max-height: calc(var(--vvh, 100vh) - 8px);
+  /* 九成高的普通弹层同样给顶部让位：小屏（vh≈640dp）时 10% 只剩 64px，
+     比「状态栏 + 顶栏」还矮，标题一样会顶到遮罩里去。 */
+  max-height: calc(var(--vvh, 100vh) - var(--sheet-top-gap));
   background: var(--canvas); border-radius: 14px 14px 0 0; display: flex; flex-direction: column;
   animation: up .26s cubic-bezier(.2,.8,.3,1);
   padding-bottom: calc(var(--kb, 0px) > 0px ? 8px : var(--safe-b));
 }
-.sheet.full { height: calc(var(--vvh, 100vh) - 8px); max-height: calc(var(--vvh, 100vh) - 8px); }
+/*
+  ── 全高弹层的顶部让位 ─────────────────────────────────────────────
+
+  上游原本把 .full 做成「顶到视口只剩 8px」，因为它假设视口是干净的
+  内容区。但本应用是 edge-to-edge：WebView 一直铺到屏幕物理顶端，
+  视口里**包含着状态栏那一条**，而 #appbar 又是自己按 --safe-t 让位的。
+  于是全高弹层的顶部（圆角 + 标题条）正好压进状态栏和顶栏的地盘里 ——
+  标题文字和系统时间/电量叠在一起，圆角也被顶栏的遮罩吃掉一半。
+
+  本版新增的一批面板（流量 / 统计 / 社区健康度 / PAGES / 分支保护 /
+  用户动态 / 通道管理 / 仓库设置扩展 …）全都走 full，所以统一在这里
+  留出让位高度：状态栏 + 顶栏 + 12px 呼吸。这样下沿仍是贴着屏幕底部
+  （底栏区域留给 --safe-b），只有顶部退到顶栏之下，视觉上是一条
+  完整的浮层，不再和顶部遮罩交叉。
+*/
+.sheet.full {
+  height: calc(var(--vvh, 100vh) - var(--sheet-top-gap));
+  max-height: calc(var(--vvh, 100vh) - var(--sheet-top-gap));
+}
 @keyframes up { from { transform: translateY(100%) } to { transform: none } }
 .sheet-head {
   flex: none; display: flex; align-items: center; gap: 8px; padding: 14px 16px 10px;
@@ -1768,7 +1791,7 @@ html[data-nav="glass"] .sheet {
   right: 8px;
   bottom: calc(8px + var(--kb, 0px));
   border-radius: 14px;
-  max-height: calc(var(--vvh, 100vh) - 24px);
+  max-height: calc(var(--vvh, 100vh) - var(--sheet-top-gap));
   overflow: hidden;
 }
 /* .full 是「就要占满」的那些（编辑器、详情页），别动 */
@@ -1777,7 +1800,8 @@ html[data-nav="glass"] .sheet.full {
   right: 0;
   bottom: var(--kb, 0px);
   border-radius: 14px 14px 0 0;
-  max-height: calc(var(--vvh, 100vh) - 8px);
+  /* 顶部同样让位（见文件开头 .sheet.full 那段注释），这里只放宽高度上限 */
+  max-height: calc(var(--vvh, 100vh) - var(--sheet-top-gap));
 }
 html[data-nav="glass"] .sheet-head {
   border-bottom: 1px solid var(--border-muted);
