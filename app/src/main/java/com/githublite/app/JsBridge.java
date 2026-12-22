@@ -2495,13 +2495,60 @@ public class JsBridge {
         */
         final String sha = expectedSha == null ? "" : expectedSha.trim().toLowerCase();
         pool.execute(() -> {
+            /*
+              ═══ Release 附件 / 源码包 / 构建产物：先用 App 自己的流式下载 ═══
+
+              这条路的由来：发布页上「点附件」「点右上角下载」在部分机型上
+              **一点动静都没有** —— 请求全部交给系统 DownloadManager，它一旦
+              被 ROM 限制（后台下载被禁、下载组件被停用、分区存储写公共目录
+              被拦），enqueue 会返回一个无效 id，界面上什么都不发生，用户只
+              看到按钮没反应。而 App 自己写字节流那条路（仓库文件直取）是通的。
+
+              所以这里改成：能自己下就自己下（带镜像换道 + 凭据分跳），
+              真下不了再退回 DownloadManager —— 两条路都留着，谁通用谁。
+            */
+            if (tryAssetStream(url, name, headersJson, dlCategory, autoInstall)) return;
+            /*
+              ═══ 先把「签名地址」解出来 ═══
+
+              GitHub 的 Release 附件不是直接吐字节：它 302 到一段**带签名的
+              对象存储地址**（release-assets.githubusercontent.com / objects…）。
+              而那段地址的签名只覆盖 host，**任何多余的 Authorization 都会让它
+              回 401** —— 实测：同一条附件链接，不带令牌 200，带令牌 401。
+
+              以前每次下载都无条件带 Authorization（只要登录过），DownloadManager
+              又会在 302 之后把请求头原样带到新地址，于是：
+              公开仓库的附件也下不了、私有仓库更下不了 —— 表现就是
+              「发布页点附件没反应 / 下载按钮点了没动静」。
+
+              这里先用一次极小的请求（Range: bytes=0-0，只取 1 个字节）把签名
+              地址解出来，把它作为**最后一条候选**追加进去；那条不带任何凭据。
+              直连镜像照旧先试，公开内容仍然享受加速。
+            */
+            final String signed = (DownloadChannels.hasAuthHeader(headersJson)
+                    && isGithubAuthedHost(url)) ? resolveSignedAssetUrl(url, headersJson) : null;
             activity.runOnUiThread(() -> {
                 try {
                     ensureDownloadDir();
 
                     boolean allowMirror = DownloadChannels.isMirrorable(url);
+                    java.util.List<String> cands = candidateUrls(url, allowMirror);
+                    if (signed != null) {
+                        /* 解出签名地址时，把「原地址直连」那条去掉：它必定
+                           302 到同一个签名地址、又因为带着令牌被判 401，
+                           留着只会先白失败一次。镜像那条留着 —— 公开内容
+                           匿名就能取，仍然享受加速；私有内容镜像秒失败后
+                           直接落到最后那条签名地址。 */
+                        java.util.List<String> keep = new java.util.ArrayList<>();
+                        for (String u : cands) {
+                            if (DownloadChannels.DIRECT.equals(DownloadChannels.channelKey(u))) continue;
+                            keep.add(u);
+                        }
+                        keep.add(signed);
+                        cands = keep;
+                    }
                     DlTask t = new DlTask(name, url, headersJson, userAgent, sha, autoInstall,
-                            candidateUrls(url, allowMirror), dlCategory);
+                            cands, dlCategory);
                     t.expectedBytes = expectedBytes;
                     if (!startTask(t)) {
                         Diag.e(Diag.DL, "下载失败（用户可见提示）", "组件状态：" + Diag.downloadManagerState(activity), null);
@@ -3885,8 +3932,14 @@ public class JsBridge {
 
           直连那一条不摘，因为那正是需要令牌才能取到东西的场景。
         */
+        /*
+          签名地址（*.githubusercontent.com / codeload）必须**绝对**不带凭据：
+          它的签名只覆盖 host，多一个 Authorization 就是 401。这条判断放在
+          「直连也不摘」之外单独兜住，否则切到签名地址那一跳又会把令牌带上。
+        */
         final boolean stripCreds = DownloadChannels.hasAuthHeader(headersJson)
-                && !DownloadChannels.DIRECT.equals(DownloadChannels.channelKey(url));
+                && (!DownloadChannels.DIRECT.equals(DownloadChannels.channelKey(url))
+                    || isSignedAssetHost(url));
         if (headersJson != null && !headersJson.isEmpty()) {
             try {
                 JSONObject jo = new JSONObject(headersJson);
@@ -3908,6 +3961,305 @@ public class JsBridge {
      * 只认名字不认值：它们格式各异（Bearer / Basic / 裸 token），认名字最稳。
      * Cookie 一并摘 —— 有些镜像自己也种 cookie，混着转发更说不清。
      */
+    /** 这些地址属于「GitHub 的大文件下载」：Release 附件、源码包、构建产物 */
+    private static boolean isGithubAssetUrl(String url) {
+        if (url == null) return false;
+        String host = DownloadChannels.hostOf(url);
+        if (host == null) return false;
+        host = host.toLowerCase(java.util.Locale.US);
+        String low = url.toLowerCase(java.util.Locale.US);
+        if (host.equals("release-assets.githubusercontent.com")
+                || host.equals("objects.githubusercontent.com")
+                || host.equals("codeload.github.com")) return true;
+        if (!host.equals("github.com") && !host.equals("api.github.com")) return false;
+        return low.contains("/releases/download/") || low.contains("/releases/assets/")
+                || low.contains("/tarball/") || low.contains("/zipball/")
+                || low.contains("/actions/artifacts/") || low.endsWith("/legacy.zip")
+                || low.contains("/archive/refs/");
+    }
+
+    /**
+     * 把远程文件**流式**写进 out（不进内存），返回字节数。
+     *
+     * <p>自己处理 30x：第一跳带凭据，一旦跳到别的主机（GitHub 的附件都会跳到
+     * 带签名的对象存储）就摘掉 —— 这是唯一能同时照顾「私有仓库要令牌」和
+     * 「签名地址不能带令牌」的走法，和 Actions 日志用的是同一套判断。
+     */
+    private long streamAssetTo(String urlStr, java.util.Map<String, String> headers, File out)
+            throws Exception {
+        String current = urlStr;
+        java.util.Map<String, String> h = new java.util.HashMap<>(headers);
+        java.net.HttpURLConnection c = null;
+        for (int hop = 0; hop <= 6; hop++) {
+            if (!"http".equalsIgnoreCase(new java.net.URL(current).getProtocol())
+                    && !"https".equalsIgnoreCase(new java.net.URL(current).getProtocol())) {
+                throw new java.io.IOException("地址不支持：" + current);
+            }
+            c = (java.net.HttpURLConnection) new java.net.URL(current).openConnection();
+            c.setInstanceFollowRedirects(false);
+            c.setConnectTimeout(15000);
+            c.setReadTimeout(45000);
+            c.setRequestProperty("User-Agent", "GitLite/1.0");
+            for (java.util.Map.Entry<String, String> e : h.entrySet()) {
+                String k = e.getKey();
+                String v = e.getValue();
+                if (k == null || v == null || v.isEmpty()) continue;
+                if ("user-agent".equalsIgnoreCase(k) || "host".equalsIgnoreCase(k)) continue;
+                c.setRequestProperty(k, v);
+            }
+            int code = c.getResponseCode();
+            if (code >= 300 && code < 400) {
+                String loc = c.getHeaderField("Location");
+                try { c.disconnect(); } catch (Throwable ignored) { }
+                if (loc == null || loc.isEmpty()) throw new java.io.IOException("HTTP " + code + " 没有跳转地址");
+                String next = new java.net.URL(new java.net.URL(current), loc).toString();
+                if (!sameHostName(urlStr, next)) { h.remove("Authorization"); h.remove("Cookie"); }
+                current = next;
+                continue;
+            }
+            if (code < 200 || code >= 300) {
+                String msg = "HTTP " + code;
+                try { c.disconnect(); } catch (Throwable ignored) { }
+                throw new java.io.IOException(msg);
+            }
+            long total = 0;
+            try (java.io.InputStream in = c.getInputStream();
+                 java.io.OutputStream fos = new java.io.FileOutputStream(out)) {
+                byte[] buf = new byte[64 * 1024];
+                int n;
+                while ((n = in.read(buf)) > 0) {
+                    fos.write(buf, 0, n);
+                    total += n;
+                    if (total > 2L * 1024 * 1024 * 1024) throw new java.io.IOException("文件超过 2GB");
+                }
+                fos.flush();
+            } finally {
+                try { c.disconnect(); } catch (Throwable ignored) { }
+            }
+            return total;
+        }
+        throw new java.io.IOException("重定向次数过多");
+    }
+
+    /**
+     * 文件头自检：只对能一望便知的类型做判断（apk/zip、gz/tgz），其余一律放行。
+     *
+     * <p>为什么需要：加速镜像都是免费第三方，挂了常常不回 404，而是回一个
+     * 200 的 HTML 错误页。DownloadManager 那个时代就吃过这个亏（见
+     * startTask 里 expectedBytes 的说明），自己写字节流更得防。
+     */
+    private static boolean looksLikeFile(File f, String name) {
+        String n = name == null ? "" : name.toLowerCase(java.util.Locale.US);
+        boolean zip = n.endsWith(".apk") || n.endsWith(".zip") || n.endsWith(".jar")
+                || n.endsWith(".aab");
+        boolean gz = n.endsWith(".gz") || n.endsWith(".tgz");
+        if (!zip && !gz) return true;
+        try (java.io.InputStream in = new java.io.FileInputStream(f)) {
+            int a = in.read();
+            int b = in.read();
+            if (zip) return a == 'P' && b == 'K';
+            return a == 0x1f && b == 0x8b;
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    /** 两个 URL 的主机是否相同 */
+    private static boolean sameHostName(String a, String b) {
+        String ha = DownloadChannels.hostOf(a);
+        String hb = DownloadChannels.hostOf(b);
+        return ha != null && hb != null && ha.equalsIgnoreCase(hb);
+    }
+
+    /**
+     * 用 App 自己的流式下载取 GitHub 大文件。
+     *
+     * @return true 表示已经处理完（成功或已经给出失败提示）；false 表示这件事
+     *         不归它管（不是 GitHub 大文件 / 所有候选都连不上），交给
+     *         DownloadManager 再试一次
+     */
+    private boolean tryAssetStream(String url, String name, String headersJson,
+                                   String category, boolean autoInstall) {
+        if (!isGithubAssetUrl(url)) return false;
+        final java.util.List<String> cands =
+                new java.util.ArrayList<>(candidateUrls(url, DownloadChannels.isMirrorable(url)));
+        /* 公开内容镜像匿名就能取；私有内容镜像必然 404，直接放弃镜像省时间 */
+        boolean auth = DownloadChannels.hasAuthHeader(headersJson);
+        if (auth) {
+            String signed = resolveSignedAssetUrl(url, headersJson);
+            if (signed != null && !cands.contains(signed)) cands.add(signed);
+        }
+        File tmp = new File(activity.getCacheDir(),
+                "asset-" + System.currentTimeMillis() + "-" + safeName(name));
+        String reason = "";
+        String usedChannel = "";
+        for (String cand : cands) {
+            java.util.Map<String, String> h = headersFrom(headersJson);
+            /* 镜像与签名地址一律不带凭据（见 buildRequest 的同一段说明） */
+            if (isSignedAssetHost(cand)
+                    || !DownloadChannels.DIRECT.equals(DownloadChannels.channelKey(cand))) {
+                h.remove("Authorization");
+                h.remove("Cookie");
+            }
+            long n;
+            try {
+                n = streamAssetTo(cand, h, tmp);
+            } catch (Throwable t) {
+                reason = t.getMessage() == null ? "连不上" : t.getMessage();
+                usedChannel = DownloadChannels.channelKey(cand);
+                continue;
+            }
+            if (n <= 0) { reason = "内容是空的"; continue; }
+            /* 免费代理偶尔会「200 + 一张 HTML 错误页」。大小对不上很难查，
+               但文件头骗不了人 —— 认不出来的当这条通道失败，换下一条。 */
+            if (!looksLikeFile(tmp, name)) {
+                reason = "通道返回的不是文件（多半是代理的错误页）";
+                continue;
+            }
+            /*
+              要装的话，趁文件还在**私有缓存**里先拷一份给安装器。
+              不能等落盘之后再去 Download/ 目录读 —— Android 10+ 分区存储下
+              App 读不到那个路径，会把好包当成「文件不存在」而放弃安装。
+            */
+            final boolean willInstall = autoInstall && name.toLowerCase().endsWith(".apk");
+            final android.net.Uri apkUri;
+            if (willInstall) {
+                android.net.Uri u = null;
+                try {
+                    File apkDir = new File(activity.getFilesDir(), ApkProvider.DIR);
+                    apkDir.mkdirs();
+                    String apkName = safeName(name);
+                    File dst = new File(apkDir, apkName);
+                    copyFile(tmp, dst);
+                    u = ApkProvider.uriFor(
+                            activity.getPackageName() + ApkProvider.AUTHORITY_SUFFIX, apkName);
+                } catch (Throwable e) {
+                    Diag.caught(Diag.NATIVE, e);
+                }
+                apkUri = u;
+            } else {
+                apkUri = null;
+            }
+            String[] outName = new String[1];
+            boolean moved = moveToPublicDownloads(tmp, name, category, outName);
+            if (!moved) { reason = "落盘失败（存储空间或权限）"; continue; }
+            final String fSaved = (outName[0] == null || outName[0].isEmpty()) ? safeName(name) : outName[0];
+            final long fBytes = n;
+            final String fChannel = DownloadChannels.DIRECT.equals(DownloadChannels.channelKey(cand))
+                    ? "直连" : DownloadChannels.channelKey(cand);
+            final boolean fInstall = willInstall;
+            activity.runOnUiThread(() -> {
+                try {
+                    JSONObject o = new JSONObject();
+                    o.put("name", name);
+                    o.put("saved", fSaved);
+                    o.put("url", url);
+                    o.put("dlId", -1);
+                    o.put("ok", true);
+                    o.put("bytes", fBytes);
+                    o.put("sub", category == null ? "" : category);
+                    o.put("time", System.currentTimeMillis());
+                    o.put("install", fInstall);
+                    o.put("sha", "");
+                    o.put("channel", fChannel);
+                    synchronized (dlHistory) {
+                        loadHistoryLocked();
+                        prependHistoryLocked(o);
+                        dedupeLatestLocked();
+                        while (dlHistory.length() > HISTORY_MAX) {
+                            dlHistory.remove(dlHistory.length() - 1);
+                        }
+                        saveHistoryLocked();
+                    }
+                } catch (Throwable ignored) { }
+
+                if (fInstall) {
+                    /* 安装包的那份拷贝在下载完成时已经备好（见 willInstall），
+                       这里只负责拉起安装器；失败就告诉用户文件在哪，别静默。 */
+                    if (apkUri != null) {
+                        Toast.makeText(activity, "已下载，正在安装…", Toast.LENGTH_SHORT).show();
+                        openInstaller(apkUri);
+                    } else {
+                        Toast.makeText(activity, "已保存到 " + fSaved + "，请在文件管理器里安装",
+                                Toast.LENGTH_LONG).show();
+                    }
+                    return;
+                }
+                Toast.makeText(activity, "已保存到 Download/" + dlRoot()
+                        + (category == null || category.isEmpty() ? "" : "/" + category)
+                        + "/" + fSaved, Toast.LENGTH_SHORT).show();
+            });
+            try { tmp.delete(); } catch (Throwable ignored) { }
+            return true;
+        }
+        try { tmp.delete(); } catch (Throwable ignored) { }
+        Diag.e(Diag.DL, "自动流式下载未成功，改走系统下载器",
+                "文件名：" + name + "；最后一条通道：" + usedChannel + "；原因：" + reason, null);
+        return false;
+    }
+
+    /**
+     * 这个主机是不是「靠 URL 签名放行」的存储地址。
+     *
+     * <p>GitHub 的所有大文件最后都落到这几种主机上：Release 附件
+     * （{@code release-assets.githubusercontent.com}）、旧式
+     * {@code objects.githubusercontent.com}、源码包 {@code codeload.github.com}。
+     * 它们的凭据写在**查询参数**里、签名只覆盖 host —— 再多带一个
+     * {@code Authorization} 就会被判签名不匹配，直接 401。
+     */
+    private static boolean isSignedAssetHost(String url) {
+        String h = DownloadChannels.hostOf(url);
+        if (h == null) return false;
+        String host = h.toLowerCase(java.util.Locale.US);
+        return host.endsWith(".githubusercontent.com")
+                || host.equals("githubusercontent.com")
+                || host.equals("codeload.github.com");
+    }
+
+    /** 需要带令牌才可能取到的 GitHub 主机（还没跳到签名地址之前的那一跳） */
+    private static boolean isGithubAuthedHost(String url) {
+        String h = DownloadChannels.hostOf(url);
+        if (h == null) return false;
+        String host = h.toLowerCase(java.util.Locale.US);
+        return host.equals("github.com") || host.equals("api.github.com")
+                || host.equals("uploads.github.com");
+    }
+
+    /**
+     * 带令牌把「签名地址」解出来：只取 1 个字节，不把整份文件拉一遍。
+     *
+     * <p>这么做的原因见 {@link #isSignedAssetHost}：签名地址不能带令牌，而带
+     * 令牌的那一跳又必须带 —— 只能分两步。取法直接复用 Actions 日志那套
+     * 「首跳带凭据、离开 api.github.com 就摘掉」的逻辑（{@code Http.requestLogs}）。
+     *
+     * @return 签名地址；解不出来（没跳转 / 出错 / 本来就不是签名主机）返回 null，
+     *         调用方照旧用原地址，行为不会比以前更差
+     */
+    private static String resolveSignedAssetUrl(String url, String headersJson) {
+        try {
+            java.util.Map<String, String> h = new java.util.HashMap<>();
+            try {
+                JSONObject jo = new JSONObject(headersJson);
+                Iterator<String> it = jo.keys();
+                while (it.hasNext()) {
+                    String k = it.next();
+                    String v = jo.optString(k, "");
+                    if (!v.isEmpty()) h.put(k, v);
+                }
+            } catch (Throwable ignored) { }
+            h.put("Range", "bytes=0-0");        // 只要一个字节，验证 + 拿 Location
+            Http.RawResponse r = Http.requestLogs(url, h);
+            if (r == null || r.code < 200 || r.code >= 300) return null;
+            String finalUrl = r.url;
+            if (finalUrl == null || finalUrl.equals(url)) return null;
+            if (!isSignedAssetHost(finalUrl)) return null;
+            return finalUrl;
+        } catch (Throwable t) {
+            Diag.caught(Diag.NATIVE, t);
+            return null;
+        }
+    }
+
     private static boolean isCredentialKey(String name) {
         if (name == null) return false;
         String s = name.toLowerCase();

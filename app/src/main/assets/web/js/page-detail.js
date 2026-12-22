@@ -36,7 +36,14 @@
      就是纯粹下一次、装一次 —— 参数留着只是为了不改动调用处。 */
   function installTracked(url, name, tag, asset, repoStr) {
     var b = window.NativeBridge;
-    var headers = { Accept: 'application/vnd.android.package-archive' };
+    /* 以前这里只塞了一个 Accept，**没有 Authorization** —— 于是私有仓库的
+       APK 附件必然 404（GitHub 不认匿名）。现在把登录令牌一并带上：
+       原生侧会先用它换出签名地址，再把令牌摘掉去取文件（见 JsBridge
+       resolveSignedAssetUrl 的注释）。 */
+    var headers = window.Native && window.Native.authHeaders
+      ? window.Native.authHeaders()
+      : { Accept: '*/*' };
+    headers = headers || { Accept: '*/*' };
     try {
       if (b && typeof b.installApk === 'function') {
         b.installApk(url, name, JSON.stringify(headers), 'release');
@@ -1125,15 +1132,20 @@
             // Release 附件统一落 GitLite/release
             var ok = window.Native.download(url, name, window.Native.authHeaders(), 'release');
             if (ok) UI.toast(window.I18n.t('开始下载 ') + name);
+            /* 以前这里失败是**一声不吭**的：点了没反应，也没有任何提示，
+               用户只能以为按钮坏了。现在至少说清楚「没开始」并给一条退路。 */
+            else UI.toast('下载器不可用，已改为在浏览器打开');
           };
         });
         window.App.setActions([{
           icon: 'download', onClick: function () {
             if (!rel.tarball_url) return;
             // 源码包同样来自 Release → GitLite/release
-            var ok = window.Native.download(rel.tarball_url, rel.tag_name + '.tar.gz',
+            var name = (rel.tag_name || 'source') + '.tar.gz';
+            var ok = window.Native.download(rel.tarball_url, name,
                   window.Native.authHeaders(), 'release');
-            if (!ok) window.open(rel.tarball_url, '_blank');
+            if (ok) UI.toast(window.I18n.t('开始下载 ') + name);
+            else window.open(rel.tarball_url, '_blank');
           }
         }]);
       }).catch(function (e) {
