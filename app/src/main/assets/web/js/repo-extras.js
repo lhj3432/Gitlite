@@ -589,8 +589,18 @@
     var p = e.payload || {};
     switch (t) {
       case 'PushEvent': {
-        var n = (p.commits || []).length || p.size || 0;
-        return { icon: 'git-commit', title: T('推送了 ') + n + T(' 个提交'), sub: repo };
+        /* 官方事件接口的 payload 现在只剩 ref/head/before（没有 size、没有 commits），
+           拿不到具体条数。以前这里会退成「推送了 0 个提交」——同样是假信息，
+           只是没像首页那样写成 undefined。没数字就不写数字。 */
+        var n = 0;
+        if (typeof p.size === 'number' && isFinite(p.size) && p.size > 0) n = p.size;
+        else if (typeof p.distinct_size === 'number' && isFinite(p.distinct_size) && p.distinct_size > 0) n = p.distinct_size;
+        else if (p.commits && p.commits.length) n = p.commits.length;
+        return {
+          icon: 'git-commit',
+          title: n ? T('推送了 ') + n + T(' 个提交') : T('推送了新提交'),
+          sub: repo
+        };
       }
       case 'WatchEvent': return { icon: 'star', title: T('Star 了一个仓库'), sub: repo };
       case 'ForkEvent': return { icon: 'repo-forked', title: T('Fork 了一个仓库'), sub: repo };

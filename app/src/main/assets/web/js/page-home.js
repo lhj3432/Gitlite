@@ -454,6 +454,27 @@
   }
 
   /* ---------- 事件流渲染 ---------- */
+
+  /**
+   * PushEvent 的提交数 —— 现在**经常拿不到**，不能硬拼。
+   *
+   * 官方 /users/{login}/events 的 PushEvent，payload 在实际响应里只剩
+   * `repository_id / push_id / ref / head / before`：既没有 `size`、
+   * `distinct_size`，也没有 `commits` 数组（2026-12 实测仍是如此，
+   * torvalds、github、普通账号都一样）。以前这里直接拼 `p.size`，
+   * 于是每一条推送都渲染成「推送了 undefined 个提交到 …」。
+   *
+   * 规矩：有数才写数；一点线索都没有就不写数字，退成「推送了新提交」，
+   * 把分支名保住。宁可少一句话，也不在界面上留 undefined。
+   */
+  function pushCount(p) {
+    p = p || {};
+    var n = 0;
+    if (typeof p.size === 'number' && isFinite(p.size) && p.size > 0) n = p.size;
+    else if (typeof p.distinct_size === 'number' && isFinite(p.distinct_size) && p.distinct_size > 0) n = p.distinct_size;
+    else if (p.commits && p.commits.length) n = p.commits.length;
+    return n > 0 ? n : 0;
+  }
   function renderEvent(e) {
     var who = e.actor && e.actor.login;
     var repo = e.repo && e.repo.name;
@@ -466,7 +487,15 @@
       case 'PushEvent':
         iconName = 'git-commit';
         var branch = (p.ref || '').replace('refs/heads/', '');
-        head = whoHtml + window.I18n.t(" 推送了 ") + p.size + window.I18n.t(' 个提交到 ') + repoHtml + ' 的 <span class="mono">' + U.esc(branch) + '</span>';
+        /* 有提交数就照写，没有就说「推送了新提交」（见 pushCount 注释） */
+        var cnt = pushCount(p);
+        /* 空格自己给：英文词条里再带前导空格会拼出双空格（上游那条
+           ' 推送了 ' 的英文是 ' pushed to '，配上数字会读成
+           "pushed to 3 commits to" —— 顺手换成 '推送了 ' + ' 个提交到 '）。 */
+        head = whoHtml + ' ' + (cnt
+            ? window.I18n.t('推送了 ') + cnt + window.I18n.t(' 个提交到 ')
+            : window.I18n.t('推送了新提交到 ')) +
+          repoHtml + ' 的 <span class="mono">' + U.esc(branch) + '</span>';
         extra = (p.commits || []).slice(0, 4).map(function (c) {
           return '<div class="event-commit">' + U.esc((c.sha || '').substring(0, 7)) + ' ' + U.esc((c.message || '').split('\n')[0]) + '</div>';
         }).join('');

@@ -145,14 +145,14 @@ keytool -genkeypair -keystore keystore/gitlite-release.jks -storetype PKCS12 \
 
 ## 五、校验
 
-本版发布包（`GitLite-1.2.21-arm64-v8a.apk`，1 221 441 字节）：
+本版发布包（`GitLite-1.2.21-arm64-v8a.apk`，1 222 385 字节）：
 
 | 项目 | 值 |
 | --- | --- |
-| APK SHA-256 | `c4cbdb4b74497dbf9360be3e2acc3a1abf018e2ad25de08f0e83342fdc4ccb03` |
+| APK SHA-256 | `f4a3f4aa67e350edcbc30499cd74964e64a252d433b8e2355c05175aabd6a032` |
 | 签名证书 SHA-256 | `d824a1d40864aafc7e423cc074de6be584b4ac92b19420996403847d4981dd88` |
 | 签名 Subject | `CN=GitLite, OU=Self Build, O=GitLite, L=Beijing, ST=Beijing, C=CN` |
-| 包内源码指纹 SRC_SHA256 | `84d2df010f65e202d219c3be049c6aa7ebe11b6de8df6d37dbc0e9574d022f04` |
+| 包内源码指纹 SRC_SHA256 | `ee72368bebbb579ac7d2a353b8cb5ea4479c9b2ee8dbdd0f124efc7d0511a554` |
 
 自检：
 
