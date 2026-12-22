@@ -1134,6 +1134,15 @@ html[data-theme="dark"] .toast { background: #30363d; }
 .set-row:active { background: var(--btn-bg-hover); }
 .set-row .k { flex: 1; }
 .set-row .v { color: var(--fg-muted); font-size: calc(13px * var(--ui-scale, 1)); }
+/* 带取值的一行（外观 / 语言 / 翻译管理 / 通道管理 …）：
+   左边标题永不折行，右边取值占剩下的宽度、单行省略。
+   不给这一条的话，长标题 + 长副标题会把一行挤成两行，整组设置的高度
+   还会跳；省略号至少说明「这里还有内容」，点进去能看全。 */
+.set-row.kv .k { flex: 0 0 auto; white-space: nowrap; }
+.set-row.kv .v {
+  flex: 1 1 auto; min-width: 0; white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis; text-align: right;
+}
 .set-row .ico { color: var(--fg-muted); display: flex; }
 .set-row.danger .k { color: var(--danger); }
 .set-row.static { cursor: default; }

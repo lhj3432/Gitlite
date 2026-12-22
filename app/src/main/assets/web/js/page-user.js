@@ -1555,7 +1555,7 @@ var ed = UI.$('#edit', host);
         '<div class="section"></div>' +
         '<div class="set-group">' +
         setItem('globe', L('settings.lang'), langText(), 'lang') +
-        setItem('globe', window.I18n.t('翻译引擎管理'), trEngineText(), 'trmgr') +
+        setItem('globe', window.I18n.t('翻译管理'), trEngineText(), 'trmgr') +
         setItem('pulse', window.I18n.t('通道管理'), chChannelText(), 'chmgr') +
         '</div>' +
         /* 「关于」也挪到「我的」页、设置按钮下方 —— 设置页只留真正会被调整的
@@ -1898,11 +1898,13 @@ var ed = UI.$('#edit', host);
       if (!T || !T._order) return '';
       var ord = T._order() || [];
       var off = (T._off && T._off()) || [];
-      var first = ord.length ? (((T.engines || {})[ord[0]] || {}).label || ord[0]) : window.I18n.t('无可用引擎');
-      /* 片段式拼接在英文里会拼出「·  · 」这种鬼东西：整句带占位符再替换，
-         中文 / 英文各自的语序和分隔符都在词条里，不在代码里 */
+      var first = ord.length
+        ? (T._short ? T._short(ord[0]) : (((T.engines || {})[ord[0]] || {}).label || ord[0]))
+        : window.I18n.t('无可用引擎');
+      /* 短名 + 紧凑后缀：这一行只有一行的位置，长名字必然省成省略号，
+         与其让它被截成「微软 Bing（免登…」，不如本来就只放「Bing」。 */
       var out = window.I18n.t('自动优先 {0}').replace('{0}', first);
-      if (off.length) out += window.I18n.t('（已停用 {0} 个）').replace('{0}', off.length);
+      if (off.length) out += window.I18n.t('· 停用 {0}').replace('{0}', off.length);
       return out;
     } catch (e) { return ''; }
   }
@@ -1994,10 +1996,15 @@ var ed = UI.$('#edit', host);
     });
   }
 
+  /* 带 value 的行统一加 kv 类：左边标题不换行、右边取值单行省略。
+     以前两者都是自由换行，标题一长（「翻译引擎管理」六个字）再加一段长副标题，
+     一行就被挤成两行，整组设置的高度还会跟着跳。 */
   function setItem(icon, label, value, key) {
-    return '<button class="set-row" data-s="' + key + '"><span class="ico">' + window.icon(icon, 16) + '</span>' +
+    return '<button class="set-row kv" data-s="' + key + '">' +
+      '<span class="ico">' + window.icon(icon, 16) + '</span>' +
       '<span class="k">' + U.esc(label) + '</span>' +
-      (value ? '<span class="v">' + U.esc(value) + '</span>' : '') + window.icon('chevron-right', 16) + '</button>';
+      (value ? '<span class="v" title="' + U.esc(value) + '">' + U.esc(value) + '</span>' : '') +
+      window.icon('chevron-right', 16) + '</button>';
   }
 
   /**

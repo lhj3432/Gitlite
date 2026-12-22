@@ -3820,6 +3820,10 @@
       clearCache: function () { clearTrCache(true); },
       _order: function () { return orderList().slice(); },
       _off: function () { return offList().slice(); },
+      /* 引擎短名（Bing / DeepL API / 设备端…）。设置页那行副标题只有一行的
+         位置，塞 engines[k].label 这种「微软 Bing（免登录，国内直连）」进去
+         一定会换行 —— 短名是给人扫一眼的，不是用来解释的。 */
+      _short: function (k) { return SHORT[k] || ((ENGINES[k] || {}).label || '') || String(k || ''); },
       setEngine: applyEngine,
       _state: function () {
         return { busy: state.busy, seq: state.seq, done: state.done,
