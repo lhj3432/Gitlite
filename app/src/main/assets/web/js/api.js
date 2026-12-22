@@ -587,14 +587,19 @@
         window.open(url, '_blank');
         return false;
       }
-      if (category) {
-        NB.downloadWithHeaders(url, filename || 'download',
-          headers ? JSON.stringify(headers) : null, category);
-      } else {
-        NB.downloadWithHeaders(url, filename || 'download',
-          headers ? JSON.stringify(headers) : null);
+      var name = filename || 'download';
+      var hj = headers ? JSON.stringify(headers) : null;
+      /* 4 参重载必须带 @JavascriptInterface 才在桥里。万一哪天又漏了，
+         这里退到 3 参的那条，别让点击直接炸掉（用户看到的就是「没反应」）。 */
+      try {
+        if (category) NB.downloadWithHeaders(url, name, hj, category);
+        else NB.downloadWithHeaders(url, name, hj);
+        return true;
+      } catch (e) {
+        try { NB.downloadWithHeaders(url, name, hj); return true; } catch (e2) { /* 继续往下报错 */ }
+        try { window.UI.toast('下载失败：' + (e && e.message ? e.message : e)); } catch (e3) { }
+        return false;
       }
-      return true;
     },
 
     /**
@@ -624,14 +629,16 @@
       if (!(NB && typeof NB.installApk === 'function')) {
         return this.download(url, filename, headers, category);
       }
-      if (category) {
-        NB.installApk(url, filename || 'artifact.zip',
-          headers ? JSON.stringify(headers) : null, category);
-      } else {
-        NB.installApk(url, filename || 'artifact.zip',
-          headers ? JSON.stringify(headers) : null);
+      var name = filename || 'artifact.zip';
+      var hj = headers ? JSON.stringify(headers) : null;
+      try {
+        if (category) NB.installApk(url, name, hj, category);
+        else NB.installApk(url, name, hj);
+        return true;
+      } catch (e) {
+        try { NB.installApk(url, name, hj); return true; } catch (e2) { /* 继续 */ }
+        return this.download(url, name, headers, category);
       }
-      return true;
     },
 
     /** GitHub 下载用的认证头（未登录时返回 null） */
@@ -1524,7 +1531,7 @@
      * 拿输出的哈希对「设置 → 关于 → 源码指纹」里显示的那串，
      * 一致就说明手上的包确实来自这份源码。
      */
-    SRC_SHA256: '828fb402fe56252e5abbf2dadb43462b5a3544ca31f91791adc797d2a18b1dec'
+    SRC_SHA256: '7295822952e00ce182ddeb7ea7cf8a7022360c46f0b54db00cc6d26dde04bb15'
   };
 
   window.API = API;

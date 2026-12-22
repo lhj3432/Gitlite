@@ -2013,7 +2013,16 @@ public class JsBridge {
         enqueueDownload(url, filename, headersJson, true, null);
     }
 
-    /** 带下载分类：构建产物（APK）也按来源分目录存放 */
+    /**
+     * 带下载分类：构建产物（APK）也按来源分目录存放
+     *
+     * <p>⚠️ `@JavascriptInterface` **不能漏**。Android 4.2 起 WebView 只暴露
+     * 带这个注解的方法，漏了的话 JS 调用会直接抛
+     * 「Error invoking installApk: Method not found」——而且方法确实存在，
+     * 只是不在桥里，光看代码很难看出来。重载版本尤其容易漏：注解写在了
+     * 上面那个 3 参的重载上，这个 4 参的就成了摆设。
+     */
+    @JavascriptInterface
     public void installApk(String url, String filename, String headersJson, String category) {
         enqueueDownload(url, filename, headersJson, true, null, category);
     }
@@ -2027,7 +2036,14 @@ public class JsBridge {
         enqueueDownload(url, filename, headersJson, false, null);
     }
 
-    /** 带下载分类的版本：category 决定子目录（议题 / release） */
+    /**
+     * 带下载分类的版本：category 决定子目录（议题 / release）
+     *
+     * <p>⚠️ 注解必须写在**每一个**重载上，见 installApk 的说明。这个漏了
+     * 就是用户在发布页点附件/下载时看到的那句：
+     * 「Error invoking downloadWithHeaders: Method not found」。
+     */
+    @JavascriptInterface
     public void downloadWithHeaders(String url, String filename, String headersJson,
                                     String category) {
         enqueueDownload(url, filename, headersJson, false, null, category);

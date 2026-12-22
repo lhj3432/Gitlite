@@ -45,12 +45,14 @@
       : { Accept: '*/*' };
     headers = headers || { Accept: '*/*' };
     try {
-      if (b && typeof b.installApk === 'function') {
-        b.installApk(url, name, JSON.stringify(headers), 'release');
+      if (window.Native && typeof window.Native.installApk === 'function') {
+        /* 走 api.js 的封装：它内部对「4 参重载不在桥里」有降级，
+           直接拍 b.installApk 会抛 Method not found */
+        window.Native.installApk(url, name, headers, 'release');
         return true;
       }
-      if (window.Native && typeof window.Native.installApk === 'function') {
-        window.Native.installApk(url, name, headers, 'release');
+      if (b && typeof b.installApk === 'function') {
+        b.installApk(url, name, JSON.stringify(headers), 'release');
         return true;
       }
     } catch (e) {
