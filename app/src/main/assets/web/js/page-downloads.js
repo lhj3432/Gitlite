@@ -362,19 +362,13 @@
         '<button class="dl-clear" id="dl-clear">清空记录</button></div>' +
         '<div class="list" id="dl-history"></div>' +
         /*
-          ═══ 这一块是 v1.2.14 之后加的「下载通道」入口，按用户要求**保留** ═══
+          ═══ 「下载通道」这一行已经搬走（用户要求）═══
 
-          用户要的是：下载管理还原 v1.2.14，但脉冲图标（通道选择）那套不动。
-          所以这里只保留入口，其余（历史记录的字段、说明文案、清空行为）
-          全部回到 v1.2.14 的样子。
+          原来这里常驻一行入口，占掉下载管理页最上面一块。现在它在
+          「通道管理」面板里、紧挨着「测速样本地址」—— 入口和清单在一起，
+          页面只留真正每天要看的东西：正在下载、历史记录。
+          右上角那枚脉冲图标照旧直接进通道管理。
         */
-        '<div class="list" id="dl-chan">' +
-        '<div class="list-row ch-open" id="ch-open">' +
-        '<span class="ch-ico">' + window.icon('pulse', 15) + '</span>' +
-        '<span class="row-main"><span class="row-title">下载通道</span>' +
-        '<span class="row-desc" id="ch-cur">自动选择（最快的通道）</span></span>' +
-        '<span class="row-acts">' + window.icon('chevron-right', 16) + '</span>' +
-        '</div></div>' +
         /* 说明文案（本轮改）：以前这里写「Release 在 release/、仓库文件在 file/、
            议题附件在 议题/」—— 上一版已把子目录全部压平，那段话变成假信息了。
            现在只说两件事：都进设置里的那个目录、走加速通道会自动换。 */
@@ -389,30 +383,11 @@
       var clear = UI.$('#dl-clear', host);
       if (clear) clear.onclick = clearHistory;
 
-      /* 通道入口：点这一行打开通道选择面板（右上角脉冲按钮同款）。
-         再兜底挂一次右上角脉冲按钮 —— 路由可能先 setActions 再 render，
+      /* 右上角脉冲按钮：兜底挂一次 —— 路由可能先 setActions 再 render，
          也可能反过来，两头都调才稳。appendChannelAction 内部有防重复，
          且只在 /downloads 生效，重复调用没有副作用。 */
-      var chOpen = UI.$('#ch-open', host);
-      if (chOpen && window.App && typeof window.App.openChannelPicker === 'function') {
-        chOpen.onclick = function () { window.App.openChannelPicker(); };
-      }
       if (window.App && typeof window.App.appendChannelAction === 'function') {
         window.App.appendChannelAction();
-      }
-      var chCur = UI.$('#ch-cur', host);
-      if (chCur) {
-        try {
-          var cur = (NB.getChannel && NB.getChannel()) || '';
-          if (cur && cur !== 'auto') {
-            var h2 = cur;
-            var i = h2.indexOf('://');
-            if (i >= 0) h2 = h2.substring(i + 3);
-            while (h2.charAt(h2.length - 1) === '/') h2 = h2.substring(0, h2.length - 1);
-            chCur.textContent = window.I18n.t("已指定：") + (h2 === 'direct' ? window.I18n.t("直连") : h2);
-          }
-        } catch (e) {
-     }
       }
 
       refreshHistory();

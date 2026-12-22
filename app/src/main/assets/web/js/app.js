@@ -413,13 +413,12 @@
     /**
      * 右上角「通道管理」按钮 —— 下载管理页专有。
      *
-     * 变化（按用户要求）：以前这里是个脉冲图标，点开是「选通道」面板；
-     * 现在换成文字按钮「通道管理」，直接进「通道管理」面板（增删改排序）。
-     * 选通道仍然有入口：页面里那行「下载通道」还是打开选择面板，
-     * 两个入口分工清楚 —— 右上角管「有哪些通道」，页内那行管「这次走哪条」。
+     * 又换回脉冲图标了（用户要求）：上一版是文字按钮「通道管理」，
+     * 四个汉字钉在顶栏上比图标宽出一截，而顶栏右边还要放下载、翻译……
+     * 图标省地方，功能不变、仍直接进「通道管理」面板。
      *
-     * 为什么用文字不用图标：这条是低频但破坏性大的操作（能删通道），
-     * 一个脉冲图标谁也不知道点进去能改东西，配文字才敢点。
+     * 「选通道」不再占页面里的一行，挪进了通道管理面板、就在「测速样本地址」下面：
+     * 右上角 → 通道管理 → 下载通道，一条线走完「有哪些通道 / 走哪条」。
      */
     appendChannelAction: function () {
       var NB = window.NativeBridge;
@@ -439,10 +438,10 @@
       if (box.querySelector('.ch-action')) return;
 
       var b = document.createElement('button');
-      b.className = 'icon-btn txt ch-action';
+      b.className = 'icon-btn ch-action';
       b.setAttribute('aria-label', window.I18n.t('通道管理'));
       b.title = window.I18n.t('通道管理');
-      b.textContent = window.I18n.t('通道管理');
+      b.innerHTML = window.icon('pulse', 20);
       b.onclick = function () { App.openChannelManager(); };
       box.appendChild(b);
     },
@@ -514,11 +513,7 @@
           '<span class="row-main"><span class="row-title">' + window.I18n.t('新增通道') + '</span>' +
           '<span class="row-desc">' + window.I18n.t("加一条自己的加速地址（前缀 + 原地址的拼法）") + '</span></span>' +
           '</div>' +
-          '<div class="list-row ch-row" id="ch-manage">' +
-          '<span class="ch-ico">' + window.icon('gear', 15) + '</span>' +
-          '<span class="row-main"><span class="row-title">' + window.I18n.t('通道管理') + '</span>' +
-          '<span class="row-desc">' + window.I18n.t("修改或删除全部通道，可恢复内置清单") + '</span></span>' +
-          '</div></div>',
+          '</div>',
         onMount: function (bodyEl, closeFn) {
           var list = bodyEl.querySelector('#ch-list');
           if (!list) return;
@@ -644,8 +639,6 @@
              叠上去等于把下面那层吃掉，回来时还得靠重新打开。 */
           var addRow = bodyEl.querySelector('#ch-add');
           if (addRow) addRow.onclick = function () { closeFn(); App.openChannelEditor(null); };
-          var mgRow = bodyEl.querySelector('#ch-manage');
-          if (mgRow) mgRow.onclick = function () { closeFn(); App.openChannelManager(); };
 
           var reBtn = bodyEl.querySelector('#ch-re');
           if (reBtn) {
@@ -687,6 +680,25 @@
       var rows = [];
       try { rows = JSON.parse(NB.channelsJson() || '[]') || []; } catch (e) {
      }
+
+      /* 「下载通道」那一行的副标题：现在走哪条。
+         名字从清单里查（id 或 prefix 都能对上），查不到就退化成 host，
+         绝不在界面上写「已指定：https://xxx/」这种半截地址。 */
+      function curChannelText(list) {
+        var cur = '';
+        try { cur = (NB.getChannel && NB.getChannel()) || ''; } catch (e) {
+       }
+        if (!cur || cur === 'auto') return window.I18n.t('自动（最快）');
+        if (cur === 'direct') return window.I18n.t('直连');
+        var name = '';
+        (list || []).forEach(function (r) {
+          if (r && (r.id === cur || r.prefix === cur)) name = r.label;
+        });
+        if (name) return name;
+        var h = cur.indexOf('://') >= 0 ? cur.substring(cur.indexOf('://') + 3) : cur;
+        while (h.charAt(h.length - 1) === '/') h = h.substring(0, h.length - 1);
+        return h;
+      }
       function reopen() { try { App.openChannelManager(); } catch (e) {
      } }
 
@@ -721,6 +733,14 @@
         '<span class="ch-ico">' + window.icon('link', 15) + '</span>' +
         '<span class="row-main"><span class="row-title">' + window.I18n.t('测速样本地址') + '</span>' +
         '<span class="row-desc mono">' + U.esc(sampleDesc) + '</span></span>' +
+        '<span class="row-acts">' + window.icon('chevron-right', 16) + '</span>' +
+        '</div>' +
+        /* 选通道原来在下载页里占一整行，现在收到这里：管理清单和「这次走哪条」
+           本来就是一件事的两面，放一起顺手，也省掉页面上一块常驻的入口。 */
+        '<div class="list-row ch-row" id="ch-pick">' +
+        '<span class="ch-ico">' + window.icon('pulse', 15) + '</span>' +
+        '<span class="row-main"><span class="row-title">' + window.I18n.t('下载通道') + '</span>' +
+        '<span class="row-desc" id="ch-pick-cur">' + U.esc(curChannelText(rows)) + '</span></span>' +
         '<span class="row-acts">' + window.icon('chevron-right', 16) + '</span>' +
         '</div></div>';
 
@@ -761,6 +781,8 @@
           });
           var sampleRow = bodyEl.querySelector('#ch-sample');
           if (sampleRow) sampleRow.onclick = function () { closeFn(); App.openProbeSample(); };
+          var pickRow = bodyEl.querySelector('#ch-pick');
+          if (pickRow) pickRow.onclick = function () { closeFn(); App.openChannelPicker(); };
           var addBtn = root.querySelector('[data-add]');
           if (addBtn) addBtn.onclick = function () { closeFn(); App.openChannelEditor(null); };
           var resetBtn = root.querySelector('[data-reset]');

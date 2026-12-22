@@ -169,6 +169,7 @@
     "上传接口不可用（404），可能是仓库 id 失效或仓库不可见": "Upload endpoint unavailable (404) — the repository id may be invalid or the repo invisible",
     "测速样本地址": "Speed-test sample URL",
     "翻译管理": "Translation",
+    "下载通道": "Download channel",
     "翻译引擎管理": "Translation engines",
     "通道管理": "Download channels",
     "自动（最快）": "Auto (fastest)",
