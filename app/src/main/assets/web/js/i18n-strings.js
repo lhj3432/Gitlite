@@ -1804,6 +1804,8 @@
     "检查进行中": "Checks running",
     "将删除 ": "This will delete ",
     "。这一步不可撤销（分支上的提交会变成不可达，除非记得 SHA）。": ". This cannot be undone (commits become unreachable unless you keep the SHA).",
+    "无法测速": "Can't measure",
+    "测速用的样本文件这会儿取不到（GitHub 直连不通，或所有备用地址都失败），所以每条通道都测不出速度。这不代表你的通道坏了 —— 换个网络再点「重新测速」。": "The sample file used for speed testing can't be fetched right now (GitHub unreachable, or every fallback failed), so no channel can be measured. This does not mean your channels are broken — switch networks and tap Re-test.",
     "译": "Translated"
   };
   window.I18N_STRINGS = S;

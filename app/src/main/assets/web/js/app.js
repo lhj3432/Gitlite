@@ -488,6 +488,7 @@
           window.I18n.t('你这边未必 —— 测一下就知道。') +
           window.I18n.t("标「仅仓库文件」的只代理仓库里的文件，下载 Release 附件时会") +
           window.I18n.t("自动跳过它，改用别的通道。</div>") +
+          '<div class="ch-warn" id="ch-warn" hidden></div>' +
           '<div class="list-row ch-row" id="ch-re">' +
           '<span class="ch-ico">' + window.icon('sync', 15) + '</span>' +
           '<span class="row-main"><span class="row-title">重新测速</span>' +
@@ -509,8 +510,9 @@
         onMount: function (bodyEl, closeFn) {
           var list = bodyEl.querySelector('#ch-list');
           if (!list) return;
+          var warnEl = bodyEl.querySelector('#ch-warn');
 
-          function render(rows, best, bestBps) {
+          function render(rows, best, bestBps, targetOk) {
             /* 自动模式下的说明要**跟着实时数据变**：连名字带速度一起刷，
                用户点之前就知道此刻会走哪条。 */
             var autoDesc;
@@ -536,8 +538,10 @@
               if (r.state === 'ok' && r.bps > 0) {
                 v = fmtBps(r.bps);
               } else if (r.state === 'fail') {
-                /* 标了适用范围的通道，说明它只是这类文件用不上，不是坏了 */
-                v = r.scope ? window.I18n.t('不适用') : window.I18n.t('不可用');
+                /* 标了适用范围的通道，说明它只是这类文件用不上，不是坏了；
+                   靶标本身取不到时也不能说通道不可用 —— 那是尺子断了 */
+                v = r.scope ? window.I18n.t('不适用')
+                    : (targetOk === false ? window.I18n.t('无法测速') : window.I18n.t('不可用'));
               } else if (cached && cached[r.key] && cached[r.key] > 0) {
                 /* 还在测，但上次有成绩 —— 先显示旧的，别整屏「测量中」 */
                 v = fmtBps(cached[r.key]); stale = true;
@@ -583,7 +587,29 @@
             rows.forEach(function (r) {
               if (r.state === 'ok' && r.bps > bv) { bv = r.bps; best = r.name; }
             });
-            render(rows, best, bv);
+
+            /* 靶标能不能用，决定「不可用」到底该怪谁。
+               原生没这个方法（旧包）时按可用处理，保持原有观感。 */
+            var targetOk = true;
+            try {
+              if (typeof NB.probeState === 'function') {
+                var st = JSON.parse(NB.probeState() || '{}') || {};
+                if (st.targetOk === false) targetOk = false;
+              }
+            } catch (e) {
+     }
+            if (warnEl) {
+              if (targetOk) {
+                warnEl.hidden = true;
+                warnEl.textContent = '';
+              } else {
+                warnEl.hidden = false;
+                warnEl.textContent = window.I18n.t(
+                  '测速用的样本文件这会儿取不到（GitHub 直连不通，或所有备用地址都失败），' +
+                  '所以每条通道都测不出速度。这不代表你的通道坏了 —— 换个网络再点「重新测速」。');
+              }
+            }
+            render(rows, best, bv, targetOk);
           }
 
           /* 新增 / 管理：先关面板再开下一层。两层弹层共用一个 #sheet-root，

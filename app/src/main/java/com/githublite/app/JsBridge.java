@@ -4227,7 +4227,38 @@ public class JsBridge {
      * 文件约 1MB，读满 64KB 就够算速度了。
      */
     private static final String PROBE_TARGET =
-            "https://github.com/git/git/releases/download/v2.39.0/git-2.39.0.tar.gz";
+            "https://github.com/cli/cli/releases/download/v2.40.0/gh_2.40.0_linux_amd64.tar.gz";
+    /**
+     * 备用靶标：主靶标取不到时按顺序试。
+     *
+     * <p><b>为什么要有备用</b>：上一版写的靶子是
+     * {@code github.com/git/git/releases/download/v2.39.0/git-2.39.0.tar.gz}，
+     * 而 git/git 的发布页**没有上传过附件** —— 那个路径只对「手工上传的 asset」
+     * 成立，源码头文件在 {@code /archive/refs/tags/…}。于是它一直回 404：
+     * 直连判「不可用」，每条镜像也拿同一个 404 去测，全部一起判「不可用」。
+     * 用户看到的「测速坏了、所有通道都不可用」就是这么来的 —— 不是通道挂了，
+     * 是**尺子本身断了**。
+     *
+     * <p>所以现在：主靶标 + 备用靶标，开测前先验一次，全都取不到就如实告诉
+     * 前端「靶标不可用」，而不是把锅甩给用户自己加的通道。
+     */
+    private static final String[] PROBE_TARGETS = {
+            PROBE_TARGET,
+            /* gh 3.0 的附件同样长期存在，且体积中等（约 10MB），读 1MB 足够 */
+            "https://github.com/cli/cli/releases/download/v2.63.2/gh_2.63.2_linux_amd64.tar.gz",
+            /* jq 的静态二进制，约 4MB，十几年的老附件，几乎不会消失 */
+            "https://github.com/stedolan/jq/releases/download/jq-1.6/jq-linux64",
+            /* 最后兜底：GitHub 自动生成的源码包（不在 releases/download 下，但能下） */
+            "https://github.com/git/git/archive/refs/tags/v2.39.0.tar.gz"
+    };
+    /** 当前选中的靶标（验过可用才写），null = 还没验过或全不可用 */
+    private volatile String probeAsset = null;
+    /** 靶标最近一次验证时间 */
+    private volatile long probeAssetAt = 0;
+    /** 靶标验证结果的有效期：10 分钟内不再重复验 */
+    private static final long PROBE_ASSET_TTL_MS = 10 * 60 * 1000L;
+    /** 本轮测速靶标是否可用 —— 前端据此区分「通道挂」和「尺子断」 */
+    private volatile boolean probeTargetOk = true;
     /*
       为什么不用本软件自己的 Release 附件去测：本软件的仓库名已经改掉，
       原来那个 /Buwrt/xxx/releases/... 直链不存在了 —— 拿它当靶子的话，
@@ -4750,6 +4781,9 @@ public class JsBridge {
                冷却只是为了避免死链拖慢轮询，不该拦着用户主动测。 */
             probeCool.clear();
             probeFails.clear();
+            /* 靶标也重新验一次：用户点「重新测速」时最可能刚换了网络，
+               上次验不过的靶子这次也许通了（反之亦然）。 */
+            probeAssetAt = 0;
             /*
               ⚠️ 这里**不要清空** probeBps。
 
@@ -4773,11 +4807,75 @@ public class JsBridge {
     }
 
     /** 跑一轮：11 条通道并发，全部回来后如果还在「持续」就自动接下一轮 */
+    /**
+     * 选一个**确实存在**的测速靶标。
+     *
+     * <p>不这么做就会出现「所有通道一律不可用」：直连和镜像量的是同一个地址，
+     * 那个地址一旦 404，每条通道都拿到同一个 404，看起来像全体挂掉，其实
+     * 只是尺子断了。所以开测前先用一次极小的 Range 请求验一眼，验过的结果
+     * 缓存 10 分钟，不会每轮都多打一次网络。
+     *
+     * @return 可用的靶标地址；全都取不到时返回 null
+     */
+    private String resolveProbeAsset() {
+        long now = System.currentTimeMillis();
+        String cached = probeAsset;
+        if (cached != null && now - probeAssetAt < PROBE_ASSET_TTL_MS) return cached;
+        for (String u : PROBE_TARGETS) {
+            if (probeUrlAlive(u)) {
+                probeAsset = u;
+                probeAssetAt = now;
+                return u;
+            }
+        }
+        probeAsset = null;
+        probeAssetAt = now;
+        return null;
+    }
+
+    /** 只取 1 个字节，够判断「这个地址还在不在」了 */
+    private static boolean probeUrlAlive(String url) {
+        HttpURLConnection c = null;
+        try {
+            c = (HttpURLConnection) new URL(url).openConnection();
+            c.setRequestMethod("GET");
+            c.setInstanceFollowRedirects(true);
+            c.setConnectTimeout(6_000);
+            c.setReadTimeout(6_000);
+            c.setRequestProperty("User-Agent", "GitLite");
+            c.setRequestProperty("Range", "bytes=0-0");
+            int code = c.getResponseCode();
+            if (code < 200 || code >= 300) return false;
+            InputStream in = c.getInputStream();
+            try { return in.read() >= 0; } finally { try { in.close(); } catch (Throwable ignored) { } }
+        } catch (Throwable t) {
+            return false;
+        } finally {
+            if (c != null) { try { c.disconnect(); } catch (Throwable ignored) { } }
+        }
+    }
+
     private void runProbeRound() {
         ensureChannelsLoaded();
         final java.util.List<String> keys = new java.util.ArrayList<>();
         for (DownloadChannels.Ch c : DownloadChannels.list()) keys.add(c.id);
         keys.add(DownloadChannels.DIRECT);
+
+        /*
+          靶标验证放在线程池里做：它要走一次网络（最多几百毫秒），
+          不能占着调用线程，更不能占着 probeLock —— 否则第一屏永远出不来。
+          验完再按同一套并发把各通道派下去。
+        */
+        probePool.execute(new Runnable() {
+            @Override public void run() {
+                final String asset = resolveProbeAsset();
+                probeTargetOk = (asset != null);
+                dispatchProbeRound(keys, asset);
+            }
+        });
+    }
+
+    private void dispatchProbeRound(final java.util.List<String> keys, final String asset) {
         final java.util.concurrent.atomic.AtomicInteger left =
                 new java.util.concurrent.atomic.AtomicInteger(keys.size());
         for (final String k : keys) {
@@ -4801,7 +4899,7 @@ public class JsBridge {
                             sleep = true;
                         }
                     }
-                    long bps = sleep ? -1 : measureChannel(k);
+                    long bps = sleep ? -1 : measureChannel(k, asset);
                     synchronized (probeLock) {
                         if (!sleep) {
                             if (bps < 0) {
@@ -4840,11 +4938,17 @@ public class JsBridge {
         }
     }
 
-    /** 测一条通道：连上、读一小段，用耗时算吞吐。失败/超时返回 -1 */
-    private long measureChannel(String key) {
+    /**
+     * 测一条通道：连上、读一小段，用耗时算吞吐。失败/超时返回 -1。
+     *
+     * @param asset 本轮验证过的靶标地址；null 表示连 GitHub 都取不到靶标，
+     *              这时**不发起连接**，直接返回 -1（前端会说明是靶标问题）
+     */
+    private long measureChannel(String key, String asset) {
         String url;
         if (DownloadChannels.DIRECT.equals(key)) {
-            url = PROBE_TARGET;
+            if (asset == null) return -1;
+            url = asset;
         } else if (DownloadChannels.byId(key) == null) {
             return -1;                       // 通道刚被删掉，这一轮直接跳过
         } else if (DownloadChannels.isTemplated(DownloadChannels.byId(key).prefix)) {
@@ -4856,7 +4960,8 @@ public class JsBridge {
             url = DownloadChannels.templatedUrl(PROBE_TARGET_RAW);
             if (url == null) return -1;
         } else {
-            url = DownloadChannels.byId(key).prefix + PROBE_TARGET;
+            if (asset == null) return -1;
+            url = DownloadChannels.byId(key).prefix + asset;
         }
         HttpURLConnection c = null;
         try {
@@ -4959,6 +5064,25 @@ public class JsBridge {
                     probeBps.get(DownloadChannels.DIRECT), true));
         }
         return out.toString();
+    }
+
+    /**
+     * 测速环境自述：这一轮的「尺子」到底能不能用。
+     *
+     * <p>为什么要单独开一个方法：{@link #channelProbe()} 的返回值是给列表
+     * 直接渲染的数组，硬塞一个全局字段进去会破坏前端已有的解析。而「靶标
+     * 取不到」和「这条通道不通」是两件事 —— 前者要告诉用户「别急着怀疑
+     * 自己加的通道」，后者才是通道本身的问题。
+     */
+    @JavascriptInterface
+    public String probeState() {
+        org.json.JSONObject o = new org.json.JSONObject();
+        try {
+            o.put("targetOk", probeTargetOk);
+            o.put("asset", probeAsset == null ? "" : probeAsset);
+            o.put("probing", probing);
+        } catch (Throwable ignored) { }
+        return o.toString();
     }
 
     private static org.json.JSONObject channelItem(String key, String name,

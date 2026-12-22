@@ -2453,6 +2453,12 @@ html[data-glass-support="0"][data-nav="glass"] .toast {
 
 /* ---- 下载通道选择面板 ---- */
 .ch-tip { color: var(--fg-muted); font-size: calc(12px * var(--ui-scale, 1)); line-height: 1.5; margin-bottom: 10px; }
+/* 靶标取不到时的提示条：说清「不是你的通道坏了」，别再让用户去逐个改通道 */
+.ch-warn { margin: 0 0 10px; padding: 9px 11px; border-radius: 10px;
+  background: var(--attention-subtle, rgba(212,167,44,.12));
+  border: 1px solid var(--attention, #d4a72c);
+  color: var(--fg-default); font-size: calc(12px * var(--ui-scale, 1)); line-height: 1.5; }
+.ch-warn[hidden] { display: none; }
 .ch-row { align-items: center; gap: 8px; cursor: pointer; }
 .ch-row.on { border-color: var(--accent); background: var(--accent-subtle); }
 .ch-row.on .row-title { color: var(--accent); }
