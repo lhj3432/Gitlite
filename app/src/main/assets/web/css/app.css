@@ -277,6 +277,13 @@ svg { display: block; }
 /* 图标按钮内的 svg 不拦截点击，保证点到图标本体也能触发按钮，
    并且 :active 高亮作用在按钮上而不是 svg */
 .icon-btn > svg { pointer-events: none; }
+/* 顶栏里的文字按钮（如「通道管理」「保存」这类按宽度自适应、不占 40px 方形格的）：
+   高度仍按 40 保证手指点得到，宽度交给文字，左右留 10px 内边距。 */
+.icon-btn.txt {
+  width: auto; min-width: 40px; padding: 0 10px;
+  font-size: calc(13px * var(--ui-scale, 1)); font-weight: 600;
+  color: var(--accent); white-space: nowrap;
+}
 [data-close] svg { pointer-events: none; }
 .progress { position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; overflow: hidden; }
 .progress-bar {

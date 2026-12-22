@@ -411,18 +411,20 @@
     },
 
     /**
-     * 右上角「通道」按钮 —— 就在「下载管理」那个图标按钮的左边。
+     * 右上角「通道管理」按钮 —— 下载管理页专有。
      *
-     * 点开是一张面板：列出全部加速通道 + 直连，每条后面跟着**实测速度**，
-     * 用户点哪条以后下载就走哪条；顶部「自动选择」会选当前测得最快的那条。
+     * 变化（按用户要求）：以前这里是个脉冲图标，点开是「选通道」面板；
+     * 现在换成文字按钮「通道管理」，直接进「通道管理」面板（增删改排序）。
+     * 选通道仍然有入口：页面里那行「下载通道」还是打开选择面板，
+     * 两个入口分工清楚 —— 右上角管「有哪些通道」，页内那行管「这次走哪条」。
      *
-     * 为什么只在用户点开时才测速：自动/发车前探测会让用户点完下载干等
-     * 几秒，实测比「走错通道再换」还难受。这里改成用户主动触发，
-     * 结果并发出来、逐个显现，且不阻塞任何正在进行的下载。
+     * 为什么用文字不用图标：这条是低频但破坏性大的操作（能删通道），
+     * 一个脉冲图标谁也不知道点进去能改东西，配文字才敢点。
      */
     appendChannelAction: function () {
       var NB = window.NativeBridge;
-      if (!(NB && typeof NB.startChannelProbe === 'function')) return;
+      /* 管理面板靠 channelsJson 读清单，缺它就别挂按钮（网页端/旧原生） */
+      if (!(NB && typeof NB.channelsJson === 'function')) return;
       var box = document.getElementById('appbar-actions');
       if (!box) return;
 
@@ -437,11 +439,11 @@
       if (box.querySelector('.ch-action')) return;
 
       var b = document.createElement('button');
-      b.className = 'icon-btn ch-action';
-      b.setAttribute('aria-label', window.I18n.t('下载通道'));
-      b.title = window.I18n.t('下载通道');
-      b.innerHTML = window.icon('pulse', 22);
-      b.onclick = function () { App.openChannelPicker(); };
+      b.className = 'icon-btn txt ch-action';
+      b.setAttribute('aria-label', window.I18n.t('通道管理'));
+      b.title = window.I18n.t('通道管理');
+      b.textContent = window.I18n.t('通道管理');
+      b.onclick = function () { App.openChannelManager(); };
       box.appendChild(b);
     },
 
@@ -610,8 +612,24 @@
      }
             if (warnEl) {
               if (targetOk) {
-                warnEl.hidden = true;
-                warnEl.textContent = '';
+                /* 样本换成了自己的、但取不到 —— 这一轮用的是内置默认。
+                   不说一声的话，用户会以为「我填的地址在起作用」。 */
+                var fb = false;
+                var cu = '';
+                try {
+                  var ps = JSON.parse(NB.channelProbeUrl() || '{}') || {};
+                  fb = !!ps.fallback;
+                  cu = ps.custom || '';
+                } catch (e) {
+               }
+                if (fb) {
+                  warnEl.hidden = false;
+                  warnEl.textContent = window.I18n.t('你自定义的测速样本取不到：') + cu +
+                    window.I18n.t('本轮的数值是拿内置默认样本测的。');
+                } else {
+                  warnEl.hidden = true;
+                  warnEl.textContent = '';
+                }
               } else {
                 warnEl.hidden = false;
                 warnEl.textContent = window.I18n.t(
@@ -672,6 +690,17 @@
       function reopen() { try { App.openChannelManager(); } catch (e) {
      } }
 
+      /* 测速样本：原生侧默认是 cli/cli 的一个 Release 附件，这里允许换。
+         换的理由只有一个 —— 「尺子」自己对你这边的网络不友好，量出来全是 0。 */
+      var probe = { custom: '', def: '', fallback: false };
+      try { probe = JSON.parse((typeof NB.channelProbeUrl === 'function' ? NB.channelProbeUrl() : '') || '{}') || probe; } catch (e) {
+     }
+      var sampleDesc = probe.custom
+        ? (probe.fallback
+          ? probe.custom + window.I18n.t("（取不到，暂用内置默认）")
+          : probe.custom)
+        : window.I18n.t("默认（cli/cli 的 Release 附件）");
+
       var body =
         '<div class="ch-tip">' + window.I18n.t("共 ") + rows.length + window.I18n.t(" 条通道。点一条可以改地址或名字，右侧垃圾桶直接删掉；改完下一轮测速立刻按新清单走。") +
         window.I18n.t("内置通道删掉后也能「恢复默认」找回来。") + '</div>' +
@@ -685,7 +714,15 @@
             '<span class="row-desc mono">' + U.esc(r.prefix || '') + '</span></span>' +
             '<span class="row-acts"><button class="icon-btn" data-del="' + i + '" aria-label="' + window.I18n.t("删除") + '">' +
             window.icon('trash', 16) + '</button></span></div>';
-        }).join('') + '</div>';
+        }).join('') + '</div>' +
+        '<div class="section"></div>' +
+        '<div class="list">' +
+        '<div class="list-row ch-row" id="ch-sample">' +
+        '<span class="ch-ico">' + window.icon('link', 15) + '</span>' +
+        '<span class="row-main"><span class="row-title">' + window.I18n.t('测速样本地址') + '</span>' +
+        '<span class="row-desc mono">' + U.esc(sampleDesc) + '</span></span>' +
+        '<span class="row-acts">' + window.icon('chevron-right', 16) + '</span>' +
+        '</div></div>';
 
       UI.sheet({
         title: window.I18n.t('通道管理'), icon: 'gear', body: body,
@@ -722,6 +759,8 @@
               });
             };
           });
+          var sampleRow = bodyEl.querySelector('#ch-sample');
+          if (sampleRow) sampleRow.onclick = function () { closeFn(); App.openProbeSample(); };
           var addBtn = root.querySelector('[data-add]');
           if (addBtn) addBtn.onclick = function () { closeFn(); App.openChannelEditor(null); };
           var resetBtn = root.querySelector('[data-reset]');
@@ -737,6 +776,63 @@
               reopen();
             });
           };
+        }
+      });
+    },
+
+    /**
+     * 测速样本地址编辑器。
+     *
+     * 面板上那一列「速度」不是通道的绝对性能，而是「同一条样本地址，走不同通道
+     * 各读一小段」比出来的。样本本身对你这边不友好（被限速、被拦、已经 404），
+     * 量到的就是尺子的问题 —— 全部显示「不可用」，看着像所有通道都死了。
+     * 所以留一个口子：填自己的样本，留空回默认。
+     */
+    openProbeSample: function () {
+      var NB = window.NativeBridge;
+      if (!NB) return;
+      var cur = { custom: '', def: '' };
+      try { cur = JSON.parse(NB.channelProbeUrl() || '{}') || cur; } catch (e) {
+     }
+      function reopen() { try { App.openChannelManager(); } catch (e) {
+     } }
+
+      UI.sheet({
+        title: window.I18n.t('测速样本地址'),
+        icon: 'link',
+        body:
+          '<div class="field"><label>' + window.I18n.t('自定义地址') + '</label>' +
+          '<input class="input mono" id="cp-url" autocomplete="off" spellcheck="false" maxlength="512" ' +
+          'value="' + U.esc(cur.custom || '') + '" placeholder="' + U.esc(cur.def || 'https://…') + '">' +
+          '<div class="hint">' + window.I18n.t("留空就用内置默认样本。") +
+          (cur.def ? '<br>' + window.I18n.t('内置默认：') + U.esc(cur.def) : '') + '</div></div>' +
+          '<div class="ch-tip">' + window.I18n.t("必须是一个能直接下载的文件地址（Release 附件、raw 文件都行），普通网页不行 —— 加速通道只代理文件。") +
+          window.I18n.t("填了却取不到时，会自动退回内置样本，并在面板上标一句，不会让所有通道一起判「不可用」。") + '</div>',
+        foot: '<button class="btn" data-def>' + window.I18n.t('恢复默认') + '</button>' +
+              '<button class="btn primary" data-yes>' + window.I18n.t('保存') + '</button>',
+        onMount: function () {
+          var root = document.getElementById('sheet-root');
+          var inp = root.querySelector('#cp-url');
+          setTimeout(function () {
+            try { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); } catch (e) {
+           }
+          }, 60);
+
+          function save(v) {
+            var ok = false;
+            try { ok = NB.setChannelProbeUrl(v); } catch (e) {
+              ok = false;
+            }
+            if (!ok) return UI.toast(window.I18n.t("地址要以 http:// 或 https:// 开头，且不能有空格"));
+            UI.toast(v ? window.I18n.t('测速样本已更新') : window.I18n.t('已恢复默认样本'));
+            UI.closeSheet();
+            reopen();
+          }
+
+          root.querySelector('[data-yes]').onclick = function () {
+            save(String(inp.value || '').trim());
+          };
+          root.querySelector('[data-def]').onclick = function () { save(''); };
         }
       });
     },

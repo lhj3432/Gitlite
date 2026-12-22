@@ -4702,6 +4702,99 @@ public class JsBridge {
             /* 最后兜底：GitHub 自动生成的源码包（不在 releases/download 下，但能下） */
             "https://github.com/git/git/archive/refs/tags/v2.39.0.tar.gz"
     };
+    /* ================= 用户自定义测速样本 =================
+     *
+     * 「尺子」以前写死在代码里：主靶标 cli/cli 的 Release 附件 + 三个备用。
+     * 问题是它握在我们手里 —— 哪天那个附件被上游删了、或者你所在的网络
+     * 独独对它不友好（只有它慢，别的通道都正常），面板就会一片「不可用」，
+     * 而用户手里明明有一条能跑满的通道，只是没有一把合适的尺子。
+     *
+     * 所以开放一个可选的自定义样本地址：填了就优先拿它当靶标，
+     * 留空则回落到内置那四个。自定义的地址取不到时（404 / 超时 / 不是文件），
+     * **自动退回内置靶标**并在面板上标一句，绝不让整个面板集体判死。
+     *
+     * 存档键 ch_probe_url 与下载目录同一个 SharedPreferences（GitLite_dl），
+     * 不新建文件：一个功能一个 pref 文件，备份/清理都会变成灾难。
+     */
+    private static final String CH_PROBE_KEY = "ch_probe_url";
+    /** 自定义样本地址的进程内缓存；null = 还没从存档里读过 */
+    private volatile String chProbeUrl = null;
+    /** 自定义样本这一轮是否取到了；false = 已退回内置靶标（面板要标出来） */
+    private volatile boolean probeCustomOk = true;
+
+    /** 读自定义样本地址（空串 = 用内置默认靶标） */
+    private String chProbeUrl() {
+        String v = chProbeUrl;
+        if (v != null) return v;
+        String s = "";
+        try {
+            s = activity.getSharedPreferences(DL_PREFS, Context.MODE_PRIVATE)
+                    .getString(CH_PROBE_KEY, "");
+        } catch (Throwable ignored) { }
+        s = sanitizeProbeUrl(s);
+        if (s == null) s = "";                 // 存档里的脏值当作没设
+        chProbeUrl = s;
+        return s;
+    }
+
+    /**
+     * 清洗样本地址。返回 null = 非法（调用方拒绝保存），返回空串 = 恢复默认。
+     *
+     * 只做最低限度的把关：必须是 http(s)、不能有空白、长度上限 512。
+     * 不校验「是不是能下」—— 那是用户网络的事，测一轮就知道；
+     * 也不强制 .tar.gz 之类的后缀，raw 文件一样能测。
+     */
+    private static String sanitizeProbeUrl(String raw) {
+        if (raw == null) return "";
+        String s = raw.trim();
+        if (s.isEmpty()) return "";
+        if (s.length() > 512) return null;
+        String low = s.toLowerCase();
+        if (!low.startsWith("http://") && !low.startsWith("https://")) return null;
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c == ' ' || c == '\t' || c == '\n' || c == '\r') return null;
+        }
+        return s;
+    }
+
+    /** 读取当前测速样本设置：{custom, def, inUse, customOk, fallback} */
+    @JavascriptInterface
+    public String channelProbeUrl() {
+        String custom = chProbeUrl();
+        JSONObject o = new JSONObject();
+        try {
+            o.put("custom", custom);
+            o.put("def", PROBE_TARGETS[0]);
+            o.put("inUse", probeAsset == null ? "" : probeAsset);
+            o.put("customOk", probeCustomOk);
+            o.put("fallback", !custom.isEmpty() && !probeCustomOk);
+        } catch (Throwable ignored) { }
+        return o.toString();
+    }
+
+    /**
+     * 写入自定义测速样本地址。传空串 = 恢复默认。
+     * 返回 false 表示地址不合法（前端据此提示，不落盘）。
+     */
+    @JavascriptInterface
+    public boolean setChannelProbeUrl(String url) {
+        String s = sanitizeProbeUrl(url);
+        if (s == null) return false;
+        try {
+            activity.getSharedPreferences(DL_PREFS, Context.MODE_PRIVATE)
+                    .edit().putString(CH_PROBE_KEY, s).apply();
+        } catch (Throwable ignored) { }
+        chProbeUrl = s;
+        /* 尺子换了，上一把量出来的成绩全部作废：清缓存、等下一轮重验 */
+        probeAsset = null;
+        probeAssetAt = 0;
+        probeCustomOk = true;
+        /* 提示交给前端 toast（它知道当前语言）；这里只负责落盘 + 让下一轮重测 */
+        try { startChannelProbe(); } catch (Throwable ignored) { }
+        return true;
+    }
+
     /** 当前选中的靶标（验过可用才写），null = 还没验过或全不可用 */
     private volatile String probeAsset = null;
     /** 靶标最近一次验证时间 */
@@ -5283,6 +5376,23 @@ public class JsBridge {
      */
     private String resolveProbeAsset() {
         long now = System.currentTimeMillis();
+        /* 先看用户自定义的样本：填了就优先用它当尺子 */
+        String custom = chProbeUrl();
+        if (!custom.isEmpty()) {
+            String c0 = probeAsset;
+            if (custom.equals(c0) && now - probeAssetAt < PROBE_ASSET_TTL_MS) {
+                probeCustomOk = true;
+                return c0;
+            }
+            if (probeUrlAlive(custom)) {
+                probeAsset = custom;
+                probeAssetAt = now;
+                probeCustomOk = true;
+                return custom;
+            }
+            /* 自定义样本取不到：退回内置靶标，但要留痕，面板上会说明 */
+            probeCustomOk = false;
+        }
         String cached = probeAsset;
         if (cached != null && now - probeAssetAt < PROBE_ASSET_TTL_MS) return cached;
         for (String u : PROBE_TARGETS) {
@@ -5421,7 +5531,12 @@ public class JsBridge {
               必须换一个 raw 类目标，否则面板上它会永远显示「不可用」——
               而实际上它是最快的那条（CI 实测 155MB/s）。
             */
-            url = DownloadChannels.templatedUrl(PROBE_TARGET_RAW);
+            String raw = PROBE_TARGET_RAW;
+            String cu = chProbeUrl();
+            /* 自定义样本若是 raw / blob 类地址，就让它也去量云速 —— 否则
+               「我换了样本，唯独云速那条还在用旧尺子」会让人以为它坏了 */
+            if (!cu.isEmpty() && DownloadChannels.templatedUrl(cu) != null) raw = cu;
+            url = DownloadChannels.templatedUrl(raw);
             if (url == null) return -1;
         } else {
             if (asset == null) return -1;
@@ -5544,6 +5659,8 @@ public class JsBridge {
         try {
             o.put("targetOk", probeTargetOk);
             o.put("asset", probeAsset == null ? "" : probeAsset);
+            o.put("custom", chProbeUrl());
+            o.put("customOk", probeCustomOk);
             o.put("probing", probing);
         } catch (Throwable ignored) { }
         return o.toString();

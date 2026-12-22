@@ -375,10 +375,10 @@
         '<span class="row-desc" id="ch-cur">自动选择（最快的通道）</span></span>' +
         '<span class="row-acts">' + window.icon('chevron-right', 16) + '</span>' +
         '</div></div>' +
-        '<div class="dl-note">下载的文件按来源分目录保存：Release 附件在 ' +
-          'Download/GitLite/release/，仓库文件在 Download/GitLite/file/，' +
-          window.I18n.t("议题附件在 Download/GitLite/议题/（其余直接放在 Download/GitLite/）。") +
-          window.I18n.t("记录右侧会标出这一条实际存在哪个目录；") +
+        /* 说明文案（本轮改）：以前这里写「Release 在 release/、仓库文件在 file/、
+           议题附件在 议题/」—— 上一版已把子目录全部压平，那段话变成假信息了。
+           现在只说两件事：都进设置里的那个目录、走加速通道会自动换。 */
+        '<div class="dl-note">' + window.I18n.t("下载的文件都保存到设置里的下载目录（默认 Download/GitLite/），不再按来源分子文件夹。") +
         window.I18n.t("公开资源走加速通道，太慢或失败会自动换通道重试。</div>") +
         '</div>';
 
