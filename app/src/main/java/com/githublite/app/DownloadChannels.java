@@ -139,7 +139,7 @@ final class DownloadChannels {
      * **不是同一种拼法**：普通镜像是「前缀 + 完整原 URL」，而 jsdelivr 要
      * 把地址拆开重组成 `/gh/{owner}/{repo}@{ref}/{path}`。
      *
-     * 所以它在 MIRRORS 里是一个**占位标记**（就写域名前缀），真正拼 URL
+     * 所以它在内置清单里是一个**占位标记**（就写域名前缀），真正拼 URL
      * 走 {@link #buildUrl} —— 不能拿它去 `前缀 + 原URL`，那样拼出来是
      * `fastly.jsdelivr.net/https://github.com/...`，必然 404。
      *
@@ -220,7 +220,7 @@ final class DownloadChannels {
     /**
      * 统一入口：把「通道 + 原地址」拼成真正要请求的 URL。
      *
-     * 所有遍历 MIRRORS 的地方（下载候选链、取图换通道、测速）**都必须走这里**，
+     * 所有遍历通道清单的地方（下载候选链、取图换通道、测速）**都必须走这里**，
      * 不能自己写 `m + url` —— 云速是模板型，那样拼必然失败。
      *
      * @return 拼好的地址；这条通道不适用（比如云速遇到 Release 附件）返回 null，
@@ -249,54 +249,46 @@ final class DownloadChannels {
         return buildUrl(m, url) != null;
     }
 
-    static final String[] MIRRORS = {
-            /* —— 第一组：CI 实测可用，按速度排序 —— */
-            /*
-              cdn.gh-proxy.org —— 云析（YunX）的默认 GitHub 镜像。
-
-              从 CYQawa/YunX 的 UpdateChecker 里查到的：
-
-                  const val MIRROR_PREFIX = "https://cdn.gh-proxy.org/"
-                  fun mirrorUrl(url, prefix = MIRROR_PREFIX) = prefix + url
-
-              跟这里的 MIRRORS 是同一种东西：URL 前缀镜像，拼上原地址就行。
-
-              CI 实测（真实公网出口，目标 = 本仓库 v1.2.15 的 APK）：
-
-                  cdn.gh-proxy.org  HTTP 200  ttfb 145ms  21709 KB/s
-                  gh-proxy.com      HTTP 200  ttfb 107ms  12226 KB/s   （原加速 1）
-                  直连               HTTP 200  ttfb  96ms 112622 KB/s  （runner 在美国）
-
-              比原加速 1 快约 78%。放第一位。
-            */
-            "https://cdn.gh-proxy.org/",        /* 云析通道，21709 KB/s */
-            TEMPLATED,                          /* 云速通道（jsdelivr），只对 raw 生效 */
-            "https://gh-proxy.com/",            /* 1.2 MB/s */
-            "https://gh.llkk.cc/",              /* 1.2 MB/s，TTFB 94ms 最快 */
-            "https://cors.isteed.cc/",          /* 1.2 MB/s */
-            "https://gh-proxy.at9.net/",        /* 1.2 MB/s */
-            "https://gh.noki.icu/",             /* 1.2 MB/s */
-            "https://ghfile.geekertao.top/",    /* 1.2 MB/s（限流，降速复核通过）*/
-            "https://ghproxy.net/",             /* 432 KB/s */
-            "https://ghfast.top/",              /* 130 KB/s，TTFB 8.9s 偏慢 */
-            /* —— 第二组：CI 的海外 IP 被拒，国内可能正常，保留待观察 —— */
-            "https://ghproxy.imciel.com/",      /* 429 限流 */
-            "https://gh.idayer.com/",           /* 429 限流 */
-            "https://gh.ddlc.top/",             /* 429 限流 */
-            "https://github.boki.moe/",         /* 403 */
-            "https://gh.h233.eu.org/",          /* 403 */
-            "https://proxy.vvvv.ee/",           /* 403 */
-            "https://ghproxy.homeboyc.cn/",     /* 403 */
-            "https://gh.zwy.one/",              /* 连接超时 */
+    /**
+     * 出厂内置的下载通道。
+     *
+     * ═══ 为什么改成「名字 + 前缀」成对存 ═══
+     *
+     * 以前名字是按数组下标算的（`"加速" + (index-1)`）。一旦删掉中间几条，
+     * 留下来的通道就会**整体平移**：原来的「加速4」变成「加速1」，
+     * 用户看到的还是「加速1」，会以为根本没删掉。所以名字写死在数据里，
+     * 删谁就少谁，其余的编号原地不动。
+     *
+     * ═══ 当前清单（精简后）═══
+     *
+     * 两条有名字的通道 + 三条「加速N」。其余 13 条已按用户要求移除：
+     * 加速1（gh-proxy.com）、加速2（gh.llkk.cc）、加速3（cors.isteed.cc）、
+     * 加速6（ghfile.geekertao.top）、加速7（ghproxy.net）、加速8（ghfast.top）、
+     * 加速9（ghproxy.imciel.com）、加速10（gh.idayer.com）、加速11（gh.ddlc.top）、
+     * 加速12（github.boki.moe）、加速13（gh.h233.eu.org）、
+     * 加速15（ghproxy.homeboyc.cn）、加速16（gh.zwy.one）。
+     *
+     * 移除的那些是第三方免费代理：随时限速、挂掉、或回一个错误页，
+     * 而且每多一条就多一次「先试错的等待」。留下的三条都是实测 1.2 MB/s 档。
+     * 需要的时候用户仍可在「下载通道管理」里自己加回来。
+     *
+     * 每项：{ 显示名, 前缀, 是否实测可用（"1" / "0"） }
+     */
+    static final String[][] BUILTINS = {
+            {"云析通道", "https://cdn.gh-proxy.org/", "1"},
+            {"云速通道", TEMPLATED, "1"},
+            {"加速4", "https://gh-proxy.at9.net/", "1"},
+            {"加速5", "https://gh.noki.icu/", "1"},
+            {"加速14", "https://proxy.vvvv.ee/", "0"},
     };
 
-    /** CI 实测可用的条数（第一组），界面上用来区分标注 */
-    static final int VERIFIED_COUNT = 10;
+    /* VERIFIED_COUNT 已随清单精简去掉：现在「是否实测可用」写进 BUILTINS 第三列，
+       不再是「前 N 条就是可用的」—— 精简后剩下的条目未必连续。 */
 
     /* ============================================================
      * 运行期可管理的通道清单
      *
-     * 原来 MIRRORS 是编译期常量数组：想删一条挂掉的镜像、换一条自己搭的
+     * 原来通道清单是编译期常量数组：想删一条挂掉的镜像、换一条自己搭的
      * 反代，只能改代码重新打包。这里把它变成一份**可持久化的清单**，
      * 由 JsBridge 负责读写（它才有 Context），DownloadChannels 本身仍然
      * 是纯 Java —— 方便继续在 JVM 上跑单测。
@@ -330,8 +322,8 @@ final class DownloadChannels {
     /** 编译期内置的那一套，作为「恢复默认」的底稿 */
     static java.util.List<Ch> defaultList() {
         java.util.List<Ch> l = new ArrayList<>();
-        for (int i = 0; i < MIRRORS.length; i++) {
-            l.add(new Ch(MIRRORS[i], channelLabel(i), MIRRORS[i], true, i < VERIFIED_COUNT));
+        for (String[] b : BUILTINS) {
+            l.add(new Ch(b[1], b[0], b[1], true, "1".equals(b[2])));
         }
         return l;
     }
@@ -469,22 +461,26 @@ final class DownloadChannels {
     }
 
     /**
-     * 通道的显示名。
+     * 按前缀查内置通道的显示名（CLI / 单测用）。
      *
-     * ═══ 第 1 条不叫「加速 1」，叫「云析通道」═══
-     *
-     * 它是云析（YunX）的默认 GitHub 镜像 cdn.gh-proxy.org，
-     * 名字直接标出来历，用户一眼知道这条是哪来的。
-     *
-     * ═══ 其后依次叫「加速1」「加速2」「加速3」… ═══
-     *
-     * 第 3 条（gh-proxy.com）就是「加速1」，往后顺延。这样两条有名字的
-     * 通道占前两位，「加速N」这批自己从 1 开始编号，读起来是连着的。
+     * 显示名现在写死在 {@link #BUILTINS} 里，不再按数组下标推算 ——
+     * 删掉中间一条时，剩下的通道编号不会跟着平移。
      */
-    static String channelLabel(int index) {
-        if (index == 0) return "云析通道";
-        if (index == 1) return "云速通道";
-        return "加速" + (index - 1);
+    static String channelLabel(String prefix) {
+        for (String[] b : BUILTINS) if (b[1].equals(prefix)) return b[0];
+        return "";
+    }
+
+    /**
+     * 这个前缀还在不在出厂清单里；在就返回它的显示名，不在返回 null。
+     *
+     * 存档恢复时用它判定「这条内置通道是不是已被新版下架」
+     * （见 JsBridge.ensureChannelsLoaded），用户自建的通道不受影响。
+     */
+    static String builtinLabelOf(String prefix) {
+        if (prefix == null || prefix.isEmpty()) return null;
+        for (String[] b : BUILTINS) if (b[1].equalsIgnoreCase(prefix)) return b[0];
+        return null;
     }
 
     /** 给进度条看的通道名，如「云析通道」/「云速通道」/「加速1」/「直连」/「限速」 */

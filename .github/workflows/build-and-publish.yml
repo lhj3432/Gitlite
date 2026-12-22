@@ -22,7 +22,7 @@ permissions:
   contents: write
 
 env:
-  OWNER: Buwrt
+  OWNER: lhj3432
 
 jobs:
   release:
@@ -172,7 +172,7 @@ jobs:
         run: |
           set +e
           {
-          OWNER=Buwrt
+          OWNER=lhj3432
           TAG="v$VER"
           AUTH=(-H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json")
 

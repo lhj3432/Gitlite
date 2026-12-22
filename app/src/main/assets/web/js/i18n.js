@@ -186,9 +186,11 @@
     'lang.switched.en': 'Language switched to English'
   };
 
-  /* wx = 天道仙文。包在 i18n-tiandao.js 里定义，本文件之前加载；
-     万一没加载就退化成空表，界面回落中文，不会白屏。 */
-  var PACKS = { zh: ZH, en: EN, wx: (window.I18N_WX || {}) };
+  /* 语言包只有中文和英文两套。
+     「天道仙文」（wx）那一套已按用户要求整条移除：语言选择里不再出现，
+     语言包文件（i18n-tiandao.js）也删了 —— 老用户的存档里可能还留着
+     'wx'，getManual() 会把它当作非法值丢掉（见下面的清洗）。 */
+  var PACKS = { zh: ZH, en: EN };
   var DEFAULT = 'zh';
   var cur = null;
   var manual = null;            // null = 还没读过存档
@@ -202,6 +204,10 @@
           ? (window.Store.get(STORE_KEY, '') || '') : '';
       } catch (e) {
      manual = ''; }
+      /* 老存档里可能是已经下线的语言码（'wx'）：不认识就当没设过，
+         回落到「跟随系统」。不清这条存档 —— 万一以后又加回来，
+         用户的偏好还在。 */
+      if (manual && !PACKS[manual]) manual = '';
     }
     return manual;
   }
@@ -247,16 +253,10 @@
      * 英文模式下才查它。好处是漏一个词也只是那一处退回中文，不会炸。 */
     if ((v === undefined || v === null || v === '') && lang() !== 'zh') {
       try {
-        /* 中文模式下这张表不参与；英文走原来的 I18N_STRINGS。
-           天道仙文（wx）走 I18N_WX_T：它内部先查整句表，
-           未命中再按术语表做子串替换 —— 长句靠这一层才翻得动。
+        /* 中文模式下这张表不参与；英文走 I18N_STRINGS。
            还是没命中则原样返回 key（即中文），由下面的回落接住。 */
-        if (lang() === 'wx' && window.I18N_WX_T) {
-          v = window.I18N_WX_T(key);
-        } else {
-          var flat = window.I18N_STRINGS;
-          if (flat && flat[key]) v = flat[key];
-        }
+        var flat = window.I18N_STRINGS;
+        if (flat && flat[key]) v = flat[key];
       } catch (e) {
     }
     }
@@ -299,12 +299,6 @@
     try { if (window.Store && window.Store.set) window.Store.set(STORE_KEY, code); } catch (e) {
     }
     cur = resolve();
-    /* ⚠️ 顺序要命：必须先卸掉 wx 兜底层（停观察器 + 把改过的文本节点还原），
-       再做下面的重画。以前是「先 reload、后 uninstall」，重画出来的中文
-       会被仍在运行的观察器当场仙化一遍，然后才停观察器 —— 于是勾着
-       「跟随系统」，整页却停在仙文，而且再也不会自己恢复。 */
-    try { if (window.I18N_WX_UNINSTALL) window.I18N_WX_UNINSTALL(); } catch (e) {
-    }
     /* <html lang> 跟着改：屏幕阅读器、系统字体回退都看它 */
     try { document.documentElement.setAttribute('lang', cur === 'en' ? 'en' : 'zh-CN'); } catch (e) {
     }
@@ -312,15 +306,6 @@
     /* 页面里那些由 JS 生成的文案（设置项、我的页列表）不在 [data-i18n] 上，
      * 只能整页重画。Router.reload() 就是重跑当前路由的 render。 */
     try { if (window.Router && window.Router.reload) window.Router.reload(); } catch (e) {
-    }
-    /* 天道仙文的兜底层：大量中文直接写在 HTML 模板字符串里，不走 t()。
-       确认要 wx 时才装，装之前上面的卸载已经把旧状态清干净了。 */
-    try {
-      if (cur === 'wx' && window.I18N_WX_DOM) {
-        window.I18N_WX_DOM(document.body);
-        if (window.I18N_WX_INSTALL) window.I18N_WX_INSTALL();
-      }
-    } catch (e) {
     }
     return cur;
   }
@@ -330,8 +315,7 @@
     var opts = [
       { key: '', label: t('settings.lang.auto'), icon: 'device-desktop' },
       { key: 'zh', label: t('settings.lang.zh'), icon: 'globe' },
-      { key: 'en', label: t('settings.lang.en'), icon: 'globe' },
-      { key: 'wx', label: '天道仙文', icon: 'star' }
+      { key: 'en', label: t('settings.lang.en'), icon: 'globe' }
     ];
     var now = pref();
     if (window.UI && typeof window.UI.choose === 'function') {
@@ -358,54 +342,12 @@
     applyDom: applyDom,
     chooseSheet: chooseSheet,
     packs: PACKS,
-    codes: ['zh', 'en', 'wx']
+    codes: ['zh', 'en']
   };
   /* 快捷方式：业务代码里写 t('key') 比 I18n.t 短，也更像别的项目的习惯 */
   window.t = t;
 
-  /* 启动时补装天道仙文兜底层。
-   *
-   * setLang() 只在用户点语言选择时才跑，而它内部才会装
-   * I18N_WX_DOM / I18N_WX_INSTALL。于是选完仙文当次有效，
-   * App 一重启 —— lang() 仍是 'wx'，却没人调过 setLang，
-   * 兜底层根本没装，不走 t() 的硬编码中文（page-*.js 模板
-   * 字符串里那一大批）就全变回中文了。
-   *
-   * 这里在启动时自检一次：当前是 wx 就补装。装多次无害
-   * （wxInstall 内部有 wxObs 判空）。
-   */
-   (function bootWx() {
-     var armed = false;
-     function arm() {
-       try {
-         if (lang() !== 'wx') {
-           /* 冷启动自检：不是 wx 就把兜底层彻底卸掉（含还原），
-              免得任何残留的仙文跟着一次普通启动留下来。 */
-           if (window.I18N_WX_UNINSTALL) window.I18N_WX_UNINSTALL();
-           armed = false;
-           return;
-         }
-         if (!window.I18N_WX_DOM) return;
-         /* 全量扫 body 只做一次。装好观察器之后，异步渲染出来的新节点
-            由 wxSweep 增量处理；原来 DOMContentLoaded + 0ms + 400ms
-            三拍各扫一遍整页，等于白扫三遍（README 页尤其明显）。 */
-         if (armed) return;
-         armed = true;
-         var root = document.body || document.documentElement;
-         if (root) window.I18N_WX_DOM(root);
-         if (window.I18N_WX_INSTALL) window.I18N_WX_INSTALL();
-       } catch (e) {
-    }
-     }
-     /* 脚本在 body 末尾，但路由首屏渲染可能更晚：
-        先等 DOMContentLoaded，再补两拍兜住异步渲染（armed 会去重）。 */
-     if (document.readyState === 'loading') {
-       try { document.addEventListener('DOMContentLoaded', arm); } catch (e) {
-    }
-     } else {
-       arm();
-     }
-     try { setTimeout(arm, 0); setTimeout(arm, 400); } catch (e) {
-    }
-   })();
+  /* 原来这里挂着一个 bootWx()：启动时若语言是「天道仙文」就补装它的
+     DOM 兜底层。仙文已整条移除，这段自检也一并删掉 —— 少一个
+     MutationObserver 常驻在整页上，长时间读长 README 也更省电。 */
 })();

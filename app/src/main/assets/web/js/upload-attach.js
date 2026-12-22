@@ -452,7 +452,7 @@
    * 上传一个文件，返回可直接写进 Markdown 的链接。
    *
    * @param {object} file  pickFile 返回的 {uri,name,size,mime}
-   * @param {string} repoFull 形如 Buwrt/GitLite
+   * @param {string} repoFull 形如 lhj3432/Gitlite
    * @return {Promise<{url:string, markdown:string, kind:string, name:string, size:number}>}
    */
   function upload(file, repoFull) {
@@ -545,7 +545,7 @@
    * @param {HTMLElement} btn 被点的按钮：上传期间禁用，结束/失败后恢复
    * @param {HTMLTextAreaElement} ta 要插入内容的输入框
    * @param {object} opt
-   *   repoFull 仓库全名（如 Buwrt/GitLite）
+   *   repoFull 仓库全名（如 lhj3432/Gitlite）
    *   accept   文件类型过滤：图片视频给 image、video 类型；任意附件给全类型
    *   hint     弹选择器前的提示语
    * @return {Promise} 已做完全部兜底，调用方不用再 catch

@@ -222,13 +222,17 @@ public class SwitchSim {
                         new File(NEW_DIR).toURI().toURL(),
                         new File(AJ).toURI().toURL()
                 }, null));
-        Field mf = dc.getDeclaredField("MIRRORS");
+        /* 内置清单现在存的是「名字 + 前缀 + 是否实测可用」三元组（BUILTINS），
+           以前那个纯前缀数组 MIRRORS 已经没有了 —— 名字写死，删中间一条不串号。 */
+        Field mf = dc.getDeclaredField("BUILTINS");
         mf.setAccessible(true);
-        String[] mirrors = (String[]) mf.get(null);
+        String[][] builtins = (String[][]) mf.get(null);
+        String[] mirrors = new String[builtins.length];
+        for (int i = 0; i < builtins.length; i++) mirrors[i] = builtins[i][1];
 
-        System.out.printf("%n加速通道 %d 条 + 直连 1 条 = 共 %d 条路径%n", mirrors.length, mirrors.length + 1);
-        for (int i = 0; i < mirrors.length; i++) {
-            System.out.printf("  加速 %-2d → %s%n", i + 1, mirrors[i]);
+        System.out.printf("%n内置通道 %d 条 + 直连 1 条 = 共 %d 条路径%n", mirrors.length, mirrors.length + 1);
+        for (int i = 0; i < builtins.length; i++) {
+            System.out.printf("  %-8s → %s%n", builtins[i][0], builtins[i][1]);
         }
 
         java.lang.reflect.Method cand = dc.getDeclaredMethod(
@@ -240,7 +244,7 @@ public class SwitchSim {
         df.setAccessible(true);
         String direct = (String) df.get(null);
 
-        String asset = "https://github.com/Buwrt/GitLite/releases/download/v1.1.5/GitLite-1.1.5.apk";
+        String asset = "https://github.com/lhj3432/Gitlite/releases/download/v1.2.21/GitLite-1.2.21-arm64-v8a.apk";
         String[] lastChannels = {null, "", direct, mirrors[mirrors.length - 1], mirrors[0]};
 
         boolean allOk = mirrors.length >= 10;

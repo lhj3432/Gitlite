@@ -11,7 +11,7 @@
  *      界面上的按钮、统计数字、列表元信息一概不碰（见 CONTENT_SEL）
  *   2. 段内先做掩码：行内代码、链接、@提及、#编号、commit sha、版本号、
  *      文件路径换成占位符再送翻，回来原样塞回；占位符丢了就不落地这一段
- *   3. 分批送到免费引擎：Bing → Google → 设备端 → MyMemory（有道和 DeepL
+ *   3. 分批送到免费引擎：Bing → MyMemory → DeepL API → 设备端（有道和 DeepL
  *      已停用，见各自引擎上的 retired 说明），哪个能用用哪个，也可手动指定
  *   4. 流式上屏：批量引擎按 chunk、逐条引擎（设备端 / DeepL / MyMemory）
  *      按条回调，译出一段就换一段，不等整批跑完
@@ -35,7 +35,7 @@
   /* 目标语言。以前写死 'zh-Hans'，整页只能往中文翻。
    * 现在可以在菜单里切换（见 pickTarget），默认仍是简体中文，
    * 老用户升级后行为跟以前完全一致。
-   * 各引擎会把它换成自己的格式：有道 zh-CHS、Google zh-CN、DeepL ZH… */
+   * 各引擎会把它换成自己的格式：有道 zh-CHS、Bing zh-Hans、DeepL ZH… */
   var TARGETS = [
     { key: 'zh-Hans', label: window.I18n.t("简体中文"), short: window.I18n.t("中文") },
     { key: 'en', label: window.I18n.t("English（英文）"), short: window.I18n.t("英文") }
@@ -62,7 +62,6 @@
    * 代价算过：4000 条 JSON 约 182 KB，stringify 单次 0.9ms，
    * 而落盘是去抖 400ms 一次，一轮翻完也就写几次。 */
   var CACHE_MAX = 4000;               // 本地译文缓存条数上限
-  var JSONP_TIMEOUT = 15000;
   var PROBE_TIMEOUT = 5000;           // 单个引擎探测超时
   /* 海外引擎 / 设备端翻译的「专属闸门」。
    *
@@ -402,25 +401,9 @@
     });
   }
 
-  var jsonpSeq = 0;
-  /** JSONP：给浏览器环境留的后路（Google gtx 支持 callback） */
-  function jsonp(url, param) {
-    return new Promise(function (resolve, reject) {
-      var name = '__tr_jsonp_' + (++jsonpSeq);
-      var s = document.createElement('script');
-      var timer = setTimeout(function () { cleanup(); reject(new Error(window.I18n.t("JSONP 超时"))); }, JSONP_TIMEOUT);
-      function cleanup() {
-        clearTimeout(timer);
-        try { delete window[name]; } catch (e) {
-     window[name] = undefined; }
-        if (s.parentNode) s.parentNode.removeChild(s);
-      }
-      window[name] = function (data) { cleanup(); resolve(data); };
-      s.onerror = function () { cleanup(); reject(new Error(window.I18n.t("JSONP 加载失败"))); };
-      s.src = url + (url.indexOf('?') >= 0 ? '&' : '?') + (param || 'callback') + '=' + name;
-      document.head.appendChild(s);
-    });
-  }
+  /* JSONP 通道已随 Google 引擎一起移除：它是 gtx 端点在「没有原生桥」时的
+     后路，本地没有别的引擎需要它。'JSONP 超时' / 'JSONP 加载失败' 两条词条
+     留在词典里不影响任何地方。 */
 
   /* ================= 引擎 =================
    * 统一契约：translate(texts: string[]) => Promise<string[]>
@@ -529,63 +512,15 @@
     }
   };
 
-  /* --- 2. Google 免费翻译（gtx 端点，海外可用；用换行拼批，返回再拆） --- */
-  function googleRaw(text, useJsonp) {
-    var url = 'https://translate.googleapis.com/translate_a/single?client=gtx&sl=' +
-      (FROM || 'auto') + '&tl=' + encodeURIComponent(TO === 'zh-Hans' ? 'zh-CN' : TO) +
-      '&dt=t&ie=UTF-8&oe=UTF-8&q=' + encodeURIComponent(text);
-    var p = useJsonp ? jsonp(url, 'callback') : request('GET', url, null, {}).then(function (s) { return JSON.parse(s); });
-    return p.then(function (data) {
-      // 结构：[[["译文","原文",...],...], null, "en", ...]
-      var seg = data && data[0];
-      var out = '';
-      if (Array.isArray(seg)) {
-        for (var i = 0; i < seg.length; i++) {
-          if (seg[i] && typeof seg[i][0] === 'string') out += seg[i][0];
-        }
-      }
-      if (!out) throw new Error(window.I18n.t("空译文"));
-      return out;
-    });
-  }
-  ENGINES.google = {
-    label: window.I18n.t("Google（免费）"),
-    batch: true,
-    share: 3,
-    /* 需要海外网络。它**默认不进自动协作池**：在国内它不是一个「慢引擎」，
-     * 而是一个「每次都要等到连接超时」的引擎 —— 15 秒的超时能把整页拖死。
-     * 只有当用户在菜单里亲手指定它、或别的引擎全挂了降级到它时才用。 */
-    timeoutMs: SLOW_TIMEOUT,
-    overseas: true,
-    /* 用换行把一批拼成一次请求：换行是翻译引擎最容易保留的分隔符。
-     * 拆回来行数对不上时（引擎偶尔会合并/拆分行），整批退回逐条重译，
-     * 宁可慢一点也不让译文错位。 */
-    translate: function (texts, opts) {
-      var abort = opts && opts.abort, onPartial = opts && opts.onPartial;
-      if (abort && abort()) return Promise.resolve(texts.slice());
-      var joined = texts.join('\n');
-      var useJsonp = !hasBridge() && !!document.createElement;
-      return googleRaw(joined, useJsonp).then(function (out) {
-        var lines = String(out).split('\n');
-        if (lines.length === texts.length) {
-          var r = lines.map(function (l, i) { return norm(l) || texts[i]; });
-          if (onPartial && !(abort && abort())) { try { onPartial(0, r); } catch (e) {
-    } }
-          return r;
-        }
-        return ENGINES.google.oneByOne(texts, opts);
-      }).catch(function () { return ENGINES.google.oneByOne(texts, opts); });
-    },
-    oneByOne: function (texts, opts) {
-      var abort = opts && opts.abort;
-      return mapLimit(texts, CONCURRENCY, function (t) {
-        if (abort && abort()) return Promise.resolve(null);
-        return googleRaw(t, !hasBridge()).then(function (r) { return norm(r) || t; });
-      }, abort).then(function (out) {
-        return out.map(function (r, i) { return r || texts[i]; });
-      });
-    }
-  };
+  /* --- Google 免费翻译（gtx 端点）已移除 ---
+   *
+   * 它需要海外网络：国内不是「慢」，而是每个请求都要等一次连接超时，
+   * 15 秒的 timeout 足以把整页拖垮；而它在自动协作池里本来就不参与，
+   * 实际只在海外用户手选时才用得上。按用户要求整条删除 ——
+   * 代码、菜单项、默认顺序、短名一起清掉，不留半截。
+   *
+   * 需要海外引擎的用户仍可用 DeepL API（自带 Key）或自定义接口。
+   */
 
   /* --- 3. 有道翻译（aidemo 演示接口：国内直连、无需 key） ---
    * 速度的关键在这里：aidemo 对换行拼批**原样保留换行**（实测进几行出几行），
@@ -1481,14 +1416,13 @@
    * 管理入口在翻译菜单 →「翻译引擎管理」：上下移动、启用/停用、填 Key。
    *
    * 默认顺序：Bing（免登录、国内直连、最稳）→ MyMemory（全球可达、按天限额）
-   *          → Google（国内连不通，海外或手选时才用）→ DeepL API（要 Key）
-   *          → 设备端（要语言包）→ 自定义接口
+   *          → DeepL API（要 Key）→ 设备端（要语言包）→ 自定义接口
    * 有道（aidemo 401 not login）和 DeepL 网页版（版本闸门）已 retired，
    * 不在池里也不在菜单里；手动选中它们会提示一次并自动回到「自动」。
    * ------------------------------------------------------------------ */
   var KEY_ORDER = 'gh_tr_order';
   var KEY_OFF = 'gh_tr_off';
-  var DEFAULT_ORDER = ['bing', 'mymemory', 'google', 'deeplapi', 'ondevice', 'custom'];
+  var DEFAULT_ORDER = ['bing', 'mymemory', 'deeplapi', 'ondevice', 'custom'];
 
   function jsonArr(v) {
     /* Store.getJSON 可能直接递回来一个数组（它自己解析过），
@@ -1544,7 +1478,7 @@
     _offCache = null;
   }
   var SHORT = { bing: 'Bing', ondevice: window.I18n.t("设备端"), edge: window.I18n.t("微软"), youdao: '有道', deepl: 'DeepL', deeplapi: 'DeepL API',
-                google: 'Google', mymemory: 'MyMemory', custom: window.I18n.t("自定义") };
+                mymemory: 'MyMemory', custom: window.I18n.t("自定义") };
 
   /* ================= 引擎是否可用 / 多引擎协作 ================= */
 
@@ -1728,7 +1662,7 @@
 
       池子里能直接干活的只有 **两家**：有道 + MyMemory。
 
-        · google / deepl / ondevice      海外或需探测 → 没探过不进池
+        · deepl / deeplapi / ondevice    海外或需探测 → 没探过不进池
         · custom                         要填地址 → isReady false
 
       于是只要这两家里有一家被暂时封掉，池子就见底：
@@ -3507,7 +3441,7 @@
         applyEngine(k, k === 'auto' ? window.I18n.t("已设为自动选择，马上重翻本页") : window.I18n.t("已切换到 ") + ENGINES[k].label + window.I18n.t("，马上重翻本页"));
       });
     } else {
-      var v = prompt('引擎：auto/youdao/ondevice/deepl/google/mymemory/custom');
+      var v = prompt('引擎：auto/youdao/ondevice/deepl/deeplapi/bing/mymemory/custom');
       if (v) applyEngine(v.trim(), window.I18n.t("已切换"));
     }
   }

@@ -668,7 +668,7 @@ public final class Http {
      *
      *   保存图片出错。ConnectException: failed to connect to
      *   localhost/127.0.0.1 (port 443) from /127.0.0.1 (port 52900)
-     *   地址=https://raw.githubusercontent.com/Buwrt/GitLite/main/docs/tips.png
+     *   地址=https://raw.githubusercontent.com/lhj3432/Gitlite/main/docs/tips.png
      *
      * 地址**完全正常**：主机 raw.githubusercontent.com，既非空也不是本机。
      * 可它连的是 127.0.0.1。

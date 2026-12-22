@@ -2,7 +2,7 @@
 # 一次性验证：YunX 的默认 GitHub 镜像前缀能不能真拿到 Release 附件
 import time, urllib.request, urllib.error, ssl
 
-TARGET = ("https://github.com/Buwrt/GitLite/releases/download/"
+TARGET = ("https://github.com/lhj3432/Gitlite/releases/download/"
           "v1.2.15/GitLite-v1.2.15.apk")
 CANDS = [
     ("cdn.gh-proxy.org (YunX 默认)", "https://cdn.gh-proxy.org/"),

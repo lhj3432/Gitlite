@@ -34,7 +34,7 @@ import urllib.error
 import concurrent.futures as cf
 
 # 默认测速目标：本软件自己的 Release 附件（真实存在，且体积够大）
-DEFAULT_TARGET = ("https://github.com/Buwrt/GitLite/releases/download/"
+DEFAULT_TARGET = ("https://github.com/lhj3432/Gitlite/releases/download/"
                   "v1.2.15/GitLite-v1.2.15.apk")
 
 # 通道清单 —— 必须与 DownloadChannels.MIRRORS 保持一致

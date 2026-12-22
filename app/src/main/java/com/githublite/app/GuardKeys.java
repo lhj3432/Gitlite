@@ -33,6 +33,6 @@ final class GuardKeys {
 
     /** 官方下载地址（被认定篡改后，直接把用户送到这里） */
     static final String OFFICIAL_URL =
-            "https://github.com/Buwrt/GitLite/releases/download/v1.2.21/GitLite-v1.2.21.apk";
-    static final String OFFICIAL_HOME = "https://github.com/Buwrt/GitLite";
+            "https://github.com/lhj3432/Gitlite/releases/download/v1.2.21/GitLite-1.2.21-arm64-v8a.apk";
+    static final String OFFICIAL_HOME = "https://github.com/lhj3432/Gitlite";
 }

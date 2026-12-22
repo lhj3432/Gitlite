@@ -39,7 +39,7 @@ jobs:
           curl -sS -o /dev/null -w "直连 HTTP %{http_code}\n" \
             --max-time 20 -A "GitLite" \
             -r 0-65535 \
-            "https://github.com/Buwrt/GitLite/releases/download/v1.2.15/GitLite-v1.2.15.apk" \
+            "https://github.com/lhj3432/Gitlite/releases/download/v1.2.15/GitLite-v1.2.15.apk" \
             || echo "直连失败"
 
       - name: Probe all channels

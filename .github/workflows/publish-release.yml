@@ -111,7 +111,7 @@ jobs:
           m = json.load(open('version.json', encoding='utf-8'))
           m['version'] = ver
           m['name'] = 'GitLite v' + ver
-          m['apk'] = ('https://github.com/Buwrt/GitLite/releases/download/'
+          m['apk'] = ('https://github.com/lhj3432/Gitlite/releases/download/'
                       + tag + '/' + os.path.basename(path))
           m['size'] = len(data)
           m['sha256'] = sha

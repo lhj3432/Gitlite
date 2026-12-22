@@ -1652,7 +1652,7 @@ public class JsBridge {
                           ═══ 直连取不到，就换加速通道 ═══
 
                           日志已经给出真相（用户导出）：地址完全正常 ——
-                              https://raw.githubusercontent.com/Buwrt/GitLite/main/docs/tips.png
+                              https://raw.githubusercontent.com/lhj3432/Gitlite/main/docs/tips.png
                           却连到了 localhost/127.0.0.1。
 
                           那串不是我们写死的地址，而是**解析结果**：
@@ -2394,20 +2394,19 @@ public class JsBridge {
      * 去掉分隔符、控制字符、点，剩下的才是合法目录名；洗完为空就当没分类。
      */
     static String safeCategory(String c) {
-        if (c == null) return "";
-        String s = c.trim();
-        if (s.isEmpty()) return "";
-        /* 路径分隔符：子目录名里绝不能有，否则拼进路径就是穿越 */
-        s = s.replaceAll("[\\/]+", "");
-        /* 控制字符：文件名里出现会破坏 MediaStore 查询 */
-        s = s.replaceAll("[\u0000-\u001f\u007f]", "");
-        /* 点：挡掉 "." / ".." 这类相对路径 */
-        s = s.replace(".", "");
-        s = s.trim();
-        if (s.isEmpty()) return "";
-        /* 长度上限：目录名过长会被文件系统拒绝 */
-        if (s.length() > 32) s = s.substring(0, 32);
-        return s;
+        /* 用户要求：下载一律落在设置的那个目录里，不再按来源分子目录。
+           以前 Release 在 <目录>/release/、议题附件在 <目录>/议题/、仓库文件在
+           <目录>/file/ —— 一次下载三个不同位置，找东西得先猜它归哪一类。
+           现在统一压平：这里恒返回空串，前端传什么都丢掉，downloadSubPath()
+           直接拼 <目录>/<文件名>。前端 still 传 'release'/'议题'/'file'，
+           不报错也不影响 —— 参数收下但不使用。 */
+        return "";
+    }
+
+    /** 兼容旧调用：判断某个分类是不是会被真正用来建子目录（现在恒为 false） */
+    static boolean hasCategory(String c) {
+        String s = safeCategory(c);
+        return s != null && !s.isEmpty();
     }
 
     /** 下载文件在 Download/ 下的相对路径，如 GitLite/议题/foo.zip */
@@ -4670,7 +4669,7 @@ public class JsBridge {
      * 测速目标 —— **必须是真实的文件下载链接，不能用网页地址**。
      *
      * 这是上一版「只有一条通道测得出速度」的根因：
-     * 原来用的是 `https://github.com/Buwrt/GitLite`（一个普通网页），
+     * 原来用的是 `https://github.com/lhj3432/Gitlite`（一个普通网页），
      * 而 ghproxy 这类加速镜像**只代理文件下载**（Release 附件、源码包、
      * raw 文件），网页路径它们要么不认、要么回一段几十字节的 HTML 错误页 ——
      * 于是绝大多数通道被判成「不可用」，只有个别镜像碰巧能代理网页才测出速度。
@@ -4713,7 +4712,7 @@ public class JsBridge {
     private volatile boolean probeTargetOk = true;
     /*
       为什么不用本软件自己的 Release 附件去测：本软件的仓库名已经改掉，
-      原来那个 /Buwrt/xxx/releases/... 直链不存在了 —— 拿它当靶子的话，
+      原来那个 /lhj3432/xxx/releases/... 直链不存在了 —— 拿它当靶子的话，
       所有镜像都会回 404，整个通道面板会显示「全部不可用」。改成 Git 官方
       仓库一个长期存在的 Release 附件（约 10MB，读满 64KB 就算出速度了），
       与项目本身解耦：以后项目再改名、换仓库、删附件都不会影响测速。
@@ -4931,9 +4930,22 @@ public class JsBridge {
                 if (id.isEmpty()) id = p;
                 String label = o.optString("label", "");
                 if (label.isEmpty()) label = hostOf(p);
+                boolean builtin = o.optBoolean("builtin", false);
+                /*
+                  内置通道被新版「下架」的，升级后就该跟着消失。
+
+                  以前存档是整份覆盖的：用户升级后仍是旧清单，代码里删掉的
+                  内置镜像照样在列表里躺着（他也没手动加过，却怎么都删不干净
+                  的错觉就是这么来的）。这里按出厂清单校验一遍 ——
+                  只对 builtin=1 的条目生效，用户自己加的那几条一条不动。
+                */
+                if (builtin && DownloadChannels.builtinLabelOf(p) == null) continue;
                 l.add(new DownloadChannels.Ch(id, label, p,
-                        o.optBoolean("builtin", false), o.optBoolean("verified", true)));
+                        builtin, o.optBoolean("verified", true)));
             }
+            /* 存档把内置条目删光了（或全被上面过滤掉）就回出厂清单，
+               否则「一条通道都没有」会退化成只能直连 */
+            if (l.isEmpty()) return;
             DownloadChannels.setList(l);
         } catch (Throwable t) {
             Diag.caught(Diag.NATIVE, t);
@@ -5068,7 +5080,7 @@ public class JsBridge {
         savePreferredChannel("");
     }
 
-    /** 用户指定的通道 key；空 = 自动（按 MIRRORS 固定顺序） */
+    /** 用户指定的通道 key；空 = 自动（按通道清单的固定顺序） */
     private String readPreferredChannel() {
         try {
             return activity.getSharedPreferences(PREF_DL, Context.MODE_PRIVATE)
@@ -5647,7 +5659,7 @@ public class JsBridge {
     }
 
     /**
-     * 候选链第一条在 MIRRORS 里的下标（用来取名字）；直连返回 -1。
+     * 候选链第一条在通道清单里的下标（用来取名字）；直连返回 -1。
      *
      * 注意传进来的已经是**拼好的**地址（mirror + 原 URL），所以只能拿
      * host 反查 —— 再用 buildUrl 正推会拼成「前缀 + 前缀 + 原地址」，

@@ -23,7 +23,7 @@ jobs:
       contents: write
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      OWNER: Buwrt
+      OWNER: lhj3432
       REPO: GitLite
       BRANCH: main
     steps:
