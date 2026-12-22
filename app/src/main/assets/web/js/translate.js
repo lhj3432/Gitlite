@@ -1,18 +1,23 @@
 /* ============================================================
- * translate.js — 给 githup 加一个「翻译本页」
+ * translate.js — 给 GitLite 加一个「翻译本页」
  *
  * 为什么需要它：
  *   GitHub 网页版能靠浏览器扩展 / 油猴脚本翻译，但 App 里的 WebView 装不了
  *   扩展，也没有注入脚本的入口。既然前端就是自己的，就把翻译做进前端本身。
  *
  * 工作方式：
- *   1. 收集当前页面里「值得翻译」的文本节点（跳过代码、路径、commit sha、
- *      @提及、#编号、版本号、已经是中文的内容…）
- *   2. 分批送到免费翻译引擎：微软 Edge → 有道 → DeepL → Google → MyMemory，
- *      哪个能用用哪个，也可以在菜单里手动指定
- *   3. 只改文本节点的 nodeValue，不动 DOM 结构 —— 所以点击、长按、下拉刷新
+ *   1. 只收「正文」里的文本节点：渲染出来的 Markdown（README / md 文件 /
+ *      议题、PR 正文与评论 / 发布说明）和仓库简介、个人简介。
+ *      界面上的按钮、统计数字、列表元信息一概不碰（见 CONTENT_SEL）
+ *   2. 段内先做掩码：行内代码、链接、@提及、#编号、commit sha、版本号、
+ *      文件路径换成占位符再送翻，回来原样塞回；占位符丢了就不落地这一段
+ *   3. 分批送到免费引擎：Bing → Google → 设备端 → MyMemory（有道和 DeepL
+ *      已停用，见各自引擎上的 retired 说明），哪个能用用哪个，也可手动指定
+ *   4. 流式上屏：批量引擎按 chunk、逐条引擎（设备端 / DeepL / MyMemory）
+ *      按条回调，译出一段就换一段，不等整批跑完
+ *   5. 只改文本节点的 nodeValue，不动 DOM 结构 —— 所以点击、长按、下拉刷新
  *      这些事件一个都不会被破坏
- *   4. 再点一次原样还原（原文挂在节点上，不重建页面、不重新请求接口）
+ *   6. 再点一次原样还原（原文挂在节点上，不重建页面、不重新请求接口）
  *
  * 隐私：
  *   请求走 Native.http 原生通道。桥接层不会自动附加 GitHub Token（token 是
@@ -147,14 +152,11 @@
 
   var KEY_ENGINE = 'gh_tr_engine';
   var KEY_CUSTOM = 'gh_tr_custom';
-  /* 国内三家开放平台的凭据。它们都要签名才能调，但都是国内机房直连、
-   * 额度比匿名接口大两个数量级，填一次就能让整页翻译换一档速度。
-   * 密钥只存在本机（Store / localStorage），不上行、不随任何请求外发。 */
-  var KEY_BAIDU_APPID = 'gh_tr_baidu_appid';
-  var KEY_BAIDU_KEY = 'gh_tr_baidu_key';
-  var KEY_YD_APPKEY = 'gh_tr_yd_appkey';
-  var KEY_YD_SECRET = 'gh_tr_yd_secret';
-  var KEY_NIU_KEY = 'gh_tr_niu_key';
+  /* 说明：本版按用户要求删掉了所有「要填 API 密钥」的引擎
+   * （有道开放平台 / 百度 / 小牛），因此也不再保存任何凭据 ——
+   * gh_tr_baidu_* / gh_tr_yd_* / gh_tr_niu_* 这几个旧键不会再被读写，
+   * 老用户数据里存着的值留在本地不再使用，等于自然失效。
+   */
   var KEY_CACHE = 'gh_tr_cache';
   var KEY_AUTO = 'gh_tr_auto';   // 总开关。默认关闭：装上不自动翻，
                                  // 用户亲手点开按钮才算同意翻译
@@ -167,12 +169,12 @@
         if (v !== undefined && v !== null) return v;
       }
     } catch (e) {
-    try{window.__diagJs&&window.__diagJs("translate.js",e)}catch(__diagIgnored){}}
+    }
     try {
       var raw = localStorage.getItem(k);
       return raw ? JSON.parse(raw) : def;
     } catch (e) {
-    try{window.__diagJs&&window.__diagJs("translate.js",e)}catch(__diagIgnored){} return def; }
+     return def; }
   }
 
   function prefSet(k, v) {
@@ -187,10 +189,10 @@
         wrote = true;
       }
     } catch (e) {
-    try{window.__diagJs&&window.__diagJs("translate.js",e)}catch(__diagIgnored){}}
+    }
     if (wrote) return;
     try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {
-    try{window.__diagJs&&window.__diagJs("translate.js",e)}catch(__diagIgnored){}}
+    }
   }
 
   /* ================= 小工具 ================= */
@@ -230,24 +232,14 @@
     var now = Date.now();
     if (msg === _lastToast && now - _lastToastAt < 3000) return;
     _lastToast = msg; _lastToastAt = now;
-    /*
-      出错上报不用在这里做了。
-
-      msg 最终走 UI.toast，而 UI.toast 现在统一筛「出错类提示」并记进
-      错误日志（见 ui.js 的 UI.logTrouble）。这里再记一遍就是同一件事
-      留两行，还会因为措辞不同（window.I18n.t("翻译：xxx") vs window.I18n.t("界面提示：xxx")）绕过去重。
-    */
     if (window.UI && window.UI.toast) window.UI.toast(msg);
     else console.log('[translate] ' + msg);
   }
 
-  /* 出错上报：已经统一到 UI.toast 里做（见 ui.js 的 UI.logTrouble）。
-     这里保留注释说明去向，免得后来人又加一遍。 */
-
   function icon(name, size) {
     if (typeof window.icon === 'function') {
       try { var s = window.icon(name, size || 20); if (s) return s; } catch (e) {
-    try{window.__diagJs&&window.__diagJs("translate.js",e)}catch(__diagIgnored){}}
+    }
     }
     // 没有图标库时（浏览器 Demo）用文字兜底
     if (name === 'globe') return window.I18n.t("译");
@@ -380,6 +372,36 @@
     })]);
   }
 
+  /* 需要「状态码 + 响应头」的调用方（Bing 令牌页要读 set-cookie）：
+   * request() 只回 body，这里把桥接层的完整响应交出去。
+   * 浏览器环境拿不到 Set-Cookie（也设不了 Cookie 头），那就只回 body ——
+   * 实测 Bing 的 ttranslatev3 不带 cookie 也能翻，cookie 只是锦上添花。 */
+  function rawRequest(method, url, body, headers) {
+    var h = { 'User-Agent': DEFAULT_UA };
+    if (headers) {
+      for (var k in headers) {
+        if (Object.prototype.hasOwnProperty.call(headers, k)) h[k] = headers[k];
+      }
+    }
+    if (hasBridge()) {
+      return window.Native.http(method, url, body || null, h).then(function (res) {
+        return {
+          status: (res && res.status) || 0,
+          body: (res && res.body) || '',
+          headers: (res && res.headers) || {},
+          url: (res && res.finalUrl) || url
+        };
+      });
+    }
+    var init = { method: method, mode: 'cors', credentials: 'omit', headers: h };
+    if (body) init.body = body;
+    return fetch(url, init).then(function (r) {
+      return r.text().then(function (t) {
+        return { status: r.status, body: t, headers: {}, url: r.url || url };
+      });
+    });
+  }
+
   var jsonpSeq = 0;
   /** JSONP：给浏览器环境留的后路（Google gtx 支持 callback） */
   function jsonp(url, param) {
@@ -390,7 +412,7 @@
       function cleanup() {
         clearTimeout(timer);
         try { delete window[name]; } catch (e) {
-    try{window.__diagJs&&window.__diagJs("translate.js",e)}catch(__diagIgnored){} window[name] = undefined; }
+     window[name] = undefined; }
         if (s.parentNode) s.parentNode.removeChild(s);
       }
       window[name] = function (data) { cleanup(); resolve(data); };
@@ -417,7 +439,7 @@
       var T = window.Translator;
       return !!(T && typeof T.create === 'function');
     } catch (e) {
-    try{window.__diagJs&&window.__diagJs("translate.js",e)}catch(__diagIgnored){} return false; }
+     return false; }
   }
   ENGINES.ondevice = {
     label: window.I18n.t("设备端翻译（离线，系统内置）"),
@@ -448,9 +470,13 @@
           if (tr && tr.ready) return withTimeout(tr.ready).then(function () { return tr; });
           return tr;
         }).then(function (tr) {
-          return mapLimit(texts, CONCURRENCY, function (t) {
+          return mapLimit(texts, CONCURRENCY, function (t, idx) {
             if (abort && abort()) return Promise.resolve(null);
-            return withTimeout(tr.translate(t)).then(function (r) { return norm(r) || t; });
+            return withTimeout(tr.translate(t)).then(function (r) {
+              var v = norm(r) || t;
+              partialOne(opts, abort, idx, v);
+              return v;
+            });
           }, abort).then(function (out) {
             return out.map(function (r, i) { return r || texts[i]; });
           });
@@ -544,7 +570,7 @@
         if (lines.length === texts.length) {
           var r = lines.map(function (l, i) { return norm(l) || texts[i]; });
           if (onPartial && !(abort && abort())) { try { onPartial(0, r); } catch (e) {
-    try{window.__diagJs&&window.__diagJs("translate.js",e)}catch(__diagIgnored){}} }
+    } }
           return r;
         }
         return ENGINES.google.oneByOne(texts, opts);
@@ -641,142 +667,6 @@
       n += c < 0x80 ? 1 : (c < 0x800 ? 2 : 3);
     }
     return n;
-  }
-
-  /* ------------------------------------------------------------------
-   * 签名用的哈希：md5（百度）+ sha256（有道开放平台）
-   *
-   * 为什么要自己写 —— WebView 里没有 crypto.subtle 的同步版本，
-   * 而签名必须在拼表单之前算出来；引入第三方库又要为几百 KB 的 JS 买单。
-   * 这两个实现都拿 Node 的 crypto 逐条对过（空串 / 中英混排 / emoji /
-   * 55·56·57·64·1000 字节这些边界长度全部一致），可以放心用。
-   *
-   * 一个很容易踩的坑写在 md5hex 里：JS 的 >>> 移位数会按 32 取模。
-   * ------------------------------------------------------------------ */
-  function utf8Bytes(s) {
-    var b = [], i, c;
-    for (i = 0; i < s.length; i++) {
-      c = s.charCodeAt(i);
-      if (c < 0x80) b.push(c);
-      else if (c < 0x800) b.push(0xC0 | (c >> 6), 0x80 | (c & 0x3F));
-      else if (c < 0xD800 || c >= 0xE000) {
-        b.push(0xE0 | (c >> 12), 0x80 | ((c >> 6) & 0x3F), 0x80 | (c & 0x3F));
-      } else {
-        i++;
-        var c2 = s.charCodeAt(i);
-        var cp = 0x10000 + (((c & 0x3FF) << 10) | (c2 & 0x3FF));
-        b.push(0xF0 | (cp >> 18), 0x80 | ((cp >> 12) & 0x3F), 0x80 | ((cp >> 6) & 0x3F), 0x80 | (cp & 0x3F));
-      }
-    }
-    return b;
-  }
-
-  function md5hex(s) {
-    var bytes = utf8Bytes(s), n = bytes.length;
-    var pad = ((56 - (n + 1) % 64) + 64) % 64;
-    bytes.push(0x80);
-    for (var i = 0; i < pad; i++) bytes.push(0);
-    /* 注意：JS 的 >>> 移位数会 %32，写 bits >>> 32 等于 bits >>> 0
-     * （会把低 32 位重复写一遍）—— 长度必须高低两段分开写。 */
-    var bits = n * 8;
-    var bitsLo = bits >>> 0, bitsHi = Math.floor(bits / 4294967296);
-    for (var j = 0; j < 4; j++) bytes.push((bitsLo >>> (j * 8)) & 0xFF);
-    for (var j2 = 0; j2 < 4; j2++) bytes.push((bitsHi >>> (j2 * 8)) & 0xFF);
-    var h = [0x67452301, 0xEFCDAB89, 0x98BADCFE, 0x10325476];
-    var K = [
-      0xd76aa478, 0xe8c7b756, 0x242070db, 0xc1bdceee, 0xf57c0faf, 0x4787c62a, 0xa8304613, 0xfd469501,
-      0x698098d8, 0x8b44f7af, 0xffff5bb1, 0x895cd7be, 0x6b901122, 0xfd987193, 0xa679438e, 0x49b40821,
-      0xf61e2562, 0xc040b340, 0x265e5a51, 0xe9b6c7aa, 0xd62f105d, 0x02441453, 0xd8a1e681, 0xe7d3fbc8,
-      0x21e1cde6, 0xc33707d6, 0xf4d50d87, 0x455a14ed, 0xa9e3e905, 0xfcefa3f8, 0x676f02d9, 0x8d2a4c8a,
-      0xfffa3942, 0x8771f681, 0x6d9d6122, 0xfde5380c, 0xa4beea44, 0x4bdecfa9, 0xf6bb4b60, 0xbebfbc70,
-      0x289b7ec6, 0xeaa127fa, 0xd4ef3085, 0x04881d05, 0xd9d4d039, 0xe6db99e5, 0x1fa27cf8, 0xc4ac5665,
-      0xf4292244, 0x432aff97, 0xab9423a7, 0xfc93a039, 0x655b59c3, 0x8f0ccc92, 0xffeff47d, 0x85845dd1,
-      0x6fa87e4f, 0xfe2ce6e0, 0xa3014314, 0x4e0811a1, 0xf7537e82, 0xbd3af235, 0x2ad7d2bb, 0xeb86d391];
-    var S = [7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22,
-             5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20,
-             4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23,
-             6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21];
-    function rotl(x, n2) { return (x << n2) | (x >>> (32 - n2)); }
-    for (var off = 0; off < bytes.length; off += 64) {
-      var M = [];
-      for (var k = 0; k < 16; k++) {
-        M[k] = bytes[off + k * 4] | (bytes[off + k * 4 + 1] << 8) |
-          (bytes[off + k * 4 + 2] << 16) | (bytes[off + k * 4 + 3] << 24);
-      }
-      var a = h[0], b = h[1], c3 = h[2], d = h[3], f, g, tmp;
-      for (var r = 0; r < 64; r++) {
-        if (r < 16) { f = (b & c3) | (~b & d); g = r; }
-        else if (r < 32) { f = (d & b) | (~d & c3); g = (5 * r + 1) % 16; }
-        else if (r < 48) { f = b ^ c3 ^ d; g = (3 * r + 5) % 16; }
-        else { f = c3 ^ (b | ~d); g = (7 * r) % 16; }
-        tmp = d; d = c3; c3 = b;
-        b = (b + rotl((a + f + K[r] + M[g]) >>> 0, S[r])) >>> 0;
-        a = tmp;
-      }
-      h[0] = (h[0] + a) >>> 0; h[1] = (h[1] + b) >>> 0; h[2] = (h[2] + c3) >>> 0; h[3] = (h[3] + d) >>> 0;
-    }
-    var out = '';
-    for (var q = 0; q < 4; q++) {
-      var v = h[q];
-      for (var w = 0; w < 4; w++) {
-        var byte = (v >>> (w * 8)) & 0xFF;
-        out += (byte < 16 ? '0' : '') + byte.toString(16);
-      }
-    }
-    return out;
-  }
-
-  function sha256hex(s) {
-    var bytes = utf8Bytes(s), n = bytes.length;
-    var pad = ((56 - (n + 1) % 64) + 64) % 64;
-    bytes.push(0x80);
-    for (var i = 0; i < pad; i++) bytes.push(0);
-    var bitsHi2 = Math.floor((n * 8) / 4294967296), bitsLo2 = (n * 8) >>> 0;
-    bytes.push((bitsHi2 >>> 24) & 0xFF, (bitsHi2 >>> 16) & 0xFF, (bitsHi2 >>> 8) & 0xFF, bitsHi2 & 0xFF);
-    bytes.push((bitsLo2 >>> 24) & 0xFF, (bitsLo2 >>> 16) & 0xFF, (bitsLo2 >>> 8) & 0xFF, bitsLo2 & 0xFF);
-    var K = [
-      0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
-      0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
-      0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
-      0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
-      0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
-      0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
-      0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
-      0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2];
-    var H = [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19];
-    var W = new Array(64);
-    function rotr(x, n2) { return (x >>> n2) | (x << (32 - n2)); }
-    for (var off = 0; off < bytes.length; off += 64) {
-      for (var t = 0; t < 16; t++) {
-        W[t] = (bytes[off + t * 4] << 24) | (bytes[off + t * 4 + 1] << 16) |
-          (bytes[off + t * 4 + 2] << 8) | bytes[off + t * 4 + 3];
-      }
-      for (var t2 = 16; t2 < 64; t2++) {
-        var s0 = rotr(W[t2 - 15], 7) ^ rotr(W[t2 - 15], 18) ^ (W[t2 - 15] >>> 3);
-        var s1 = rotr(W[t2 - 2], 17) ^ rotr(W[t2 - 2], 19) ^ (W[t2 - 2] >>> 10);
-        W[t2] = (W[t2 - 16] + s0 + W[t2 - 7] + s1) >>> 0;
-      }
-      var a = H[0], b = H[1], c = H[2], d = H[3], e = H[4], f = H[5], g = H[6], hh = H[7];
-      for (var t3 = 0; t3 < 64; t3++) {
-        var S1 = rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25);
-        var ch = (e & f) ^ (~e & g);
-        var t1 = (hh + S1 + ch + K[t3] + W[t3]) >>> 0;
-        var S0 = rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22);
-        var maj = (a & b) ^ (a & c) ^ (b & c);
-        var t2v = (S0 + maj) >>> 0;
-        hh = g; g = f; f = e; e = (d + t1) >>> 0; d = c; c = b; b = a; a = (t1 + t2v) >>> 0;
-      }
-      H[0] = (H[0] + a) >>> 0; H[1] = (H[1] + b) >>> 0; H[2] = (H[2] + c) >>> 0; H[3] = (H[3] + d) >>> 0;
-      H[4] = (H[4] + e) >>> 0; H[5] = (H[5] + f) >>> 0; H[6] = (H[6] + g) >>> 0; H[7] = (H[7] + hh) >>> 0;
-    }
-    var out = '';
-    for (var q = 0; q < 8; q++) {
-      for (var w = 0; w < 4; w++) {
-        var by = (H[q] >>> (24 - w * 8)) & 0xFF;
-        out += (by < 16 ? '0' : '') + by.toString(16);
-      }
-    }
-    return out;
   }
 
   /** 简单的等待（给引擎做节流用） */
@@ -1049,8 +939,14 @@
       return split();
     });
   }
+  /* 【已停用】有道这个 aidemo 演示接口以前免登录，现在直接回
+   * {"code":401,"msg":"not login"} —— 官方收口成「必须登录/申请应用」了。
+   * 免账号这条路已经走不通，所以整条引擎停用（实现保留，方便哪天恢复）。
+   * 现在的主力是下面的 Bing（同样是免登录网页匿名链路）。 */
   ENGINES.youdao = {
     label: window.I18n.t("有道翻译（免费，国内直连）"),
+    retired: true,
+    retiredWhy: window.I18n.t("官方演示接口已要求登录，不再可用"),
     batch: true,
     maxItems: YOUDAO_BATCH_LINES,   // 一组 = 一条请求，别再让引擎自己切第二刀
     parallel: 6,                    // 组并发：有道有名额池兜底，不必压到默认的 3
@@ -1091,7 +987,7 @@
           /* 流式上屏：这个 chunk 一译完就先写进节点，不等其他 chunk。 */
           if (onPartial && !(abort && abort())) {
             try { onPartial(starts[idx], arr.slice()); } catch (e) {
-    try{window.__diagJs&&window.__diagJs("translate.js",e)}catch(__diagIgnored){}}
+    }
           }
         });
       }
@@ -1135,17 +1031,294 @@
         return v;
       });
   }
+  /* ------------------------------------------------------------------
+   * 逐条引擎的流式上屏
+   *
+   * 设备端 / DeepL / MyMemory 都是「一条文本一个请求」，但它们的 translate
+   * 以前要等 mapLimit 把整批跑完才一次性返回 —— 一批 40 条、并发 8，
+   * 最先译好的那几条明明早就在手上，用户却要盯着整块英文等最后一条。
+   *
+   * 这里给它们统一补一个 onPartial：每译完一条就回调一次，上层
+   * （runGroup → commit → apply）立刻把这一条写进节点。于是一段一段变成
+   * 中文，而不是「等整批一起换」。
+   * ------------------------------------------------------------------ */
+  function partialOne(opts, abort, idx, text) {
+    var cb = opts && opts.onPartial;
+    if (!cb) return;
+    if (abort && abort()) return;
+    try { cb(idx, [text]); } catch (e) {
+    }
+  }
+
+  /* ------------------------------------------------------------------
+   * 新增：微软 Bing（网页版匿名链路，免账号、国内直连）
+   *
+   * 官方那条 Edge 免费接口（edge.microsoft.com/translate/auth）已经 404，
+   * 但 Bing 翻译网页版自己用的匿名通道还活着，参考「无感自动翻译」脚本的做法：
+   *
+   *   ① GET https://www.bing.com/translator
+   *      （会 302 到 cn.bing.com；页里带 IG、data-iid、以及
+   *        params_AbusePreventionHelper=[key, token, 有效期ms] 三个值）
+   *   ② POST https://<该页面自己的域名>/ttranslatev3?isVertical=1&IG=…&IID=…
+   *      body: fromLang=auto-detect&text=…&token=…&key=…&to=…&tryFetchingGenderDebiasedTranslations=true
+   *      headers: 表单类型 + Referer 指回 /translator
+   *
+   * 实测（2026-12，cn.bing.com）：
+   *   · token 可以连续复用，有效期约 1 小时，这里缓存 50 分钟
+   *   · 不带 cookie 也能翻；带了更稳，所以有 set-cookie 就顺手存下来
+   *   · 域名必须对上：打到 www.bing.com 会被 302 到 cn.bing.com，
+   *     拿到的是一段跳转 HTML 而不是 JSON —— 所以从 canonical 里取真域名
+   *   · IG/IID 少一个就 400，不能省
+   * ------------------------------------------------------------------ */
+  var BING_PAGE = 'https://www.bing.com/translator';
+  var BING_TTL = 50 * 60 * 1000;
+  var BING_PARALLEL = 4;
+  var bingS = { cfg: null, at: 0, pending: null, cookies: '' };
+
+  /** Bing 的目标语言写法：中文认 zh-Hans，其余按 BCP-47 原样给 */
+  function bingTarget() {
+    return TO === 'zh-Hans' ? 'zh-Hans' : String(TO || 'en');
+  }
+
+  /** 从响应头里捞 cookie（Java 侧只保留每个 header 的最后一条，够用） */
+  function bingCookies(headers) {
+    if (!headers) return '';
+    var sc = headers['set-cookie'] || headers['Set-Cookie'];
+    if (!sc) return '';
+    var list = Array.isArray(sc) ? sc : String(sc).split(/,(?=\s*[A-Za-z0-9_\-]+=)/);
+    var out = [];
+    for (var i = 0; i < list.length; i++) {
+      var kv = String(list[i]).split(';')[0].trim();
+      if (kv && kv.indexOf('=') > 0) out.push(kv);
+    }
+    return out.join('; ');
+  }
+
+  function bingParsePage(html) {
+    var ig = /IG:"([^"]+)"/.exec(html);
+    var iid = /data-iid="([^"]+)"/.exec(html);
+    var helper = /params_AbusePreventionHelper\s*=\s*(\[[^\]]*\])/.exec(html);
+    if (!ig || !iid || !helper) throw new Error(window.I18n.t("Bing 页面结构变了"));
+    var arr;
+    try { arr = JSON.parse(helper[1]); } catch (e) {
+      throw new Error(window.I18n.t("Bing 令牌解析失败"));
+    }
+    if (!arr || !arr[0] || !arr[1]) throw new Error(window.I18n.t("Bing 令牌为空"));
+    /* 真域名从 canonical 里取：bing.com 会按地区 302，但前端拿不到最终 URL */
+    var host = 'cn.bing.com';
+    var can = /<link[^>]+rel="canonical"[^>]+href="https?:\/\/([^\/:"']+)/i.exec(html);
+    if (can) host = can[1];
+    return { ig: ig[1], iid: iid[1], key: String(arr[0]), token: String(arr[1]), host: host };
+  }
+
+  function bingEnsure(force) {
+    if (!force && bingS.cfg && (Date.now() - bingS.at) < BING_TTL) return Promise.resolve(bingS.cfg);
+    if (bingS.pending) return bingS.pending;
+    bingS.pending = rawRequest('GET', BING_PAGE + '?_=' + Date.now(), null, { 'Accept': 'text/html,*/*' })
+      .then(function (res) {
+        if (!res || res.status !== 200 || !res.body) {
+          throw new Error(window.I18n.t("取不到 Bing 页面"));
+        }
+        var ck = bingCookies(res.headers);
+        if (ck) bingS.cookies = ck;
+        var cfg = bingParsePage(res.body);
+        bingS.cfg = cfg;
+        bingS.at = Date.now();
+        return cfg;
+      });
+    /* 成功失败都要把 pending 清掉，否则一次失败会让后面每次调用都拿到同一个坏 promise */
+    bingS.pending.then(function () { bingS.pending = null; },
+                       function () { bingS.pending = null; });
+    return bingS.pending;
+  }
+
+  function bingPost(cfg, text) {
+    var url = 'https://' + cfg.host + '/ttranslatev3?isVertical=1&IG=' +
+      encodeURIComponent(cfg.ig) + '&IID=' + encodeURIComponent(cfg.iid);
+    var body = 'fromLang=auto-detect&text=' + encodeURIComponent(text) +
+      '&token=' + encodeURIComponent(cfg.token) +
+      '&key=' + encodeURIComponent(cfg.key) +
+      '&to=' + encodeURIComponent(bingTarget()) +
+      '&tryFetchingGenderDebiasedTranslations=true';
+    var h = {
+      'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+      'Referer': 'https://' + cfg.host + '/translator'
+    };
+    if (bingS.cookies) h.Cookie = bingS.cookies;
+    return request('POST', url, body, h).then(function (s) {
+      var d;
+      try { d = JSON.parse(s); } catch (e) {
+        throw new Error(window.I18n.t("Bing 响应解析失败"));
+      }
+      /* 触发反爬时它会回 {"ShowCaptcha":true}，这不是“没译出来”而是“被拦了” */
+      if (d && !Array.isArray(d) && d.ShowCaptcha) {
+        throw new Error(window.I18n.t("Bing 要求验证码，稍后再试"));
+      }
+      var t = d && d[0] && d[0].translations && d[0].translations[0] &&
+        d[0].translations[0].text;
+      if (!t || !String(t).trim()) throw new Error(window.I18n.t("空译文"));
+      return norm(t);
+    });
+  }
+
+  /** 令牌会过期（401/403）：重取一次再来，别第二次还失败就认了 */
+  function bingOne(text, cfg, retried) {
+    return bingPost(cfg, text).catch(function (err) {
+      var m = String((err && err.message) || '');
+      if (!retried && /(^|\D)40[13](\D|$)/.test(m)) {
+        return bingEnsure(true).then(function (c) { return bingOne(text, c, true); });
+      }
+      throw err;
+    });
+  }
+
+  ENGINES.bing = {
+    label: window.I18n.t("微软 Bing（免登录，国内直连）"),
+    batch: false,                 // 它的接口一次只吃一段文本
+    maxItems: 8,                  // 一组 8 条：并发 4，两轮就完
+    parallel: 4,
+    share: 6,                     // 免账号里最稳的一家，多分点活
+    translate: function (texts, opts) {
+      var abort = opts && opts.abort;
+      /* 先拿令牌（拿过一次就 50 分钟不再拿）。拿不到就把原文原样交回去，
+       * 让池子直接换下一家 —— 不要整页卡在这一家的握手上。 */
+      return bingEnsure().then(function (cfg) {
+        return mapLimit(texts, BING_PARALLEL, function (t, idx) {
+          if (abort && abort()) return Promise.resolve(null);
+          return bingOne(t, cfg, false).then(function (r) {
+            /* 逐条流式：译一条上一条 */
+            if (r) partialOne(opts, abort, idx, r);
+            return r;
+          }, function () { return null; });
+        }, abort).then(function (out) {
+          return out.map(function (r, i) { return r || texts[i]; });
+        });
+      }, function () { return texts.slice(); });
+    }
+  };
+
+  /* ------------------------------------------------------------------
+   * 新增：DeepL 官方 API（免费档每月 50 万字符，Key 由用户自填）
+   *
+   * 为什么不用网页版：网页版 jsonrpc 有客户端版本闸门（见下面 retired 的 deepl）。
+   * 官方 API 才是稳定入口 —— 免费档的 Key 以 `:fx` 结尾、域名 api-free.deepl.com；
+   * Pro 的 Key 打到免费域名会被 403 拒，响应体里写着该用哪个域名，
+   * 这里识别它、自动换域名重试一次并把域名记下来，用户不用自己分辨。
+   *
+   * Key 只存本机（gh_tr_deepl_key）：不上报、不写日志、不进译文缓存。
+   * 字段名按用户要求就叫「DeepL API Key」。
+   * ------------------------------------------------------------------ */
+  var KEY_DEEPL = 'gh_tr_deepl_key';
+  var KEY_DEEPL_HOST = 'gh_tr_deepl_host';
+  var DEEPL_FREE_HOST = 'https://api-free.deepl.com';
+  var DEEPL_PRO_HOST = 'https://api.deepl.com';
+
+  function deeplKey() {
+    var v = prefGet(KEY_DEEPL, '');
+    return typeof v === 'string' ? v.trim() : '';
+  }
+  function deeplHost() {
+    var h = prefGet(KEY_DEEPL_HOST, '');
+    return h === DEEPL_PRO_HOST ? DEEPL_PRO_HOST : DEEPL_FREE_HOST;
+  }
+  /* DeepL 的 target_lang 只认固定写法：中文 ZH-HANS / ZH-HANT，
+   * 英文 EN-US / EN-GB，葡语 PT-PT / PT-BR；直接塞 zh-Hans 会被 400 拒。 */
+  function deeplLang(code) {
+    var c = String(code || '').toLowerCase();
+    if (!c || c === 'auto') return '';
+    if (c.indexOf('zh') === 0) {
+      return (c.indexOf('hant') >= 0 || c === 'zh-tw' || c === 'zh-hk') ? 'ZH-HANT' : 'ZH-HANS';
+    }
+    if (c.indexOf('en') === 0) return 'EN-US';
+    if (c.indexOf('pt') === 0) return c.indexOf('br') >= 0 ? 'PT-BR' : 'PT-PT';
+    return c.split('-')[0].toUpperCase();
+  }
+  function deeplApiPost(host, key, body) {
+    return rawRequest('POST', host + '/v2/translate', body, {
+      'Content-Type': 'application/x-www-form-urlencoded',
+      'Authorization': 'DeepL-Auth-Key ' + key
+    }).then(function (res) {
+      var s = String(res.body || '');
+      if (res.status >= 200 && res.status < 300) {
+        var d = null;
+        try { d = JSON.parse(s); } catch (e) { d = null; }
+        var list = d && d.translations;
+        if (!list || !list.length) throw new Error(window.I18n.t("DeepL 返回空译文"));
+        return list.map(function (x) { return norm(x && x.text) || ''; });
+      }
+      /* 403 有两种：Key 不对，或 Key 与域名不匹配（响应体点名该用哪个域名） */
+      if (res.status === 403) {
+        var err = new Error(window.I18n.t("DeepL 拒绝访问：Key 无效，或与接口域名不匹配"));
+        var low = s.toLowerCase();
+        if (host === DEEPL_FREE_HOST && low.indexOf('api.deepl.com') >= 0) err.switchHost = DEEPL_PRO_HOST;
+        else if (host === DEEPL_PRO_HOST && low.indexOf('api-free.deepl.com') >= 0) err.switchHost = DEEPL_FREE_HOST;
+        throw err;
+      }
+      if (res.status === 456) throw new Error(window.I18n.t("DeepL 本月额度已用完"));
+      if (res.status === 429) throw new Error(window.I18n.t("DeepL 请求过于频繁，稍后再试"));
+      throw new Error('DeepL HTTP ' + res.status);
+    });
+  }
+
+  ENGINES.deeplapi = {
+    label: window.I18n.t("DeepL API（需填 Key，每月 50 万字符免费）"),
+    batch: true,
+    maxItems: 40,            // 一次多带几段：省请求次数，也不浪费字符额度
+    maxChars: 3000,
+    parallel: 2,
+    share: 4,
+    needKey: true,
+    /* 和 Google / DeepL 网页版一样按「海外」对待：api-free.deepl.com 在国内
+     * 多数网络连不上。不这样标记的话，填了 Key 的用户会被它在池子里拖慢
+     * （一次连接超时就是一整页的等待）—— 探测通过才准自动进池，
+     * 手动选它则不受限制，点了就上。 */
+    overseas: true,
+    ready: function () { return !!deeplKey(); },
+    translate: function (texts, opts) {
+      var abort = opts && opts.abort;
+      var key = deeplKey();
+      if (!key) return Promise.reject(new Error(window.I18n.t("未填写 DeepL API Key")));
+      var body = texts.map(function (t) { return 'text=' + encodeURIComponent(t); }).join('&');
+      body += '&target_lang=' + encodeURIComponent(deeplLang(TO) || 'ZH-HANS');
+      var from = deeplLang(FROM);
+      if (from) body += '&source_lang=' + encodeURIComponent(from);
+      var host = deeplHost();
+      return deeplApiPost(host, key, body).catch(function (err) {
+        if (!err || !err.switchHost) throw err;
+        prefSet(KEY_DEEPL_HOST, err.switchHost);   // 记住，下次直接打对域名
+        return deeplApiPost(err.switchHost, key, body);
+      }).then(function (arr) {
+        /* 官方 API 一次回整批译文，没有逐条流式；到手就一次落地 */
+        if (opts && opts.onPartial && !(abort && abort())) {
+          try { opts.onPartial(0, arr); } catch (e) { }
+        }
+        return arr;
+      });
+    }
+  };
+
   ENGINES.deepl = {
     label: window.I18n.t("DeepL（免费，质量最佳）"),
     batch: false,
+    /* 【已停用】网页版 jsonrpc 现在对「旧客户端」一律回一段服务提示
+     * （"You're using an older version of DeepL..."，见 looksLikeServiceNotice），
+     * 换新版 payload、加 timestamp / commonJobParams 都绕不过去 —— 这是它的
+     * 版本闸门，不是我们参数写错了。实测 2026-12 仍然如此，所以从自动池和
+     * 菜单里摘掉；哪天它放开，把 retired 去掉即可。 */
+    retired: true,
+    retiredWhy: window.I18n.t("网页版接口已按客户端版本拦截，不再可用"),
     share: 4,
     timeoutMs: SLOW_TIMEOUT,
     overseas: true,            // 同 Google：默认不进自动协作池
     translate: function (texts, opts) {
       var abort = opts && opts.abort;
-      return mapLimit(texts, 3, function (t) {
+      return mapLimit(texts, 3, function (t, idx) {
         if (abort && abort()) return Promise.resolve(null);
-        return deeplOne(t);
+        return deeplOne(t).then(function (r) {
+          /* 这条一回来就上屏，不等同批的另外几十条 */
+          if (r) partialOne(opts, abort, idx, norm(r) || t);
+          return r;
+        });
       }, abort).then(function (out) { return out.map(function (r, i) { return r || texts[i]; }); });
     }
   };
@@ -1186,9 +1359,9 @@
   function mmQuotaState() {
     var t = 0, n = 0;
     try { t = parseInt(prefGet(MM_QUOTA_KEY, '0'), 10) || 0; } catch (e) {
-    try{window.__diagJs&&window.__diagJs("translate.js",e)}catch(__diagIgnored){} t = 0; }
+     t = 0; }
     try { n = parseInt(prefGet(MM_QUOTA_KEY_N, '0'), 10) || 0; } catch (e) {
-    try{window.__diagJs&&window.__diagJs("translate.js",e)}catch(__diagIgnored){} n = 0; }
+     n = 0; }
     return { t: t, n: n };
   }
   function mmQuotaExhausted() {
@@ -1203,12 +1376,12 @@
       prefSet(MM_QUOTA_KEY_N, String(n));
       prefSet(MM_QUOTA_KEY, String(Date.now()));
     } catch (e) {
-    try{window.__diagJs&&window.__diagJs("translate.js",e)}catch(__diagIgnored){}}
+    }
   }
   /** 池子见底时清掉配额账，给 MyMemory 一次重新做人的机会 */
   function clearMmQuota() {
     try { prefSet(MM_QUOTA_KEY, '0'); } catch (e) {
-    try{window.__diagJs&&window.__diagJs("translate.js",e)}catch(__diagIgnored){}}
+    }
   }
 
   ENGINES.mymemory = {
@@ -1222,7 +1395,7 @@
      * 所以这条限制只加在 planPool 的自动填充那一段。 */
     translate: function (texts, opts) {
       var abort = opts && opts.abort;
-      return mapLimit(texts, CONCURRENCY, function (t) {
+      return mapLimit(texts, CONCURRENCY, function (t, idx) {
         if (abort && abort()) return Promise.resolve(null);
         // 单条上限约 500 字节，超了就不浪费一次请求
         if (encodeURIComponent(t).length > 480) return Promise.resolve(null);
@@ -1239,6 +1412,7 @@
             mmQuotaHit();
             throw new Error(window.I18n.t("无配额"));
           }
+          partialOne(opts, abort, idx, norm(r) || t);
           return norm(r);
         }, function (err) {
           /* 配额打满时它也可能直接回 429（不是把警告塞进译文里）。
@@ -1280,279 +1454,108 @@
     }
   };
 
-  /* ------------------------------------------------------------------
-   * 7~9：国内三家开放平台（百度 / 有道开放平台 / 小牛）
-   *
-   * 为什么非要加它们 —— 现在页里跑的 aidemo.youdao.com 是个匿名 demo 接口：
-   * 一次只能带 900 字节，额度还小得可怜（连着发几十个包就撞 411）。
-   * 一篇 30 KB 的 README 被切成 30 多个请求，全挤在一个额度极小的免费口子上，
-   * 这是「翻得慢」最根本的那一层天花板 —— 调并发、调分包都只是在天花板上打转。
-   *
-   * 这三家都是国内机房直连、免费额度（注册即送，个人用量基本用不完），
-   * 单次能带 5000~6000 字节：同样的 README 从 30 多个请求降到 5~7 个。
-   * 代价是要签名，所以得让用户填一次 appid / 密钥（本机保存，不外发）。
-   *
-   * 它们不是「备胎」，而是**和匿名引擎一起分摊同一页**的主力，见下面
-   * 「多引擎协作」那一段。
-   * ------------------------------------------------------------------ */
-
-  /** 按字节 + 段数双上限切片（给单次上限以字节计的引擎用） */
-  function splitByBytes(texts, maxBytes, maxItems) {
-    var chunks = [], cur = [], len = 0;
-    texts.forEach(function (t) {
-      var bl = bytelen(t) + 1;
-      if (cur.length && (cur.length >= maxItems || len + bl > maxBytes)) {
-        chunks.push(cur); cur = []; len = 0;
-      }
-      cur.push(t); len += bl;
-    });
-    if (cur.length) chunks.push(cur);
-    return chunks;
-  }
-
-  /* --- 7. 百度翻译开放平台 ---
-   * 单次 6000 字节（匿名接口的 6 倍多），标准版 QPS=1 —— 必须串行。
-   * 串行听着慢，可它一发顶六发：30 KB 的 README 只要 5 个请求、5 秒出头。
-   * 签名 md5(appid + q + salt + 密钥)，本地算，不额外发请求。 */
-  var BAIDU_GAP = 1100;               // QPS=1，留 10% 余量
-  var BAIDU_MAX_BYTES = 5800;
-  var baiduChain = Promise.resolve();
-  var baiduGap = BAIDU_GAP;
-  /** 串行队列：不管外面几路并发，落到百度这里永远一次一个，且之间留够间隔 */
-  function baiduSlot(fn) {
-    var run = baiduChain.then(fn);
-    baiduChain = run.then(
-      function () { return sleep(baiduGap); },
-      function () { return sleep(baiduGap); });
-    return run;
-  }
-  function baiduRequest(arr, abort) {
-    var appid = prefGet(KEY_BAIDU_APPID, ''), key = prefGet(KEY_BAIDU_KEY, '');
-    if (!appid || !key) return Promise.reject(new Error(window.I18n.t("还没填百度翻译的 appid / 密钥")));
-    var q = arr.join('\n');
-    var salt = String(Date.now()) + Math.floor(Math.random() * 1000);
-    var sign = md5hex(appid + q + salt + key);
-    return request('POST', 'https://fanyi-api.baidu.com/api/trans/vip/translate',
-      'q=' + encodeURIComponent(q) +
-      '&from=auto&to=' + (TO === 'zh-Hans' ? 'zh' : 'en') +
-      '&appid=' + encodeURIComponent(appid) +
-      '&salt=' + encodeURIComponent(salt) +
-      '&sign=' + sign,
-      { 'Content-Type': 'application/x-www-form-urlencoded' }).then(function (s) {
-        var d = JSON.parse(s);
-        if (d && d.error_code && String(d.error_code) !== '0') {
-          var code = String(d.error_code);
-          /* 54003 = 访问频率受限、54005 = 长请求过于频繁。
-           * 这两条是「我发太快了」，不是「这个引擎不能用」——
-           * 把间隔拉长（翻倍、封顶 6 秒），别急着判它死刑。 */
-          if (code === '54003' || code === '54005') {
-            baiduGap = Math.min(6000, baiduGap * 2);
-          }
-          throw new Error(window.I18n.t("百度 ") + code + ' ' + (d.error_msg || ''));
-        }
-        var tr = d && d.trans_result;
-        if (!tr || tr.length !== arr.length) throw new Error(window.I18n.t("百度返回条数不符"));
-        return tr.map(function (x) { return norm(x && x.dst); });
-      });
-  }
-  ENGINES.baidu = {
-    label: window.I18n.t("百度翻译（国内，需填密钥）"),
-    batch: true,
-    maxItems: 60,
-    maxChars: BAIDU_MAX_BYTES,
-    parallel: 1,                 // 串行通道，并发靠 baiduSlot 自己管
-    /* 权重只给 1：标准版 QPS=1，虽然单次带得多，但每秒只能出一发，
-     * 折算吞吐约 4.7 KB/s，远低于有道开放平台的 38 KB/s。
-     * 分给它太多批，它反而会变成整页的尾部（别的引擎早翻完了，它还在慢慢跑）。
-     * 贵在「稳」—— 匿名口子撞限流的时候，它这条慢车道是保底的。 */
-    share: 6,
-    ready: function () { return !!(prefGet(KEY_BAIDU_APPID, '') && prefGet(KEY_BAIDU_KEY, '')); },
-    resetThrottle: function () { baiduGap = BAIDU_GAP; },
-    translate: function (texts, opts) {
-      opts = opts || {};
-      var abort = opts.abort, onPartial = opts.onPartial;
-      if (abort && abort()) return Promise.resolve(texts.slice());
-      var chunks = splitByBytes(texts, BAIDU_MAX_BYTES, 60);
-      var starts = [], base = 0;
-      chunks.forEach(function (c) { starts.push(base); base += c.length; });
-      var out = new Array(texts.length);
-      function fill(i, arr) {
-        for (var k = 0; k < arr.length; k++) {
-          out[starts[i] + k] = arr[k] || chunks[i][k];
-        }
-      }
-      var idxs = chunks.map(function (_, i) { return i; });
-      return mapLimit(idxs, 1, function (i) {
-        if (abort && abort()) return Promise.resolve();
-        return baiduSlot(function () {
-          if (abort && abort()) return null;
-          return baiduRequest(chunks[i], abort);
-        }).then(function (lines) {
-          if (!lines) return;
-          fill(i, lines);
-          if (onPartial && !(abort && abort())) {
-            try { onPartial(starts[i], lines.slice()); } catch (e) {
-    try{window.__diagJs&&window.__diagJs("translate.js",e)}catch(__diagIgnored){}}
-          }
-        }, function (err) {
-          /* 一个 chunk 撞了就把剩下的按原文填掉，别让整组卡在这儿。
-           * 组里一个都没翻出来时，外层会把它交给下一个引擎重来。 */
-          if (!state.lastErr && err) state.lastErr = err.message || String(err);
-          fill(i, chunks[i].slice());
-        });
-      }, abort).then(function () {
-        return out.map(function (r, i) { return r || texts[i]; });
-      });
-    }
-  };
-
-  /* --- 8. 有道翻译开放平台（和上面的 aidemo 不是一回事） ---
-   * aidemo 是匿名 demo 口子（900 字节 / 次、额度极小）；这里是有道正式开放平台：
-   * 单次 5000 字节，额度跟着账户走（新用户送体验金，个人用量绰绰有余）。
-   * 签名 sha256(appKey + input + salt + curtime + appSecret)，
-   * input 是「前 10 字 + 长度 + 后 10 字」（超过 20 字时）。 */
-  var YD_OPEN_MAX_BYTES = 4800;
-  function ydOpenRequest(arr, abort) {
-    var appKey = prefGet(KEY_YD_APPKEY, ''), secret = prefGet(KEY_YD_SECRET, '');
-    if (!appKey || !secret) return Promise.reject(new Error(window.I18n.t("还没填有道开放平台的 appKey / 密钥")));
-    var q = arr.join('\n');
-    var salt = String(Date.now()) + Math.floor(Math.random() * 1000);
-    var curtime = String(Math.floor(Date.now() / 1000));
-    var input = q.length > 20 ? (q.slice(0, 10) + q.length + q.slice(-10)) : q;
-    var sign = sha256hex(appKey + input + salt + curtime + secret);
-    return request('POST', 'https://openapi.youdao.com/api',
-      'q=' + encodeURIComponent(q) +
-      '&from=auto&to=' + (TO === 'zh-Hans' ? 'zh-CHS' : 'en') +
-      '&appKey=' + encodeURIComponent(appKey) +
-      '&salt=' + encodeURIComponent(salt) +
-      '&sign=' + encodeURIComponent(sign) +
-      '&signType=v3&curtime=' + curtime,
-      { 'Content-Type': 'application/x-www-form-urlencoded' }).then(function (s) {
-        var d = JSON.parse(s);
-        if (d && d.errorCode && String(d.errorCode) !== '0') {
-          throw new Error(window.I18n.t("有道 ") + d.errorCode);
-        }
-        var v = d && d.translation && d.translation[0];
-        if (!v) throw new Error(window.I18n.t("有道空译文"));
-        var lines = String(v).split('\n');
-        if (lines.length !== arr.length) throw new Error(window.I18n.t("有道返回条数不符"));
-        return lines.map(norm);
-      });
-  }
-  ENGINES.youdaoOpen = {
-    label: window.I18n.t("有道开放平台（国内，需填密钥）"),
-    batch: true,
-    maxItems: 40,
-    maxChars: YD_OPEN_MAX_BYTES,
-    parallel: 4,
-    share: 8,                    // 有 key 就当主力：单次吞吐大、额度足
-    ready: function () { return !!(prefGet(KEY_YD_APPKEY, '') && prefGet(KEY_YD_SECRET, '')); },
-    translate: function (texts, opts) {
-      opts = opts || {};
-      var abort = opts.abort, onPartial = opts.onPartial;
-      if (abort && abort()) return Promise.resolve(texts.slice());
-      var chunks = splitByBytes(texts, YD_OPEN_MAX_BYTES, 40);
-      var starts = [], base = 0;
-      chunks.forEach(function (c) { starts.push(base); base += c.length; });
-      var out = new Array(texts.length);
-      var idxs = chunks.map(function (_, i) { return i; });
-      return mapLimit(idxs, Math.max(1, ENGINES.youdaoOpen.parallel), function (i) {
-        if (abort && abort()) return Promise.resolve();
-        return ydOpenRequest(chunks[i], abort).then(function (lines) {
-          for (var k = 0; k < lines.length; k++) out[starts[i] + k] = lines[k] || chunks[i][k];
-          if (onPartial && !(abort && abort())) {
-            try { onPartial(starts[i], lines.slice()); } catch (e) {
-    try{window.__diagJs&&window.__diagJs("translate.js",e)}catch(__diagIgnored){}}
-          }
-        }, function (err) {
-          if (!state.lastErr && err) state.lastErr = err.message || String(err);
-          for (var k = 0; k < chunks[i].length; k++) out[starts[i] + k] = chunks[i][k];
-        });
-      }, abort).then(function () {
-        return out.map(function (r, i) { return r || texts[i]; });
-      });
-    }
-  };
-
-  /* --- 9. 小牛翻译（niutrans，国内，需填 apikey） ---
-   * 只要一个 apikey、不用签名，接起来最省事；单次整段提交，逐条并发跑。
-   * 免费额度不如上面两家，所以权重给得低 —— 用它当「第三路分流」最合适。 */
-  function niuOne(text) {
-    var key = prefGet(KEY_NIU_KEY, '');
-    if (!key) return Promise.reject(new Error(window.I18n.t("还没填小牛翻译的 apikey")));
-    return request('POST', 'https://api.niutrans.com/NiuTransServer/translation',
-      'src_text=' + encodeURIComponent(text) +
-      '&from=' + (FROM || 'auto') +
-      '&to=' + (TO === 'zh-Hans' ? 'zh' : 'en') +
-      '&apikey=' + encodeURIComponent(key),
-      { 'Content-Type': 'application/x-www-form-urlencoded' }).then(function (s) {
-        var d = JSON.parse(s);
-        if (d && d.error_code && String(d.error_code) !== '0') {
-          throw new Error(window.I18n.t("小牛 ") + d.error_code + ' ' + (d.error_msg || ''));
-        }
-        var v = norm(d && (d.tgt_text || d.tgtText));
-        if (!v) throw new Error(window.I18n.t("小牛空译文"));
-        return v;
-      });
-  }
-  ENGINES.niutrans = {
-    label: window.I18n.t("小牛翻译（国内，需填 apikey）"),
-    batch: false,
-    parallel: 3,
-    share: 7,
-    ready: function () { return !!prefGet(KEY_NIU_KEY, ''); },
-    translate: function (texts, opts) {
-      var abort = opts && opts.abort;
-      return mapLimit(texts, ENGINES.niutrans.parallel, function (t) {
-        if (abort && abort()) return Promise.resolve(null);
-        return niuOne(t);
-      }, abort).then(function (out) { return out.map(function (r, i) { return r || texts[i]; }); });
-    }
-  };
-
-  /* 探测顺序：设备端（离线不出设备）→ 微软 → 有道（国内直连最稳）→
+  /* 探测顺序：设备端（离线不出设备）→ 有道（国内直连最稳）→
    * DeepL（质量最佳但可能限流）→ Google（需海外网络）→ MyMemory（兜底）
-   * 哪个先探测成功用哪个，后面的不再试。 */
-  /* 自动选择的尝试顺序，按真机反馈定的原则：
+   * 哪个先探测成功用哪个，后面的不再试。
+   *
+   * 自动选择的尝试顺序，按真机反馈定的原则：
    * 1) 有道放第一：国内网络直连最稳
    * 2) 免费无限额的优先；MyMemory 有每日匿名配额，永远垫底
    * 3) 设备端翻译离线无限额，但依赖系统语言包，能不能用看机器
    * 4) DeepL / Google 质量好，但国内网络大概率不可达（不是代码问题）
    * 5) 微软 Edge 已从列表移除：官方关闭了免费令牌接口（auth 返回 404），
-   *    留着只会让每次探测白等一次失败。ENGINES.edge 的实现仍在，可随时恢复。 */
-  /* 自动选择的顺序（也是协作时的优先级顺序）：
-   * 填了密钥的开放平台排最前 —— 它们单次吞吐大、额度足，是真正的主力；
-   * 匿名接口（有道 aidemo）居中；设备端离线但要碰运气；
-   * DeepL / Google 需要海外网络；MyMemory 有日配额，永远垫底。
+   *    留着只会让每次探测白等一次失败。ENGINES.edge 的实现仍在，可随时恢复。
    *
-   * ============ 现在的顺序（用户指定，1.2.13 起）============
-   * 付费优先：填了密钥的开放平台（有道平台 / 小牛 / 百度）排最前 ——
-   *   它们单次吞吐大、额度足，是真正的主力。没填密钥就自动不进池，
-   *   自然落到下面这批免费引擎上，不用任何额外判断。
-   * 免费顺序：有道 → DeepL → Google → 设备端 → MyMemory（兜底）
+   * 按用户要求，所有「要自己填 API 密钥」的引擎（有道开放平台 / 百度 / 小牛）
+   * 已整体删除，现在的池子里只剩免密钥的那几家 —— 装上就能翻，不用注册任何账号。
    *
-   * **顺序不是靠这个数组排的**，它只决定「谁被考虑进池」和池里的初始次序。
-   * 真正决定优先级的是各家 share 权重（buildWheel 按它降序排转轮），
-   * 所以改顺序要改 share，两个地方一起动才算改完。见下面 buildWheel 的注释。 */
-  var ORDER = ['youdaoOpen', 'niutrans', 'baidu',
-               'youdao', 'deepl', 'google', 'ondevice', 'mymemory',
-               'custom'];
-  var SHORT = { ondevice: window.I18n.t("设备端"), edge: window.I18n.t("微软"), youdao: '有道', deepl: 'DeepL',
-                google: 'Google', mymemory: 'MyMemory', custom: window.I18n.t("自定义"),
-                baidu: window.I18n.t("百度"), youdaoOpen: window.I18n.t("有道平台"), niutrans: window.I18n.t("小牛") };
+   * **顺序现在是可配的**（见下面的 orderList）：转轮按用户排的次序展开，
+   * share 只决定一家在转轮里占几格（吞吐权重），不再抢前排。 */
+  /* ------------------------------------------------------------------
+   * 自动协作池的顺序 + 每个引擎的开/关
+   *
+   * 以前顺序是写死的常量，想调只能改代码重打包；关掉某个引擎也只能
+   * 靠「让它一直失败」这种歪招。现在两样都落在本地设置里：
+   *   gh_tr_order  —— 顺序数组，就是「自动」时的调用顺序
+   *   gh_tr_off    —— 停用的引擎数组
+   * 管理入口在翻译菜单 →「翻译引擎管理」：上下移动、启用/停用、填 Key。
+   *
+   * 默认顺序：Bing（免登录、国内直连、最稳）→ MyMemory（全球可达、按天限额）
+   *          → Google（国内连不通，海外或手选时才用）→ DeepL API（要 Key）
+   *          → 设备端（要语言包）→ 自定义接口
+   * 有道（aidemo 401 not login）和 DeepL 网页版（版本闸门）已 retired，
+   * 不在池里也不在菜单里；手动选中它们会提示一次并自动回到「自动」。
+   * ------------------------------------------------------------------ */
+  var KEY_ORDER = 'gh_tr_order';
+  var KEY_OFF = 'gh_tr_off';
+  var DEFAULT_ORDER = ['bing', 'mymemory', 'google', 'deeplapi', 'ondevice', 'custom'];
+
+  function jsonArr(v) {
+    /* Store.getJSON 可能直接递回来一个数组（它自己解析过），
+     * 这时再 JSON.parse 一遍会抛错并静默变成空表 —— 顺序就白存了。 */
+    if (Array.isArray(v)) return v.slice();
+    try {
+      var a = JSON.parse(v || '[]');
+      return Array.isArray(a) ? a : [];
+    } catch (e) {
+      return [];
+    }
+  }
+
+  /* 顺序表带一层内存缓存：planPool / ensureEngine 每一批都要问一次，
+   * 每次都去 localStorage 解析一遍 JSON 太亏。改顺序时清一下缓存。 */
+  var _orderCache = null;
+  function orderList() {
+    if (_orderCache) return _orderCache;
+    var out = [];
+    var saved = jsonArr(prefGet(KEY_ORDER, '[]'));
+    saved.forEach(function (k) {
+      if (ENGINES[k] && !ENGINES[k].retired && out.indexOf(k) < 0) out.push(k);
+    });
+    DEFAULT_ORDER.forEach(function (k) {
+      if (ENGINES[k] && !ENGINES[k].retired && out.indexOf(k) < 0) out.push(k);
+    });
+    /* 以后新增的引擎（老用户的存档里没有）自动排在末尾，不用手改存档 */
+    Object.keys(ENGINES).forEach(function (k) {
+      if (!ENGINES[k].retired && out.indexOf(k) < 0) out.push(k);
+    });
+    _orderCache = out;
+    return out;
+  }
+  function saveOrder(list) {
+    prefSet(KEY_ORDER, JSON.stringify(list));
+    _orderCache = null;
+  }
+
+  var _offCache = null;
+  function offList() {
+    if (_offCache) return _offCache;
+    var a = jsonArr(prefGet(KEY_OFF, '[]')).filter(function (k) {
+      return !!ENGINES[k];
+    });
+    _offCache = a;
+    return a;
+  }
+  function isOff(k) { return offList().indexOf(k) >= 0; }
+  function setOff(k, off) {
+    var a = offList().filter(function (x) { return x !== k; });
+    if (off) a.push(k);
+    prefSet(KEY_OFF, JSON.stringify(a));
+    _offCache = null;
+  }
+  var SHORT = { bing: 'Bing', ondevice: window.I18n.t("设备端"), edge: window.I18n.t("微软"), youdao: '有道', deepl: 'DeepL', deeplapi: 'DeepL API',
+                google: 'Google', mymemory: 'MyMemory', custom: window.I18n.t("自定义") };
 
   /* ================= 引擎是否可用 / 多引擎协作 ================= */
 
-  /** 这个引擎现在能不能上：退役的、缺密钥的、缺地址的，一律不算数 */
+  /** 这个引擎现在能不能上：退役的、缺地址的、自报没准备好的，一律不算数 */
   function isReady(k) {
     var e = ENGINES[k];
     if (!e || e.retired) return false;
+    if (isOff(k)) return false;   // 用户在「翻译引擎管理」里停用的，不参与自动协作
     if (e.needUrl && !prefGet(KEY_CUSTOM, '')) return false;
     if (e.ready && !e.ready()) return false;
     return true;
-  }
-  function hasKey(k) {
-    return k === 'baidu' || k === 'youdaoOpen' || k === 'niutrans';
   }
 
   /* ------------------------------------------------------------------
@@ -1568,7 +1571,7 @@
    *      谁单次带得多、额度大，谁就多吃几批；
    *   2) 某引擎中途撞墙（连续失败），它名下剩下的批立刻交给池里的下一个，
    *      不用等整页翻完再整页重来；
-   *   3) 填了密钥的开放平台自动当主力，没填就退回匿名组合。
+   *   3) 所有引擎都是免密钥的匿名接口，按权重分摊同一页。
    *
    * 效果上等于把「一个口子」变成「几条车道」：总吞吐是各引擎之和，
    * 单个引擎限流不再等于整页卡住。
@@ -1622,7 +1625,15 @@
     /* 按权重从高到低排：转轮的前几位永远是吞吐最大的那几家。
      * 页面组数少的时候（大多数页面也就几组），组只会落在前几位上，
      * 慢引擎根本轮不到 —— 权重低的引擎是「保底车道」，不是平摊的队友。 */
+    /* 排序依据是「翻译引擎管理」里的顺序（orderList），这样用户上移/下移
+     * 一家就会真的改变自动协作的派活次序；share 只决定它在转轮里占几格
+     * （占得多 = 分摊的批次多 = 吞吐大），不再靠 share 抢前排。 */
+    var ord = orderList();
     var sorted = list.slice().sort(function (a, b) {
+      var ia = ord.indexOf(a), ib = ord.indexOf(b);
+      if (ia < 0) ia = 99;
+      if (ib < 0) ib = 99;
+      if (ia !== ib) return ia - ib;
       return ((ENGINES[b] && ENGINES[b].share) || 1) - ((ENGINES[a] && ENGINES[a].share) || 1);
     });
     sorted.forEach(function (n) {
@@ -1678,7 +1689,7 @@
    * - 用户手动指定了引擎：它排第一、吃最多，其余作为接力的后备
    *   （尊重用户选择，但不再让用户一个人扛整页）
    * - 自动模式：所有「现在能用」的引擎按 ORDER 排队一起上
-   * 不需要 probe：探测每个都要真发一次请求，而填了密钥的三家本来就该直接上，
+   * 不需要 probe：探测每个都要真发一次请求，而国内直连的引擎本来就该直接上，
    * 真不行会在翻译里被 poolFail 判死、由别人接手 —— 比先花 5 秒探测划算。
    */
   function planPool(tried) {
@@ -1688,7 +1699,7 @@
     /* 用户亲手指定的引擎不受「默认不进池」的限制：他既然点了它，
      * 就是要它上，哪怕要等一次超时。 */
     if (cur !== 'auto' && isReady(cur) && tried.indexOf(cur) < 0) list.push(cur);
-    ORDER.forEach(function (k) {
+    orderList().forEach(function (k) {
       if (list.indexOf(k) >= 0 || tried.indexOf(k) >= 0) return;   // 已经在名单里 / 这轮试过了
       if (!isReady(k) || isBadNow(k)) return;
       /* MyMemory 的配额是按天算的，确认耗尽之后一段时间内不再让它自动进池
@@ -1715,9 +1726,8 @@
 
       ══ 为什么会空池 ══
 
-      没填密钥时，自动池实际只有 **两家**：有道 + MyMemory。
+      池子里能直接干活的只有 **两家**：有道 + MyMemory。
 
-        · youdaoOpen / niutrans / baidu  要密钥 → isReady 直接 false
         · google / deepl / ondevice      海外或需探测 → 没探过不进池
         · custom                         要填地址 → isReady false
 
@@ -1744,9 +1754,9 @@
             但不会把连不上的海外引擎拉进来拖慢整页。
     */
     if (!list.length) {
-      ORDER.forEach(function (k) {
+      orderList().forEach(function (k) {
         if (list.indexOf(k) >= 0 || tried.indexOf(k) >= 0) return;
-        if (!isReady(k)) return;                        // 硬条件：退役 / 缺密钥 / 缺地址
+        if (!isReady(k)) return;                        // 硬条件：退役 / 缺地址 / 未就绪
         if (reachNeeds(k) && !reachOK(k)) return;       // 硬条件：没探过的海外引擎不拉进来
         /* 走到这里说明是被 isBadNow / 配额这类软条件挡掉的，放回池里 */
         list.push(k);
@@ -1756,12 +1766,6 @@
          * 同一次翻译里别的判断（降级链路的 candidates）还会再挡它们一次。 */
         list.forEach(function (k) { clearBad(k); });
         if (k_mmQuotaRelaxed()) clearMmQuota();
-        try {
-          if (window.API && window.API.logNote) {
-            window.API.logNote(window.I18n.t("翻译池见底，已放宽软条件重试：") + list.join('/'));
-          }
-        } catch (e) {
-    try{window.__diagJs&&window.__diagJs("translate.js",e)}catch(__diagIgnored){}}
       }
     }
     if (!list.length) return null;
@@ -1776,7 +1780,15 @@
 
   /* ================= 引擎选择 / 探测 ================= */
   function currentEngine() {
-    return prefGet(KEY_ENGINE, 'auto') || 'auto';
+    var k = prefGet(KEY_ENGINE, 'auto') || 'auto';
+    /* 老版本可能把「百度 / 有道开放平台 / 小牛」存成了默认引擎，而这几个
+     * 引擎本版已经删除。这里做一次自愈：认不出来的名字一律退回自动选择，
+     * 免得菜单里显示一个不存在的名字、或者整页翻不出东西。 */
+    if (k !== 'auto' && !ENGINES[k]) {
+      prefSet(KEY_ENGINE, 'auto');
+      return 'auto';
+    }
+    return k;
   }
 
   /** 用一句短文本试引擎，能译出来才算可用（8 秒没结果就当不可用） */
@@ -1788,7 +1800,7 @@
       var v = prefGet(REACH_KEY, null);
       return (v && typeof v === 'object') ? v : {};
     } catch (e) {
-    try{window.__diagJs&&window.__diagJs("translate.js",e)}catch(__diagIgnored){} return {}; }
+     return {}; }
   }
   /** 这个引擎属于「进池前要先验证」的那一类吗（海外 / 设备端） */
   function reachNeeds(k) {
@@ -1806,7 +1818,7 @@
    *  当前这一页照旧走已经验证过的引擎，一毫秒都不多等。 */
   function checkReach() {
     if (reachProbing) return reachProbing;              // 正在探，别重复发起
-    var todo = ORDER.filter(function (k) {
+    var todo = orderList().filter(function (k) {
       return reachNeeds(k) && isReady(k) && !reachOK(k);
     });
     if (!todo.length) return Promise.resolve([]);
@@ -1816,7 +1828,7 @@
         var all = reachStore();
         all[k] = { ok: !!ok, at: Date.now() };
         try { prefSet(REACH_KEY, all); } catch (e) {
-    try{window.__diagJs&&window.__diagJs("translate.js",e)}catch(__diagIgnored){}}
+    }
         return { engine: k, ok: !!ok };
       }, function () {
         var all2 = reachStore();
@@ -1833,7 +1845,7 @@
   function probe(name, ms) {
     var e = ENGINES[name];
     if (!e) return Promise.resolve(false);
-    if (!isReady(name)) return Promise.resolve(false);   // 没填密钥 / 没填地址的一律不探
+    if (!isReady(name)) return Promise.resolve(false);   // 没填地址 / 未就绪的一律不探
     if (name === 'ondevice') return probeOnDevice(ms);
     return realProbe(e, ms);
   }
@@ -1850,7 +1862,7 @@
          * 第一批真实译文都要白等 800ms（实测首个译文从 996ms 降到 ~200ms）。
          * 探测成功后把队列清零，好钢用在真要翻的那批上。 */
         if (e && e.resetThrottle) { try { e.resetThrottle(); } catch (err) {
-    try{window.__diagJs&&window.__diagJs("translate.js",err)}catch(__diagIgnored){}} }
+    } }
         /* 固定探针的译文必须「短且干净」：DeepL 那段提示自带中文，
          * 只靠含中文判定会把它认成可用引擎，整页随后都被派给它。 */
         return !!(t && t !== 'Hello, world!' && /[一-龥]/.test(t)
@@ -1870,7 +1882,7 @@
     try {
       av = Promise.resolve(window.Translator.availability({ sourceLanguage: 'en', targetLanguage: 'zh' }));
     } catch (e) {
-    try{window.__diagJs&&window.__diagJs("translate.js",e)}catch(__diagIgnored){} return Promise.resolve(false); }
+     return Promise.resolve(false); }
     var timeout = new Promise(function (_, rej) {
       setTimeout(function () { rej(new Error(window.I18n.t("探测超时"))); }, ms || PROBE_TIMEOUT);
     });
@@ -1909,7 +1921,7 @@
     if (cur !== 'auto' && isReady(cur) && tried.indexOf(cur) < 0) {
       return Promise.resolve(cur);
     }
-    var candidates = ORDER.filter(function (k) {
+    var candidates = orderList().filter(function (k) {
       return tried.indexOf(k) < 0 && isReady(k) && !isBadNow(k);
     });
     if (!candidates.length) return Promise.resolve(null);
@@ -1945,7 +1957,7 @@
    */
   function probeFastest(candidates) {
     /* 拉黑名单里的不再探测：探测它们只会白占一个网络线程一整个连接超时 */
-    candidates = (candidates || ORDER.slice()).filter(function (k) { return !probeBlocked(k); });
+    candidates = (candidates || orderList()).filter(function (k) { return !probeBlocked(k); });
     return new Promise(function (resolve) {
       var settled = false, pending = candidates.length;
       function settle(v) { if (!settled) { settled = true; resolve(v); } }
@@ -2100,7 +2112,7 @@
    * App 被切后台、页面被回收、用户手动还原原文/关总开关，晚一步就丢这一轮的译文。 */
   function installCacheFlushHooks() {
     var now = function () { try { flushCache(); } catch (e) {
-    try{window.__diagJs&&window.__diagJs("translate.js",e)}catch(__diagIgnored){}} };
+    } };
     if (window.addEventListener) {
       window.addEventListener('pagehide', now);
       window.addEventListener('beforeunload', now);
@@ -2111,18 +2123,121 @@
           });
         }
       } catch (e) {
-    try{window.__diagJs&&window.__diagJs("translate.js",e)}catch(__diagIgnored){}}
+    }
     }
   }
 
   /* ================= 文本收集 ================= */
   var SKIP_SEL = 'pre, code, svg, script, style, textarea, noscript, [data-no-translate], .no-translate, .hljs, .tr-skip';
 
+  /* ------------------------------------------------------------------
+   * 只翻正文
+   *
+   * 以前是「整页所有文本节点都翻」：按钮、统计数字、列表里的「3 天前」
+   * 「已合并」「Public」全被送去翻译。既慢（大半请求是废的），又把界面
+   * 搞得七零八落（按钮文字被翻长，挤成一团）。
+   *
+   * 现在只认这几类容器里的文字：
+   *   .md           —— 渲染出来的 Markdown：README、md 文件、议题/PR 正文
+   *                    与评论、发布说明（都是 MD.mount 挂进去的）
+   *   .repo-desc    —— 仓库首页那句简介
+   *   .profile-bio  —— 个人主页简介
+   *   .repo-blurb   —— 探索页 / 搜索结果等「仓库列表」条目里那行简介
+   * 其余一律不碰：翻译是给「读内容」用的，不是给界面做本地化用的。
+   * ------------------------------------------------------------------ */
+  var CONTENT_SEL = '.md, .repo-desc, .profile-bio, .repo-blurb';
+
+  function inContent(p) {
+    if (!p) return false;
+    if (p.closest) { try { return !!p.closest(CONTENT_SEL); } catch (e) {
+    } }
+    while (p) {
+      if (p.getAttribute) {
+        var cn = ' ' + (p.className || '') + ' ';
+        if (cn.indexOf(' md ') >= 0 || cn.indexOf(' repo-desc ') >= 0 ||
+            cn.indexOf(' profile-bio ') >= 0) return true;
+      }
+      p = p.parentElement;
+    }
+    return false;
+  }
+
+  /* ------------------------------------------------------------------
+   * 段内掩码：把「不该翻的东西」换成占位符再送翻，回来再换回去
+   *
+   * 原来只在**整段**恰好是路径 / @提及 / sha 时才跳过，句子中间夹着的
+   * 照样被翻：`fix crash in app/src/main` 里的路径会被译成「应用程序/
+   * 源码/主」，`thanks @octocat` 连用户名一起送进去。所以改成段内保护：
+   *   行内代码 `x` / 链接 / @提及 / #编号 / commit sha / 版本号 / 文件路径
+   * 换成 U+E000 + 序号 + U+E001（私有区字符，翻译引擎不会去动它），
+   * 译文回来再原样塞回去。占位符没回来（被引擎吃掉）就整段不落地 ——
+   * 宁可留着英文，也不能把 @用户名 / 路径弄丢。
+   * ------------------------------------------------------------------ */
+  var PH_L = '\uE000', PH_R = '\uE001';
+
+  function protect(raw) {
+    var tokens = [];
+    var s = String(raw == null ? '' : raw);
+    function stash(str) {
+      tokens.push(str);
+      return PH_L + (tokens.length - 1) + PH_R;
+    }
+    /* 行内代码优先：里面常有斜杠、@ 之类，先拿下免得被后面的规则切碎 */
+    s = s.replace(/`[^`\n]*`/g, function (m) { return stash(m); });
+    s = s.replace(/https?:\/\/[^\s<>()（）]+/g, function (m) { return stash(m); });
+    /* @提及：紧挨着字母数字前面的是邮箱（a@b.com），不算提及 */
+    s = s.replace(/(^|[^\w@])@[A-Za-z0-9][A-Za-z0-9-]*/g, function (m, pre) {
+      return pre + stash(m.slice(pre.length));
+    });
+    s = s.replace(/(^|[^\w#])#\d+/g, function (m, pre) {
+      return pre + stash(m.slice(pre.length));
+    });
+    /* commit sha：7~40 位十六进制，且必须同时含数字和字母 —— 纯数字是编号，
+     * 纯字母（defaced、feedface）是单词，都不该当 sha 扣下来 */
+    s = s.replace(/\b[0-9a-fA-F]{7,40}\b/g, function (m) {
+      return (/[0-9]/.test(m) && /[a-fA-F]/.test(m)) ? stash(m) : m;
+    });
+    /* 版本号 v1.2.3 / 1.2.21 */
+    s = s.replace(/\bv?\d+(?:\.\d+){1,3}(?:-[0-9A-Za-z.]+)?\b/g, function (m) {
+      return stash(m);
+    });
+    /* 单个文件名（README.md、build.gradle）：路径规则认不到，单独挡一道，
+     * 免得被译成「README.医学博士」这种 */
+    s = s.replace(/\b[\w-]+\.(?:md|markdown|json|json5|js|ts|py|java|kt|kts|xml|yml|yaml|gradle|txt|sh|css|html|htm|pro|toml|lock|apk|png|jpg|svg)\b/gi, function (m) {
+      return stash(m);
+    });
+    /* 文件路径：至少一个斜杠，两侧都像文件名片段 */
+    s = s.replace(/(^|[^\w\/.@-])((?:[\w.-]+\/)+[\w.-]+)/g, function (m, pre, path) {
+      return pre + stash(path);
+    });
+    return { text: s, tokens: tokens };
+  }
+
+  /** 占位符换回原文；有占位符没回来就返回 ''（调用方据此放弃这一段）
+   *  要求「一个都不能少」：少一个就意味着某个 @用户 / 路径 / sha 被引擎
+   *  吃掉了，那种译文落地只会更难读，不如留着原文等下一个引擎。 */
+  function restore(text, tokens) {
+    if (!tokens || !tokens.length) return text;
+    var seen = new Array(tokens.length);
+    var bad = false;
+    var out = String(text == null ? '' : text).replace(
+      /[\uE000\[]\[?\s*(\d+)\s*[\uE001\]]\]?/g, function (m, d) {
+        var i = parseInt(d, 10);
+        if (!(i >= 0 && i < tokens.length)) { bad = true; return m; }
+        seen[i] = true;
+        return tokens[i];
+      });
+    for (var k = 0; k < seen.length; k++) if (!seen[k]) bad = true;
+    return bad ? '' : out;
+  }
+
   function inSkip(node) {
     var p = node.parentElement;
     if (!p) return true;
+    /* 不在正文容器里的一律不翻（见上面 CONTENT_SEL） */
+    if (!inContent(p)) return true;
     if (p.closest) { try { return !!p.closest(SKIP_SEL); } catch (e) {
-    try{window.__diagJs&&window.__diagJs("translate.js",e)}catch(__diagIgnored){}} }
+    } }
     // 老 WebView 没有 closest 时手动向上找
     while (p) {
       if (p.nodeName === 'PRE' || p.nodeName === 'CODE' || p.nodeName === 'SVG' ||
@@ -2360,14 +2475,19 @@
       var skipped = skips.get(p);
       if (skipped === undefined) { skipped = inSkip(n); skips.set(p, skipped); }
       if (skipped) continue;
-      if (!needTranslate(n.nodeValue)) continue;
+      /* 先做段内掩码（@提及/路径/sha/版本号/行内代码 → 占位符），判断和
+         送翻都用掩码后的文本：整段只有路径或只有 @某人时，掩码后没有
+         可识别文字，needTranslate 直接判 false，连请求都不发。 */
+      var pr = protect(n.nodeValue);
+      if (!needTranslate(pr.text)) continue;
       /* 这一轮已经确认「引擎翻不出别的花样」的段，别再排进来了 */
       if (isNoop(norm(n.nodeValue))) continue;
       if (p && p.getBoundingClientRect) {
         var r = rects.get(p);
         if (!r) { r = p.getBoundingClientRect(); rects.set(p, r); }
         if (!(r.bottom > -pad && r.top < vh + down)) continue;  // 不在视野附近：留给滚动触发
-        out.push({ node: n, text: norm(n.nodeValue), visible: true, top: r.top });
+        out.push({ node: n, text: norm(pr.text), tokens: pr.tokens,
+                   src: norm(n.nodeValue), visible: true, top: r.top });
       }
     }
     /* 离视线越近的越先翻：从上屏顺序上保证「你正盯着的这几段最先变中文」，
@@ -2523,6 +2643,14 @@
      * getBoundingClientRect —— 在真机 WebView 上那是**强制排版**，
      * 一篇长文分 3 块就是 3 次全篇强制排版，全都落在主线程上。
      * 上一块已经把清单排好序了，剩下的直接切下来接着翻就行。 */
+    /* Bing 的令牌要先抓一次页面（300~600ms）。等第一段真要翻的时候再抓，
+     * 这段时间就是纯白等；这里提前打一枪。拿过了（50 分钟内）是同步返回，
+     * 几乎没有开销；失败也不管，真正用的时候还会再试一次。 */
+    try {
+      var curEng = currentEngine();
+      if (curEng === '' || curEng === 'auto' || curEng === 'bing') bingEnsure().catch(function () {});
+    } catch (e) {
+    }
     var nodes = opts.items ||
       collect(opts.root || root(), true, opts.whole ? Infinity : undefined);
     /* 整篇模式：这一轮只翻前 WHOLE_CHUNK 段，剩下的留给下一块。
@@ -2537,14 +2665,6 @@
     state.lastErr = '';             // 首个批次错误（HTTP 403/超时之类），提示里带上便于自查
     setBusy(true);
     if (!silent) toast(window.I18n.t("正在翻译 ") + mine.length + window.I18n.t(" 段…"));
-    /* 记一笔「开始翻译」到错误日志：真出问题时，
-     * 前面有这一行才好还原「用户当时点了什么、翻多少段」。 */
-    try {
-      if (window.API && window.API.logNote) {
-        window.API.logNote(window.I18n.t("开始翻译本页（") + mine.length + window.I18n.t(" 段）"));
-      }
-    } catch (e) {
-    try{window.__diagJs&&window.__diagJs("translate.js",e)}catch(__diagIgnored){}}
     /* 顺手在后台探一遍「还没验证过」的海外 / 设备端引擎。
      * 刻意不 await：探的是**下一页**能不能用上它们，这一页照旧用已经验证过的
      * 那几家，一毫秒都不多等。探通了记下来（30 分钟有效），下页自动进池。 */
@@ -2564,8 +2684,8 @@
       engName = plan.primary;
       state.engine = plan.primary;
       /* 多引擎一起上的时候，组按通用上限切（40 段 / 5000 字符），
-       * 各引擎接到手之后按自己的单次上限再切一刀（百度 6000 字节、
-       * 有道平台 5000 字节、有道匿名 900 字节都有各自的切法）。
+       * 各引擎接到手之后按自己的单次上限再切一刀（有道匿名 900 字节、
+       * Google / DeepL 各有各自的切法）。
        * 只有一个引擎时用它自己的上限，少一次无谓的二次切分。 */
       var solo = plan.wheel.length === 1;
       var mxItems, mxChars;
@@ -2580,7 +2700,7 @@
       // 而且用户滚过去时经常看到的还是没翻的英文。
       // 唯一的区别是整篇模式一次收得多（WHOLE_CHUNK 段），组自然也多。
       /* 组并发：多引擎时把各家的并发加起来（上限 10），
-       * 因为每条车道有自己的节流（有道的名额池、百度的串行锁），
+       * 因为每条车道有自己的节流（有道的名额池、逐条引擎的并发上限），
        * 加总不会把任何一家压过头 —— 压不动的，被各自的闸门挡着。 */
       var par = 0;
       plan.list.forEach(function (k) {
@@ -2618,7 +2738,7 @@
            * 老 key（没有 TO 段）自然失效、逐步被淘汰，不影响正确性。
            *
            * 多个引擎协作时再补查一次「共享」缓存（'*' 那把 key）：
-           * 同一段被百度翻过之后，下一轮轮到有道时不必再翻一遍 ——
+           * 同一段被上一个引擎翻过之后，下一轮轮到另一家时不必再翻一遍 ——
            * 不同引擎的译文都写在共享 key 上，谁都能接着用。 */
           var c = cacheGet(name + '|' + TO + '|' + hash(t)) ||
                   cacheGet('*|' + TO + '|' + hash(t));
@@ -2644,6 +2764,9 @@
            * 既不能上屏也不能进共享缓存 —— 否则换引擎接力、换页、关开
            * 开关都会把它反复贴回来。deeplOne 那道更早更精确，这里兜底。 */
           if (looksLikeServiceNotice(s, src)) return null;
+          /* 占位符丢了（引擎把 @用户 / 路径 吞了）：这段译文不要，也不进缓存，
+           * 留在 pending 里让下一个引擎补 —— 宁可这段还是英文。 */
+          if (!restore(s, (g.items[miss[j]] || {}).tokens)) return null;
           var k = miss[j];
           results[k] = s;
           /* 写共享 key：本轮换引擎接力时，别人译过的段不用重复请求。 */
@@ -2822,7 +2945,7 @@
        * ORDER 换下一个还没试过的引擎接着翻本轮。全试完才认输。 */
       markBad(engName, 2 * 60 * 1000);
       var triedNow = tried.concat([engName]);
-      var candidates = ORDER.filter(function (k) {
+      var candidates = orderList().filter(function (k) {
         return triedNow.indexOf(k) < 0 && isReady(k) && !isBadNow(k);
       });
       if (!candidates.length) {
@@ -2909,9 +3032,9 @@
       translatePage._poolRetried = false;
       if (!silent) {
         /* 真·一个引擎都配不出来时，提示要指一条明路：
-         * 「所有引擎都不可用」没告诉用户能做什么，改成提示去填密钥。 */
+         * 「所有引擎都不可用」没告诉用户能做什么，这里说清楚还能等网络恢复 / 稍后重试。 */
         var tip = /所有引擎都不可用/.test(msg)
-          ? window.I18n.t("没有可用的翻译引擎，可在「设置 → 翻译引擎」里填一个平台的密钥")
+          ? window.I18n.t("没有可用的翻译引擎，请检查网络后重试（本版全部引擎都无需密钥）")
           : msg;
         toast(window.I18n.t("翻译失败：") + tip);
       } else if (typeof console !== 'undefined') console.log('[translate] 翻译失败', msg);
@@ -2953,10 +3076,14 @@
   function apply(group, results, engineName) {
     group.forEach(function (it, i) {
       var t = results[i];
-      if (!t || !t.trim() || t === it.text) return;
+      if (!t || !t.trim()) return;
+      /* 译文里把占位符换回 @某人 / 路径 / sha 原文；换不回来就当这段没翻 */
+      var out = restore(t, it.tokens);
+      if (!out || !out.trim()) return;
+      if (out === (it.src || it.text)) return;      // 引擎原样返回 = 没翻
       /* 别让几百字符的服务提示贴进一个短链接/标题节点，把容器撑到
        * 按字符折行（蓝色断词、竖排标题就是这么来的）。 */
-      if (looksLikeServiceNotice(t.trim(), it.text)) return;
+      if (looksLikeServiceNotice(out.trim(), it.src || it.text)) return;
       var n = it.node;
       /* 已经翻过的节点直接跳过：流式上屏会先写一遍，整批收尾再写一遍，
        * 不挡住就会把 okCount 数成两倍、state.nodes 里塞进重复节点。 */
@@ -2967,7 +3094,7 @@
        * 翻个几十次就是几千个 Text 节点被 JS 攥着没法回收。 */
       if (!document.contains(n)) return;
       if (n.__tr_orig === undefined) n.__tr_orig = n.nodeValue;
-      n.nodeValue = t;
+      n.nodeValue = out;
       n.__tr_done = true;
       state.nodes.push(n);
       state.okCount = (state.okCount || 0) + 1;
@@ -3020,13 +3147,16 @@
       var raw = n.nodeValue;
       if (!raw || !raw.trim()) continue;
       if (inSkip(n)) continue;
-      var s = norm(raw);
+      var pr = protect(raw);
+      var s = norm(pr.text);
       if (!needTranslate(s)) continue;
       var c = cacheGet(name + '|' + TO + '|' + hash(s));
       /* 旧版本把服务提示存进了缓存：回放时也要挡掉，否则关掉再开、
        * 换页回来还是那一坨。不 bump CACHE_VER，正常译文全保留。 */
       if (!c || c === s || looksLikeServiceNotice(c, s)) continue;
-      toWrite.push({ node: n, text: s, out: c });
+      var back = restore(c, pr.tokens);
+      if (!back || back === norm(raw)) continue;
+      toWrite.push({ node: n, text: s, out: back });
     }
     toWrite.forEach(function (it) {
       var n2 = it.node;
@@ -3038,6 +3168,25 @@
     });
     if (got) { state.okCount = (state.okCount || 0) + got; }
     return got;
+  }
+
+  /* ------------------------------------------------------------------
+   * 清空译文缓存（内存 + 存档）
+   *
+   * 两处会调它：
+   *   · 用户关掉「打开页面时自动翻译」时自动调一次 —— 既然不自动翻了，
+   *     上一轮留下的几百上千条译文就没必要继续占着存档；也免得下次
+   *     重新打开时旧译文先闪一下再被覆盖。
+   *   · 翻译菜单里的「清空译文缓存」，以及「我的」页的「清除缓存」
+   *     （经 GhTranslator.clearCache 调进来）。
+   * silent=true 时不出 toast（调用方自己会提示一句合并过的文案）。
+   * ------------------------------------------------------------------ */
+  function clearTrCache(silent) {
+    cache = {};
+    try { prefSet(KEY_CACHE, {}); } catch (e) {
+    }
+    resetNoop();      // 「这几段翻不出来」的结论也一并作废
+    if (!silent) toast(window.I18n.t("译文缓存已清空"));
   }
 
   function restorePage(silently) {
@@ -3074,7 +3223,9 @@
       prefSet(KEY_AUTO, false);
       restorePage();
       setOn(false);
-      toast(wasBusy ? window.I18n.t("已停止翻译，已翻的内容已还原") : window.I18n.t("翻译已关闭"));
+      clearTrCache(true);       // 关掉自动翻译 = 清空译文缓存（见 clearTrCache 注释）
+      toast(wasBusy ? window.I18n.t("已停止翻译，已翻的内容已还原，译文缓存已清空")
+                    : window.I18n.t("翻译已关闭，译文缓存已清空"));
     } else {
       if (state.busy) { toast(window.I18n.t("正在翻译，稍等一下")); return; }
       prefSet(KEY_AUTO, true);
@@ -3246,6 +3397,12 @@
             (state.engine && state.engine !== cur
               ? window.I18n.t(" · 上次 ") + (ENGINES[state.engine] ? ENGINES[state.engine].label : state.engine)
               : '') },
+      /* 引擎管理单独给一个入口：顺序和开关是最常改的东西，
+       * 藏在「翻译引擎」子菜单里要多点一次，还容易被当成「只换一家」。 */
+      { key: 'manage', label: window.I18n.t("翻译引擎管理"), icon: 'gear',
+        value: offList().length
+          ? offList().length + window.I18n.t(" 家已停用")
+          : window.I18n.t("排序 / 停用 / 填 Key") },
       { key: 'clear', label: window.I18n.t("清空译文缓存"), icon: 'trash' },
       { key: 'resetEng', label: window.I18n.t("重置引擎状态（清除失败标记）"), icon: 'refresh-cw' },
       '-',
@@ -3266,20 +3423,24 @@
     else if (k === 'restore') { if (prefGet(KEY_AUTO, false)) toggle(); else restorePage(); }
     else if (k === 'lang') pickTarget();
     else if (k === 'eng') pickEngine();
+    else if (k === 'manage') engineManager();
     else if (k === 'auto') {
-      prefSet(KEY_AUTO, !prefGet(KEY_AUTO, false));
-      toast(prefGet(KEY_AUTO, false) ? window.I18n.t("已开启：进页面自动翻译") : window.I18n.t("已关闭自动翻译"));
+      var on = !prefGet(KEY_AUTO, false);
+      prefSet(KEY_AUTO, on);
+      /* 关掉自动翻译就顺手清空译文缓存：不再自动翻的机器上留着几 MB 译文没有意义 */
+      if (!on) clearTrCache(true);
+      toast(on ? window.I18n.t("已开启：进页面自动翻译")
+               : window.I18n.t("已关闭自动翻译，译文缓存已清空"));
     } else if (k === 'clear') {
-      cache = {}; prefSet(KEY_CACHE, cache);
-      toast(window.I18n.t("译文缓存已清空"));
+      clearTrCache(false);
     } else if (k === 'resetEng') {
       /* 手动重置所有引擎状态：清掉 badUntil、探测黑名单、准入缓存。
-       * 网络从不可用恢复、或者之前填错过密钥导致引擎被标坏时，
+       * 网络从不可用恢复、或者某个引擎被误标成坏的时候，
        * 用户可以靠这个按钮立刻让所有引擎重新参与，而不是等几分钟。 */
       badUntil = {};
       probeFailUntil = {};
       try { prefSet(REACH_KEY, {}); } catch (e) {
-    try{window.__diagJs&&window.__diagJs("translate.js",e)}catch(__diagIgnored){}}
+    }
       resetPool();
       probing = null;
       probeCoolUntil = 0;
@@ -3301,92 +3462,27 @@
     if (collect(root()).length) translatePage(false);   // 用户主动换引擎，给完整反馈
   }
 
-  /* 需要填凭据的三家：填了才进池子，没填就在列表里显示为「去填写」 */
-  var KEYED = [
-    { key: 'youdaoOpen', title: window.I18n.t("有道翻译开放平台"),
-      fields: [{ k: KEY_YD_APPKEY, label: window.I18n.t("appKey（应用ID）") },
-               { k: KEY_YD_SECRET, label: window.I18n.t("appSecret（应用密钥）") }],
-      desc: window.I18n.t("控制台 ai.youdao.com/console 的「我的应用」里创建应用可得（引擎列表里") +
-            window.I18n.t("长按本条可直达）。单次 5000 字节，国内直连，注册即送体验金 —— 填了它就是主力。") },
-    { key: 'baidu', title: window.I18n.t("百度翻译开放平台"),
-      fields: [{ k: KEY_BAIDU_APPID, label: 'APP ID' },
-               { k: KEY_BAIDU_KEY, label: window.I18n.t("密钥（Secret Key）") }],
-      desc: window.I18n.t("控制台 fanyi-api.baidu.com「开发者信息」里可查（引擎列表里长按本条可直达）。") +
-            window.I18n.t("单次 6000 字节（匿名接口的 6 倍），标准版 QPS=1，所以它是串行跑的 —— 一发顶六发。") },
-    { key: 'niutrans', title: window.I18n.t("小牛翻译"),
-      fields: [{ k: KEY_NIU_KEY, label: 'apikey' }],
-      desc: window.I18n.t("控制台 niutrans.com/cloud/console 的「个人中心」可查 apikey（引擎列表里") +
-            window.I18n.t("长按本条可直达）。不用签名，接起来最省事，额度不如上面两家，作为第三路分流。") }
-  ];
-
-  /* 三家密钥引擎的注册 / 管理页：在引擎列表里长按对应条目，用系统浏览器
-   * 直接跳过去 —— 注册账号、领免费额度、查用量，都是同一个入口。
-   * 地址都探测过：未登录时会自己落到登录 / 注册页，登录后就是密钥所在的控制台。 */
-  var REG_URLS = {
-    youdaoOpen: 'https://ai.youdao.com/console/',
-    baidu: 'https://fanyi-api.baidu.com/api/trans/product/desktop',
-    niutrans: 'https://niutrans.com/cloud/console'
-  };
-
-  /** 跳系统浏览器打开注册页。特意不走应用内 WebView：注册要登录第三方账号、
-   *  可能还要收短信验证码，用户自己的浏览器里存着账号密码，顺手得多。 */
-  function openRegPage(k) {
-    var url = REG_URLS[k];
-    if (!url) return false;
-    if (window.NativeBridge && typeof window.NativeBridge.openExternal === 'function') {
-      try { window.NativeBridge.openExternal(url); return true; } catch (e) {
-    try{window.__diagJs&&window.__diagJs("translate.js",e)}catch(__diagIgnored){}}
-    }
-    try { window.open(url, '_blank'); return true; } catch (e) {
-    try{window.__diagJs&&window.__diagJs("translate.js",e)}catch(__diagIgnored){}}
-    return false;
-  }
-
-  /** 填写某个引擎的凭据：一个字段一个 prompt，全填完立刻重翻本页 */
-  function configKeys(cfg, done) {
-    var i = 0;
-    function next() {
-      if (i >= cfg.fields.length) {
-        resetPool();
-        toast(cfg.title + window.I18n.t("已配置，马上重翻本页"));
-        if (done) done();
-        return;
-      }
-      var f = cfg.fields[i++];
-      var old = prefGet(f.k, '');
-      if (window.UI && UI.prompt) {
-        UI.prompt(cfg.title + ' · ' + f.label, {
-          desc: cfg.desc, value: old, placeholder: window.I18n.t("填写") + f.label
-        }).then(function (v) {
-          if (v === null || v === undefined) return;   // 取消：不再追问后面的字段
-          prefSet(f.k, String(v).trim());
-          next();
-        });
-      } else {
-        var v2 = window.prompt ? window.prompt(f.label, old) : null;
-        if (v2 === null) return;
-        prefSet(f.k, String(v2).trim());
-        next();
-      }
-    }
-    next();
-  }
+  /* 需要密钥的引擎（有道开放平台 / 百度 / 小牛）已按用户要求整体删除，
+     与之配套的「填密钥 / 改密钥 / 清空密钥 / 长按去官网注册」这套界面也一并去掉。 */
 
   function pickEngine() {
     var items = [{ key: 'auto', label: window.I18n.t("自动选择（多个引擎协作，推荐）"), icon: 'zap' }];
     /* custom 已经在 ORDER 里了，这里不再单独 push 一次（以前会显示两遍） */
-    ORDER.forEach(function (k) {
+    orderList().forEach(function (k) {
       if (!ENGINES[k]) return;
-      var need = hasKey(k) && !isReady(k);
-      /* 两个手势在标签里写明白：点是填密钥，长按是去官网拿密钥。
-       * 已填过的三家也保留长按入口 —— 查额度、换密钥都是同一个控制台。 */
-      var hint = need ? window.I18n.t("（点这里填密钥，长按去官网注册）")
-        : (REG_URLS[k] ? window.I18n.t("（长按可去官网）") : '');
-      items.push({ key: k, label: ENGINES[k].label + hint, icon: 'globe' });
+      if (isOff(k)) return;      // 停用的不在菜单里露脸，要回来去「引擎管理」开
+      var lb = ENGINES[k].label;
+      if (ENGINES[k].needKey) {
+        var ok = ENGINES[k].ready && ENGINES[k].ready();
+        lb += ok ? window.I18n.t("（已配置）") : window.I18n.t("（未填 Key）");
+      }
+      items.push({ key: k, label: lb, icon: 'globe' });
     });
+    items.push({ key: 'manage', label: window.I18n.t("翻译引擎管理（排序 / 停用 / 填 Key）"), icon: 'gear' });
     var cur = currentEngine();
     if (window.UI && UI.choose) {
       UI.choose(window.I18n.t("翻译引擎"), items, cur, function (k) {
+        if (k === 'manage') { engineManager(); return; }
         if (k === 'custom') {
           var url = prefGet(KEY_CUSTOM, '');
           if (window.UI && UI.prompt) {
@@ -3399,24 +3495,6 @@
           }
           return;
         }
-        /* 点了还没填密钥的引擎：直接把填密钥的框递上去，别让人先吃一个
-         * 「引擎不可用」再自己猜去哪儿填。 */
-        for (var i = 0; i < KEYED.length; i++) {
-          if (KEYED[i].key === k) {
-            if (!isReady(k)) {
-              configKeys(KEYED[i], function () {
-                resetPool();
-                applyEngine('auto', window.I18n.t("已保存密钥，多个引擎一起上"));
-              });
-            } else {
-              /* 已填过密钥：给一个二级菜单，避免「点了就直接切过去、没法改密钥」。
-               * 之前填错了密钥的用户只能干瞪眼——因为 isReady 为真，点一下就
-               * 切到这个必挂的引擎上，连重填的入口都没有。 */
-              manageKeyedEngine(KEYED[i]);
-            }
-            return;
-          }
-        }
         /* 设备端翻译：Android WebView 大概率没有 window.Translator，
          * 直接切过去用户只会看到「不可用」，先探一下能不能用。 */
         if (k === 'ondevice') {
@@ -3427,51 +3505,146 @@
           }
         }
         applyEngine(k, k === 'auto' ? window.I18n.t("已设为自动选择，马上重翻本页") : window.I18n.t("已切换到 ") + ENGINES[k].label + window.I18n.t("，马上重翻本页"));
-      }, function (k) {
-        /* 长按：跳系统浏览器去创建 / 查看密钥。弹层留着不关 ——
-         * 用户从浏览器拿到密钥回来，还要点一下这条把它填进去。 */
-        if (!REG_URLS[k]) return;
-        UI.haptic();
-        if (openRegPage(k)) {
-          toast(window.I18n.t("已打开") + SHORT[k] + window.I18n.t("控制台，拿到密钥后回来点这条填入"));
-        } else {
-          toast(window.I18n.t("打不开浏览器，请手动访问：") + REG_URLS[k], 5000);
-        }
       });
     } else {
-      var v = prompt('引擎：auto/youdaoOpen/baidu/niutrans/youdao/ondevice/deepl/google/mymemory/custom');
+      var v = prompt('引擎：auto/youdao/ondevice/deepl/google/mymemory/custom');
       if (v) applyEngine(v.trim(), window.I18n.t("已切换"));
     }
   }
 
-  /** 已填过密钥的引擎：二级菜单 —— 修改 / 清空 / 直接使用。
-   *  这是「填错密钥后找不到重置入口」的修复点。 */
-  function manageKeyedEngine(cfg) {
-    UI.menu(cfg.title, [
-      { icon: 'edit', label: window.I18n.t("修改密钥"), key: 'edit' },
-      { icon: 'trash', label: window.I18n.t("清空密钥（恢复为未配置）"), key: 'clear' },
-      '-',
-      { icon: 'play', label: window.I18n.t("使用此引擎翻译"), key: 'use' }
-    ]).then(function (k) {
+  /* ------------------------------------------------------------------
+   * 翻译引擎管理面板
+   *
+   * 三件事：调顺序（上/下移）、停用/启用、给要 Key 的引擎填 Key。
+   * 顺序直接写 gh_tr_order，是自动协作真正的派活次序（见 buildWheel）；
+   * 停用写 gh_tr_off，停用后既不自动上、也不出现在「翻译引擎」菜单里。
+   * 排序改成按钮而不是拖拽：WebView 里拖拽要处理 touch 坐标和滚动冲突，
+   * 上下箭头在长列表里其实更快也更准。
+   * ------------------------------------------------------------------ */
+  function engStatusText(k) {
+    var e = ENGINES[k] || {};
+    if (isOff(k)) return window.I18n.t("已停用");
+    if (e.ready && !e.ready()) return window.I18n.t("未配置（缺 Key / 地址）");
+    return window.I18n.t("参与自动协作");
+  }
+
+  /* 面板里的文案一律过一遍转义：引擎 label 是常量，但出错时的
+   * 服务商原文（err.message）不是，别让它当 HTML 执行。 */
+  function escT(v) {
+    return String(v === undefined || v === null ? '' : v).replace(/[&<>"]/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c];
+    });
+  }
+
+  function renderEngList() {
+    var box = document.getElementById('tr-eng-list');
+    if (!box) return;
+    var list = orderList();
+    var html = '';
+    list.forEach(function (k, i) {
+      var e = ENGINES[k] || {};
+      var off = isOff(k);
+      var canUp = i > 0, canDown = i < list.length - 1;
+      html += '<div style="display:flex;align-items:center;gap:6px;padding:10px 4px;border-bottom:1px solid rgba(127,127,127,.16)">' +
+        '<span class="muted tiny" style="width:18px;flex:none;text-align:center">' + (i + 1) + '</span>' +
+        '<span style="flex:1;min-width:0">' +
+          '<span style="display:block;font-size:14px;font-weight:600' + (off ? ';opacity:.5' : '') + '">' +
+            escT(e.short || e.label || k) + '</span>' +
+          '<span class="row-desc" style="display:block;font-size:12px">' + escT(engStatusText(k)) +
+            (k === 'deeplapi' ? ' · ' + (deeplKey() ? window.I18n.t("已填 Key") : window.I18n.t("未填 Key")) : '') +
+          '</span>' +
+        '</span>' +
+        '<button class="btn sm" data-up="' + k + '"' + (canUp ? '' : ' disabled') + ' title="' + window.I18n.t("上移") + '">' +
+          window.icon('arrow-up', 15) + '</button>' +
+        '<button class="btn sm" data-down="' + k + '"' + (canDown ? '' : ' disabled') + ' title="' + window.I18n.t("下移") + '">' +
+          window.icon('arrow-down', 15) + '</button>' +
+        '<button class="btn sm" data-tog="' + k + '">' + (off ? window.I18n.t("启用") : window.I18n.t("停用")) + '</button>' +
+        (e.needKey ? '<button class="btn sm" data-key="' + k + '">' + window.I18n.t("填 Key") + '</button>' : '') +
+        '</div>';
+    });
+    box.innerHTML = html;
+    box.onclick = function (ev) {
+      var t = ev.target;
+      while (t && t !== box && t.tagName !== 'BUTTON') t = t.parentNode;
+      if (!t || t === box) return;
+      var arr = orderList();
+      var k = t.getAttribute('data-up') || t.getAttribute('data-down') || t.getAttribute('data-tog') ||
+              t.getAttribute('data-key');
       if (!k) return;
-      if (k === 'edit') {
-        configKeys(cfg, function () {
-          resetPool();
-          applyEngine('auto', window.I18n.t("已更新密钥，马上重翻本页"));
-        });
-      } else if (k === 'clear') {
-        UI.confirm(window.I18n.t("清空 ") + cfg.title + window.I18n.t(" 的密钥"),
-          window.I18n.t("将删除已保存的 appid / 密钥，之后该引擎不再参与自动翻译。") +
-          window.I18n.t("可以随时重新填入。"), window.I18n.t("清空")).then(function (ok) {
-            if (!ok) return;
-            cfg.fields.forEach(function (f) { prefSet(f.k, ''); });
-            resetPool();
-            clearBad(cfg.key);
-            toast(window.I18n.t("已清空 ") + cfg.title + window.I18n.t(" 的密钥"));
-          });
-      } else if (k === 'use') {
-        applyEngine(cfg.key, window.I18n.t("已切换到 ") + cfg.title + window.I18n.t("，马上重翻本页"));
+      if (t.hasAttribute('data-key')) { editDeeplKey(); return; }
+      var idx = arr.indexOf(k);
+      if (idx < 0) return;
+      if (t.hasAttribute('data-up')) {
+        if (idx === 0) return;
+        arr.splice(idx, 1); arr.splice(idx - 1, 0, k);
+        saveOrder(arr); resetPool();
+      } else if (t.hasAttribute('data-down')) {
+        if (idx >= arr.length - 1) return;
+        arr.splice(idx, 1); arr.splice(idx + 1, 0, k);
+        saveOrder(arr); resetPool();
+      } else {
+        var nowOff = !isOff(k);
+        setOff(k, nowOff);
+        resetPool();
+        /* 停用的正好是当前手选的那家：别让它继续干活，退回「自动」。
+         * 不这么做的话下一批还会派给它 —— isReady 已经把它判掉了，
+         * 结果是整页翻译直接报「没有可用引擎」。 */
+        if (nowOff && currentEngine() === k) {
+          applyEngine('auto', window.I18n.t("该引擎已停用，已切回自动选择"));
+        }
       }
+      renderEngList();
+    };
+  }
+
+  function engineManager() {
+    if (!window.UI || !UI.sheet) return;
+    UI.sheet({
+      title: window.I18n.t("翻译引擎管理"),
+      icon: 'gear',
+      body:
+        '<div class="row-desc" style="padding:0 4px 10px;font-size:12px">' +
+          window.I18n.t("从上到下的顺序，就是「自动选择」时派活的顺序；高吞吐的引擎可以多分批次，但不会再越过你排的先后。") +
+        '</div>' +
+        '<div id="tr-eng-list"></div>' +
+        '<div class="row-desc" style="padding:12px 4px 0;font-size:12px">' +
+          window.I18n.t("停用的引擎不参与自动协作，也不会出现在「翻译引擎」菜单里；改完立即生效，翻下一页就会用新顺序。") +
+        '</div>',
+      onMount: function () { renderEngList(); }
+    });
+  }
+
+  function editDeeplKey() {
+    if (!window.UI || !UI.prompt) return;
+    UI.prompt(window.I18n.t("DeepL API Key"), {
+      desc: window.I18n.t("填 DeepL 官方 API 的认证 Key（免费档以 :fx 结尾）。只存在本机，不上传。") +
+            ' https://www.deepl.com/pro-api',
+      value: deeplKey(),
+      placeholder: 'xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx:fx'
+    }).then(function (v) {
+      if (v === null || v === undefined) return;
+      var key = String(v).trim();
+      prefSet(KEY_DEEPL, key);
+      resetNoop();
+      resetPool();
+      if (!key) { toast(window.I18n.t("已清空 DeepL Key")); try { renderEngList(); } catch (e) { } return; }
+      /* 存完立刻用一句话试一次：Key 错、没开 API、额度用完都能当场看见，
+       * 而不是等下一次翻页面时悄悄失败。test 只花几个字符额度。 */
+      toast(window.I18n.t("已保存，正在验证 Key…"));
+      deeplApiPost(deeplHost(), key, 'text=hello&target_lang=' + encodeURIComponent(deeplLang(TO) || 'ZH-HANS'))
+        .then(function (arr) {
+          toast(window.I18n.t("DeepL Key 可用：") + (arr && arr[0] ? arr[0] : 'OK'));
+          try { renderEngList(); } catch (e) { }
+        }, function (err) {
+          var m = String((err && err.message) || err);
+          if (err && err.switchHost) {
+            prefSet(KEY_DEEPL_HOST, err.switchHost);
+            return deeplApiPost(err.switchHost, key, 'text=hello&target_lang=' + encodeURIComponent(deeplLang(TO) || 'ZH-HANS'))
+              .then(function () { toast(window.I18n.t("DeepL Key 可用（已自动切换到正确域名）")); try { renderEngList(); } catch (e) { } },
+                    function (e2) { toast(window.I18n.t("DeepL Key 验证失败：") + String((e2 && e2.message) || e2)); });
+          }
+          toast(window.I18n.t("DeepL Key 验证失败：") + m);
+        });
     });
   }
 
@@ -3484,12 +3657,16 @@
       window.I18n.t("自动模式下本页会按能力分摊给多个同时可用的引擎：谁单次带得多、额度大，") +
       window.I18n.t("谁就多吃几批；某个引擎撞了限流，它名下剩下的批立刻交给下一个，") +
       '不再出现「一个免费口子堵住整页」。\n\n' +
-      '【国内直连的免费引擎】\n' +
-      '• 有道 / MyMemory：免密钥，开箱即用，但单次只有 900 字节、额度小\n' +
-      window.I18n.t("• 百度翻译、有道开放平台、小牛翻译：国内机房，注册就送免费额度，") +
-      window.I18n.t("单次 5000~6000 字节 —— 在「翻译引擎」里点一下填密钥、长按一下用浏览器") +
-      '去官网注册（密钥只存在本机）\n' +
-      '• DeepL / Google 需要能访问海外网络；微软 Edge 官方已关闭免费接口\n\n' +
+      '【免账号就能用】\n' +
+      window.I18n.t("• Bing：免登录、国内直连，目前最稳的一家\n") +
+      '• MyMemory：全球可达，按天有匿名配额\n' +
+      '• Google：要能访问海外网络（国内多半连不通，代码本身没问题）\n' +
+      window.I18n.t("• 设备端翻译走系统自带能力，离线可用（需要系统支持）\n") +
+      window.I18n.t("• 自定义接口：接自建服务、DeepLX 都行，无需密钥\n\n") +
+      window.I18n.t("【可选：DeepL 官方 API】\n") +
+      window.I18n.t("• 翻译引擎管理 → DeepL API → 填 Key（免费档每月 50 万字符，Key 只存本机）\n\n") +
+      window.I18n.t("【顺序与开关】\n") +
+      window.I18n.t("• 长按翻译按钮 →「翻译引擎管理」：上下移动改变自动派活顺序，也可停用某一家\n\n") +
       window.I18n.t("点按钮翻译 / 还原，长按按钮打开设置。");
     if (window.UI && UI.sheet) {
       UI.sheet({ title: window.I18n.t("关于翻译"), body: '<div style="font-size:14px;line-height:1.7;white-space:pre-wrap">' +
@@ -3507,7 +3684,7 @@
      * 放在跳转这一帧里就是「点进去先顿一下」。丢失风险由 pagehide /
      * visibilitychange 那两个钩子兜着（见 installCacheFlushHooks）。 */
     setTimeout(function () { try { flushCache(); } catch (e) {
-    try{window.__diagJs&&window.__diagJs("translate.js",e)}catch(__diagIgnored){}} }, 0);
+    } }, 0);
     youdaoResetThrottle();
     resetPool();               // 新页面重新分摊：上一页谁挂了不代表这一页也挂
     /* 「某段翻不出来」也是上一页的结论 —— 换页必须一起作废。
@@ -3554,7 +3731,7 @@
 
   /**
    * 翻完再回头捞一遍。
-   * githup 的页面多是异步渲染的（先骨架屏，数据到了才填内容），第一次翻的时候
+   * GitLite 的页面多是异步渲染的（先骨架屏，数据到了才填内容），第一次翻的时候
    * 后半截往往还没出来。collect 会跳过已翻译的节点，所以重跑只会补翻新增的部分。
    */
   function catchUp(tries) {
@@ -3581,7 +3758,7 @@
       var wrapped = function () {
         var r = orig.apply(history, arguments);
         try { onRouteChange(); } catch (e) {
-    try{window.__diagJs&&window.__diagJs("translate.js",e)}catch(__diagIgnored){}}
+    }
         return r;
       };
       wrapped.__trPatched = true;
@@ -3624,7 +3801,7 @@
       if (host.id === 'readme') return true;
       return !!(host.classList && host.classList.contains('md'));
     } catch (e) {
-    try{window.__diagJs&&window.__diagJs("translate.js",e)}catch(__diagIgnored){} return false; }
+     return false; }
   }
 
   var nudgeTimer = 0;
@@ -3637,7 +3814,7 @@
       dropDeadNodes();
       invalidateCollect();
     } catch (e) {
-    try{window.__diagJs&&window.__diagJs("translate.js",e)}catch(__diagIgnored){} /* 一律不许打断页面自己的渲染 */ }
+     /* 一律不许打断页面自己的渲染 */ }
     if (!prefGet(KEY_AUTO, false)) return;
     if (nudgeTimer) clearTimeout(nudgeTimer);
     nudgeTimer = setTimeout(function kick() {
@@ -3703,6 +3880,12 @@
       refresh: refresh,
       menu: openMenu,
       engines: ENGINES,
+      /* 引擎管理面板（翻译菜单 →「翻译引擎管理」同一入口） */
+      manage: engineManager,
+      /* 清空译文缓存：「我的」页的「清除缓存」会调它，把翻译留下的数据一起收走 */
+      clearCache: function () { clearTrCache(true); },
+      _order: function () { return orderList().slice(); },
+      _off: function () { return offList().slice(); },
       setEngine: applyEngine,
       _state: function () {
         return { busy: state.busy, seq: state.seq, done: state.done,
@@ -3714,7 +3897,7 @@
       _needTranslate: function (s) { return needTranslate(s); },
       _detectScript: function (s) { return detectScript(s); },
       probe: function () {
-        return Promise.all(ORDER.map(function (k) {
+        return Promise.all(orderList().map(function (k) {
           return probe(k).then(function (ok) { return { engine: k, ok: ok, label: ENGINES[k].label }; });
         }));
       }

@@ -65,7 +65,7 @@ jobs:
       - name: Commit APKs via API
         run: |
           set -e
-          for pair in "debug:app/build/outputs/apk/debug:githup-debug.apk" "release:app/build/outputs/apk/release:githup-release.apk"; do
+          for pair in "debug:app/build/outputs/apk/debug:GitLite-debug.apk" "release:app/build/outputs/apk/release:GitLite-release.apk"; do
             VARIANT=$(echo "$pair" | cut -d: -f1)
             DIR=$(echo "$pair" | cut -d: -f2)
             NAME=$(echo "$pair" | cut -d: -f3)
@@ -88,7 +88,7 @@ jobs:
         if: steps.d.outputs.exit == '0' || steps.r.outputs.exit == '0'
         uses: actions/upload-artifact@v4
         with:
-          name: githup-apks
+          name: GitLite-apks
           path: |
             app/build/outputs/apk/debug/*.apk
             app/build/outputs/apk/release/*.apk

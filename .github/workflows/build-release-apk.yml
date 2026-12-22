@@ -20,7 +20,7 @@ jobs:
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       OWNER: Buwrt
-      REPO: githup
+      REPO: GitLite
       BRANCH: main
     steps:
       - name: Checkout
@@ -42,14 +42,14 @@ jobs:
         run: |
           set -e
           mkdir -p keystore
-          rm -f keystore/githup-release.jks keystore/pass.txt
+          rm -f keystore/gitlite-release.jks keystore/pass.txt
 
           if [ -n "$KS_B64" ] && [ -n "$KS_PASS" ]; then
             # 官方密钥：从仓库 Secrets 还原。用它签出来的包与用户已安装的
             # 官方包同签名，老用户能直接覆盖升级。
             # 密钥本身不进仓库（keystore/ 已被 .gitignore 排除），
             # 只在 CI 这一步临时落盘，跑完随 Runner 一起销毁。
-            echo "$KS_B64" | base64 -d > keystore/githup-release.jks
+            echo "$KS_B64" | base64 -d > keystore/gitlite-release.jks
             printf '%s' "$KS_PASS" > keystore/pass.txt
             echo "使用官方签名密钥（来自 Secrets）"
           else
@@ -57,16 +57,16 @@ jobs:
             # 代价是签名与已发出的官方包不一致，用户必须卸载重装。
             printf '%s' 'android' > keystore/pass.txt
             keytool -genkeypair -v \
-              -keystore keystore/githup-release.jks \
-              -alias githup \
+              -keystore keystore/gitlite-release.jks \
+              -alias gitlite \
               -keyalg RSA -keysize 2048 -validity 10000 \
               -storepass android -keypass android \
-              -dname "CN=githup, OU=githup, O=githup, L=Xian, ST=Shaanxi, C=CN"
+              -dname "CN=GitLite, OU=GitLite, O=GitLite, L=Xian, ST=Shaanxi, C=CN"
             echo "未配置 Secrets，已回退到临时密钥（签名与官方包不同）"
           fi
 
           ls -la keystore/
-          keytool -list -keystore keystore/githup-release.jks \
+          keytool -list -keystore keystore/gitlite-release.jks \
             -storepass "$(cat keystore/pass.txt)" | head -20
 
       - name: Regenerate guard chain constants
@@ -123,7 +123,7 @@ jobs:
           echo "exit=${PIPESTATUS[0]}" >> "$GITHUB_OUTPUT"
 
       # 产物在 app/build/outputs/apk/release/app-release.apk，
-      # 发布出去的附件要叫 githup-v1.2.16.apk —— 这是 App 内更新检测拼直链时
+      # 发布出去的附件要叫 GitLite-v1.2.16.apk —— 这是 App 内更新检测拼直链时
       # 用的名字，对不上就 404（build-apk.sh 里那段注释记的就是这个坑）。
       - name: Rename APK to release name
         run: |
@@ -137,8 +137,8 @@ jobs:
             find app/build/outputs -name '*.apk' -print || true
             exit 1
           fi
-          cp -f "$SRC" "apk/githup-v$VER.apk"
-          sha256sum "apk/githup-v$VER.apk" | awk '{print $1}' > "apk/githup-v$VER.apk.sha256"
+          cp -f "$SRC" "apk/GitLite-v$VER.apk"
+          sha256sum "apk/GitLite-v$VER.apk" | awk '{print $1}' > "apk/GitLite-v$VER.apk.sha256"
           ls -la apk/
 
       - name: Commit log and APK via API
@@ -212,6 +212,6 @@ jobs:
         if: steps.b.outputs.exit == '0'
         uses: actions/upload-artifact@v4
         with:
-          name: githup-release-apk
+          name: GitLite-release-apk
           path: app/build/outputs/apk/release/*.apk
           if-no-files-found: warn

@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# githup 一键打包脚本
+# GitLite 一键打包脚本
 #
 # 用法：
 #   bash build-apk.sh              用 build.gradle 里现有的版本打包
-#   bash build-apk.sh 1.1.1        三段式：文件名 githup-v1.1.1.apk，版本 1.1.1
-#   bash build-apk.sh V4           代号式：文件名 githup-V4.apk，版本 V4
+#   bash build-apk.sh 1.1.1        三段式：文件名 GitLite-v1.1.1.apk，版本 1.1.1
+#   bash build-apk.sh V4           代号式：文件名 GitLite-V4.apk，版本 V4
 #   bash build-apk.sh V4 1.1.1     文件名用代号、内部版本另填（本次 V4 就是这么来的）
 #   bash build-apk.sh V6 1.1.1 1001003
 #                                  第三个参数显式指定 versionCode。版本号需要往回
@@ -27,7 +27,7 @@
 #   三段式 x.y.z  ->  x*1000000 + y*1000 + z     例：1.1.1 -> 1001001
 #   代号式 Vn     ->  10203 + n                  例：V3    -> 10206
 #
-# 打包完成后，工作区里旧的 githup-*.apk 会被清掉，只留最新这一个，
+# 打包完成后，工作区里旧的 GitLite-*.apk 会被清掉，只留最新这一个，
 # 免得出现一堆名字相近的文件分不清哪个是新的。
 set -e
 
@@ -112,10 +112,10 @@ BUILD_VER=$(grep -oE "versionName '[^']+'" "$GRADLE_CFG" | head -1 | sed "s/vers
 [ -n "$BUILD_VER" ] || { echo "读不到 versionName"; exit 1; }
 [ -n "$VER" ] || VER="$BUILD_VER"
 
-# 代号本身带 V 就不重复加小写 v：V4 -> githup-V4.apk，1.1.1 -> githup-v1.1.1.apk
-if echo "$CODE_ARG" | grep -qE '^[Vv]'; then NAME="githup-$CODE_ARG.apk"
-elif echo "$VER" | grep -qE '^[Vv]'; then NAME="githup-$VER.apk"
-else NAME="githup-v$VER.apk"; fi
+# 代号本身带 V 就不重复加小写 v：V4 -> GitLite-V4.apk，1.1.1 -> GitLite-v1.1.1.apk
+if echo "$CODE_ARG" | grep -qE '^[Vv]'; then NAME="GitLite-$CODE_ARG.apk"
+elif echo "$VER" | grep -qE '^[Vv]'; then NAME="GitLite-$VER.apk"
+else NAME="GitLite-v$VER.apk"; fi
 echo "文件名: $NAME（包内版本 $VER）"
 
 # 3. 生成源码指纹（必须在防护链**之前**跑，顺序不能反过来）
@@ -155,7 +155,7 @@ cd "$PRJ"
 # 5. 输出到工作区，并清掉旧的包，只留最新这一个
 SRC="$PRJ/app/build/outputs/apk/release/app-release.apk"
 [ -f "$SRC" ] || { echo "没找到构建产物"; exit 1; }
-rm -f "$OUT"/githup-[vV]*.apk   # 大小写都清
+rm -f "$OUT"/GitLite-[vV]*.apk   # 大小写都清
 cp -f "$SRC" "$OUT/$NAME"
 
 echo
@@ -169,7 +169,7 @@ sha256sum "$OUT/$NAME"
 #    用户就会被反复提示更新（或者反过来，永远提示不了）。以前这一步靠人记，
 #    现在打包顺手做掉 —— 指纹永远跟着包走。
 #
-#    直链文件名用不带 v 的（githup-1.1.3.apk），与 Release 附件名保持一致，
+#    直链文件名用不带 v 的（GitLite-1.1.3.apk），与 Release 附件名保持一致，
 #    免得清单指到一个 404 的地址。
 VJSON="$ROOT/version.json"
 if [ -f "$VJSON" ]; then
@@ -184,14 +184,14 @@ except Exception:
 data = open(apk_path, 'rb').read()
 d.update({
     'version': ver,
-    'name': 'githup v' + ver,
+    'name': 'GitLite v' + ver,
     'published': datetime.date.today().isoformat(),
     'size': len(data),
     'sha256': hashlib.sha256(data).hexdigest(),
-    # 文件名必须带 v（githup-v1.2.14.apk）—— 附件就是这么上传的，
-    # 少了这个 v 是 404。以前这里写成 githup-%s.apk，每次打包都把
+    # 文件名必须带 v（GitLite-v1.2.14.apk）—— 附件就是这么上传的，
+    # 少了这个 v 是 404。以前这里写成 GitLite-%s.apk，每次打包都把
     # 上一版手工修好的直链覆盖回错的那个，用户点「检查更新」拿到死链。
-    'apk': 'https://github.com/Buwrt/githup/releases/download/v%s/githup-v%s.apk' % (ver, ver),
+    'apk': 'https://github.com/Buwrt/GitLite/releases/download/v%s/GitLite-v%s.apk' % (ver, ver),
 })
 # src_sha256 也必须跟着包走 —— 只回填 size/sha256 而漏掉它，会出一个
 # 「版本号变了、源码指纹还写着上一个包」的 version.json：App 比对时发现

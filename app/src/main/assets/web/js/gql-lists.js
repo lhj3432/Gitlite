@@ -2,7 +2,7 @@
  * gql-lists.js — GitHub Lists（官网收藏夹分组）同步层
  *
  * 背景：GitHub 官网那个「?tab=stars 左侧的 Lists」是**账号绑定、云端存储**
- * 的——换手机登录同一个号还在。而 githup 原来的收藏夹是纯本机的
+ * 的——换手机登录同一个号还在。而 GitLite 原来的收藏夹是纯本机的
  * （starlists.js 存 localStorage），清数据就没了。
  *
  * 为什么走 GraphQL 而不是 REST：

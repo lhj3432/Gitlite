@@ -133,7 +133,7 @@ try:
 except Exception:
     pass
 d['version'] = ver
-d['name'] = 'githup v' + ver
+d['name'] = 'GitLite v' + ver
 import datetime
 d['published'] = datetime.date.today().isoformat()
 # 旧指纹留着没意义（包还没打），清掉，避免更新检测拿旧哈希比对新包

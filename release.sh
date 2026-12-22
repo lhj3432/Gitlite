@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# githup 发版脚本 —— 一条命令走完发版全过程
+# GitLite 发版脚本 —— 一条命令走完发版全过程
 #
 # 用法：
 #   bash release.sh 1.1.4 "修了 issue 列表偶尔不刷新的问题"
@@ -45,7 +45,7 @@ bash "$ROOT/set-version.sh" "$VER" "$CODE"
 # 版本号已经和锁一致了，build-apk.sh 不会被拦；它打完包会回填 version.json。
 bash "$ROOT/build-apk.sh" "$VER" "$VER" ${CODE:+$CODE}
 
-APK_SRC="$(ls -t "$ROOT"/githup-[vV]*.apk 2>/dev/null | head -1)"
+APK_SRC="$(ls -t "$ROOT"/GitLite-[vV]*.apk 2>/dev/null | head -1)"
 [ -f "$APK_SRC" ] || { echo "没找到打包产物"; exit 1; }
 echo
 echo "打包产物: $APK_SRC"
@@ -71,10 +71,10 @@ else
 fi
 
 # ---------- 4. tag ----------
-git tag -f -a "v$VER" -m "githup v$VER" 2>/dev/null || \
+git tag -f -a "v$VER" -m "GitLite v$VER" 2>/dev/null || \
 git -c user.name=aeroheaven -c user.email=aeroheaven@users.noreply.github.com \
-    tag -f -a "v$VER" -m "githup v$VER"
+    tag -f -a "v$VER" -m "GitLite v$VER"
 GIT_TERMINAL_PROMPT=0 git push -f origin "v$VER"
 echo
 echo "tag v$VER 已推送，Actions 会自动创建 Release 并上传 APK"
-echo "稍后可在这里查看：https://github.com/Buwrt/githup/releases"
+echo "稍后可在这里查看：https://github.com/Buwrt/GitLite/releases"

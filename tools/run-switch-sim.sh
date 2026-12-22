@@ -57,7 +57,7 @@ git archive "$OLD_REV" app/src/main/java | tar -x -C "$WORK/oldsrc"
 
 echo "== 编译两版 JsBridge =="
 # BuildConfig 是 Gradle 生成的，本地补一个占位（与下载判定无关）；
-# DEBUG_BUILD 是 githup 公开库里 SignCheck 用到的，一并写上。
+# DEBUG_BUILD 是 GitLite 公开库里 SignCheck 用到的，一并写上。
 mkdir -p "$WORK/stub/com/hubmobile/app"
 cat > "$WORK/stub/com/hubmobile/app/BuildConfig.java" <<'EOF'
 package com.hubmobile.app;

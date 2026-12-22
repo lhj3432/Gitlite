@@ -123,7 +123,7 @@ public class SwitchSim {
         }, null);
         // initialize=false：静态常量是编译期内联的，没必要触发 <clinit>，
         // 免得拉起一堆 android.* 依赖。
-        Class<?> c = Class.forName("com.hubmobile.app.JsBridge", false, cl);
+        Class<?> c = Class.forName("com.githublite.app.JsBridge", false, cl);
         long watch = lng(c, "WATCH_MS");
         long grace = lng(c, "GRACE_MS");
         long min = lng(c, "MIN_SPEED_BPS");
@@ -217,7 +217,7 @@ public class SwitchSim {
      * 重写的版本就算跟真实逻辑跑偏了也照样能跑绿，那就没有验证意义了。
      */
     static void checkChannels() throws Exception {
-        Class<?> dc = Class.forName("com.hubmobile.app.DownloadChannels", false,
+        Class<?> dc = Class.forName("com.githublite.app.DownloadChannels", false,
                 new URLClassLoader(new URL[]{
                         new File(NEW_DIR).toURI().toURL(),
                         new File(AJ).toURI().toURL()
@@ -240,7 +240,7 @@ public class SwitchSim {
         df.setAccessible(true);
         String direct = (String) df.get(null);
 
-        String asset = "https://github.com/Buwrt/githup/releases/download/v1.1.5/githup-1.1.5.apk";
+        String asset = "https://github.com/Buwrt/GitLite/releases/download/v1.1.5/GitLite-1.1.5.apk";
         String[] lastChannels = {null, "", direct, mirrors[mirrors.length - 1], mirrors[0]};
 
         boolean allOk = mirrors.length >= 10;

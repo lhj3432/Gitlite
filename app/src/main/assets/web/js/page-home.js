@@ -14,7 +14,7 @@
       host.innerHTML =
         '<div class="login-wrap">' +
         '<div class="login-logo">' + window.icon('mark-github', 64) + '</div>' +
-        '<div class="login-title">githup</div>' +
+        '<div class="login-title">GitLite</div>' +
         '<div class="login-sub">使用 GitHub 账号登录，畅享完整的仓库与协作功能</div>' +
         '<div class="login-card">' +
         '<div class="field"><label>个人访问令牌（Personal Access Token）</label>' +
@@ -77,7 +77,7 @@
         window.Session.setToken(t);
         /* 换账号了，上一个账号的访问判定不该继承过来 */
         try { if (window.Blocklist) window.Blocklist.reset(); } catch (e) {
-    try{window.__diagJs&&window.__diagJs("page-home.js",e)}catch(__diagIgnored){}}
+    }
         window.API.me().then(function (r) {
           UI.loading(false);
           if (!r.data || !r.data.login) throw new Error('bad');
@@ -85,7 +85,7 @@
           window.Store.set('lastUser', r.data.login);
           /* 登记进账号串，供「切换账号」列出 */
           try { window.Session.register(r.data); } catch (e) {
-    try{window.__diagJs&&window.__diagJs("page-home.js",e)}catch(__diagIgnored){}}
+    }
           /* 登录也要判一次。
              启动时那次可能因为断网走了「记住的 ID」，现在身份明确了，
              按真实 ID 再判一遍 —— 换号登录不该沿用上一个账号的结论。 */
@@ -155,7 +155,7 @@
           icon: 'key',
           body: '<div style="font-size:14px;line-height:1.75">' +
             window.I18n.t("<p>将在<b>应用内置浏览器</b>中打开 GitHub 的令牌创建页，按下面步骤操作：</p>") +
-            '<p>1. 页面底部 <b>Note</b> 随便填个名字，例如 <span class="mono">githup</span></p>' +
+            '<p>1. 页面底部 <b>Note</b> 随便填个名字，例如 <span class="mono">GitLite</span></p>' +
             window.I18n.t("<p>2. <b>Expiration</b> 建议选 90 天或 No expiration</p>") +
             window.I18n.t("<p>3. 勾选权限（本应用需要这些）：</p>") +
             '<p class="mono tiny" style="background:var(--canvas);padding:10px;border-radius:6px">' +
@@ -169,7 +169,7 @@
               UI.closeSheet();
               // GitHub 官方令牌创建页：默认带好 note 与所需 scope，减少手填
               var scopes = 'repo,workflow,read:org,gist,user,notifications';
-              var url = 'https://github.com/settings/tokens/new?description=githup&scopes=' + encodeURIComponent(scopes);
+              var url = 'https://github.com/settings/tokens/new?description=GitLite&scopes=' + encodeURIComponent(scopes);
               window.Native.openInApp(url, window.I18n.t('创建访问令牌'));
               UI.toast(window.I18n.t("创建完成后复制令牌，回到这里粘贴"));
             };
@@ -187,7 +187,7 @@
             window.I18n.t("<p>3. 生成后复制令牌，粘贴到上方输入框。</p></div>"),
           foot: '<button class="btn" id="open">用系统浏览器打开</button><button class="btn primary" id="openin">应用内打开</button>',
           onMount: function () {
-            var target = 'https://github.com/settings/tokens/new?description=githup&scopes=' + encodeURIComponent('repo,workflow,read:org,gist,user,notifications');
+            var target = 'https://github.com/settings/tokens/new?description=GitLite&scopes=' + encodeURIComponent('repo,workflow,read:org,gist,user,notifications');
             UI.$('#open').onclick = function () {
               window.NativeBridge && NativeBridge.openExternal
                 ? NativeBridge.openExternal(target)
@@ -228,7 +228,7 @@
               if (!r.access_token) throw new Error(JSON.stringify(r));
               window.Session.setToken(r.access_token);
               try { if (window.Blocklist) window.Blocklist.reset(); } catch (e) {
-    try{window.__diagJs&&window.__diagJs("page-home.js",e)}catch(__diagIgnored){}}
+    }
               UI.closeSheet();
               window.API.me().then(function (m) {
                 window.Session.user = m.data; window.Store.set('lastUser', m.data.login);
@@ -263,7 +263,7 @@
     if (window.NativeBridge && typeof window.NativeBridge.http === 'function') {
       return window.Native.http('POST', url, body, { 'Accept': 'application/json', 'Content-Type': 'application/x-www-form-urlencoded' })
         .then(function (res) { var d = null; try { d = JSON.parse(res.body); } catch (e) {
-    try{window.__diagJs&&window.__diagJs("page-home.js",e)}catch(__diagIgnored){}} return d || {}; });
+    } return d || {}; });
     }
     return fetch(url, { method: 'POST', headers: { 'Accept': 'application/json', 'Content-Type': 'application/x-www-form-urlencoded' }, body: body })
       .then(function (r) { return r.json(); });
@@ -555,7 +555,7 @@
   function notifDoneSet() {
     var arr = [];
     try { arr = window.Store.getJSON(notifDoneKey(), []) || []; } catch (e) {
-    try{window.__diagJs&&window.__diagJs("page-home.js",e)}catch(__diagIgnored){} arr = []; }
+     arr = []; }
     var set = {};
     if (Object.prototype.toString.call(arr) === '[object Array]') {
       arr.forEach(function (id) { set[String(id)] = true; });
@@ -574,7 +574,7 @@
       if (arr.length > NOTIF_DONE_MAX) arr = arr.slice(arr.length - NOTIF_DONE_MAX);
       window.Store.setJSON(notifDoneKey(), arr);
     } catch (e) {
-    try{window.__diagJs&&window.__diagJs("page-home.js",e)}catch(__diagIgnored){}}
+    }
   }
 
   function notifSelCount() {
@@ -642,7 +642,7 @@
                缓一下再确认真实值 —— 万一这期间真来了新通知，显示出来才是对的。 */
             setTimeout(function () {
               try { window.App.refreshBadge(); } catch (e) {
-    try{window.__diagJs&&window.__diagJs("page-home.js",e)}catch(__diagIgnored){} }
+     }
             }, 1500);
           }).catch(function (e) { UI.toast(window.I18n.t('操作失败：') + e.message); });
         });
@@ -670,7 +670,7 @@
             页面本身的数据照常从前端接口来。
           */
           try { if (window.NativeBridge && window.NativeBridge.checkNotificationsNow) window.NativeBridge.checkNotificationsNow(); } catch (e) {
-    try{window.__diagJs&&window.__diagJs("page-home.js",e)}catch(__diagIgnored){}}
+    }
 
           window.API.paged('/notifications', { all: 'true', per_page: 100 }, 5).then(function (r) {
             var reads = (r.data || []).filter(function (n) { return !n.unread; });
@@ -980,7 +980,7 @@
    * ---------------------------------------------------------------- */
   function touchTran(box) {
     try { if (box && window.UI) window.UI.noticeRefresh(box); } catch (e) {
-    try{window.__diagJs&&window.__diagJs("page-home.js",e)}catch(__diagIgnored){} }
+     }
   }
 
   /* ----------------------------------------------------------------
@@ -1301,7 +1301,7 @@
         if (box) box.innerHTML = renderHistory(window.Store.getJSON('gh_search_hist', []));
         bindHistory(host, input, type);
         try { input.focus(); } catch (e) {
-    try{window.__diagJs&&window.__diagJs("page-home.js",e)}catch(__diagIgnored){} }
+     }
       };
       syncToolbar();
       syncNotes();
@@ -1512,7 +1512,7 @@
             }
             if (keepFocus && UI.$('#q', host) !== document.activeElement) {
               try { UI.$('#q', host).focus(); } catch (e) {
-    try{window.__diagJs&&window.__diagJs("page-home.js",e)}catch(__diagIgnored){} }
+     }
             }
             window.bindHashLinks(box); bindRepoCards(box); bindMore(box); touchTran(box);
           };
@@ -1532,7 +1532,7 @@
                 .then(function (x) { return (x && x.data && x.data.login) ? x.data : null; })
                 .catch(function () { return null; });
             } catch (e) {
-    try{window.__diagJs&&window.__diagJs("page-home.js",e)}catch(__diagIgnored){} p = Promise.resolve(null); }
+     p = Promise.resolve(null); }
             /* 单独兜底：原生桥异常时要等 30 秒才回调，这里 15 秒就收场，
                且因为不阻塞主渲染，界面只是停在「正在查找」，不会卡死 */
             Promise.race([p, new Promise(function (resolve) {
@@ -1567,7 +1567,7 @@
           box.innerHTML = renderResults(type, st, text);
           if (keepFocus && UI.$('#q', host) !== document.activeElement) {
             try { UI.$('#q', host).focus(); } catch (e) {
-    try{window.__diagJs&&window.__diagJs("page-home.js",e)}catch(__diagIgnored){} }
+     }
           }
           // bindEvents/绑卡片都要落在 #sres 这个容器上（它们接受容器元素、
           // 内部再查子节点），三处写一致。
@@ -1882,7 +1882,10 @@
       /* fork 来的仓库标一下，否则跟自己建的混在一起分不清 */
       (r.fork ? ' <span class="chip" style="padding:0 6px">Fork</span>' : '') +
       '</span>' +
-      (r.description ? '<span class="row-desc">' + U.esc(r.description) + '</span>' : '') +
+      /* repo-blurb：给翻译模块认的「仓库简介」标记。
+               探索页 / 搜索结果 / 星标列表都是这一行，加了这个类，
+               translate.js 就知道这行属于正文，可以被翻成中文。 */
+              (r.description ? '<span class="row-desc repo-blurb">' + U.esc(r.description) + '</span>' : '') +
       '<span class="row-meta">' +
       (r.language ? '<span><i style="width:8px;height:8px;border-radius:50%;background:' + U.langColor(r.language) + ';display:inline-block"></i>' + U.esc(r.language) + '</span>' : '') +
       '<span>' + window.icon('star', 12) + U.num(r.stargazers_count) + '</span>' +
@@ -2076,7 +2079,10 @@
             return '<button class="list-row" data-go="/' + U.esc(r.full_name) + '">' +
               '<span class="mono muted" style="width:22px;flex:none">' + (i + 1) + '</span>' +
               '<span class="row-main"><span class="row-title">' + U.esc(r.full_name) + '</span>' +
-              (r.description ? '<span class="row-desc">' + U.esc(r.description) + '</span>' : '') +
+              /* repo-blurb：给翻译模块认的「仓库简介」标记。
+               探索页 / 搜索结果 / 星标列表都是这一行，加了这个类，
+               translate.js 就知道这行属于正文，可以被翻成中文。 */
+              (r.description ? '<span class="row-desc repo-blurb">' + U.esc(r.description) + '</span>' : '') +
               '<span class="row-meta">' +
               (r.language ? '<span><i style="width:8px;height:8px;border-radius:50%;background:' + U.langColor(r.language) + ';display:inline-block"></i>' + U.esc(r.language) + '</span>' : '') +
               '<span>' + window.icon('star', 12) + U.num(r.stargazers_count) + '</span>' +

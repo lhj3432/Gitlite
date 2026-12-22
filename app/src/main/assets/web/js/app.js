@@ -5,7 +5,7 @@
   'use strict';
   var U = window.Util, UI = window.UI, P = window.Pages;
 
-  var RESERVED = ['login', 'notifications', 'explore', 'search', 'settings', 'downloads', 'gists', 'gist', 'issues', 'pulls', 'orgs', 'topics', 'apps', 'sponsors', 'collections', 'trending', 'events', 'marketplace', 'about', 'profile', 'totp', 'library', 'stats'];
+  var RESERVED = ['login', 'notifications', 'explore', 'search', 'settings', 'downloads', 'gists', 'gist', 'issues', 'pulls', 'orgs', 'topics', 'apps', 'sponsors', 'collections', 'trending', 'events', 'marketplace', 'about', 'profile', 'stats'];
 
   /* 右上角「下载管理」入口的当前按钮实例（角标刷新用；不在该页时为 null） */
   var dlBtn = null;
@@ -44,6 +44,82 @@
     cacheSet: function (k, v) { this.pageCache[k] = v; },
     clearPageCache: function () { this.pageCache = Object.create(null); },
 
+    /* ------------------------------------------------------------------
+     * 清缓存（增强版）—— 「我的」页那一项走这里
+     *
+     * 目标口径：**登录状态和所有设置项留着，其余「用起来才产生」的数据全清**。
+     *
+     * 保留（白名单）：
+     *   gh_settings      主题/字号/代码字号/启动页/iOS风格/下载目录…
+     *   gh_lang          界面语言
+     *   gh_tr_*          翻译的全部设置：开关、引擎、目标语言、顺序、停用表、
+     *                    DeepL Key 与域名
+     *   notif_done_v1_*  通知去重基线 —— 它不算「显示用的数据」，清掉会让
+     *                    已经看过的通知在下一轮轮询里重新弹一遍
+     *   starlists_migrated_v1_*  列表迁移标记（一个小开关，清掉会触发重复迁移）
+     *
+     * 清掉：接口内存缓存、页面缓存、译文缓存、搜索历史、统计快照、
+     *       版本发布时间、Star/收藏镜像、上次停留页、lastUser、探测与额度标记…
+     *       以及原生 hub_prefs 里同样不在白名单的键、WebView 的 HTTP 缓存、
+     *       cacheDir（图片代理缓存等）。
+     *
+     * 为什么 localStorage 也要逐个删：Store.setJSON 是「原生 SharedPreferences
+     * + localStorage」双写，只清一边的话另一边还会把旧值读回来。
+     * 令牌在 SecurePrefs（加密存储），这里完全没碰，所以登录态不会被踢掉。
+     * ------------------------------------------------------------------ */
+    clearAllData: function () {
+      var KEEP_KEYS = {
+        'gh_settings': 1, 'gh_lang': 1,
+        'gh_tr_auto': 1, 'gh_tr_engine': 1, 'gh_tr_target': 1,
+        'gh_tr_order': 1, 'gh_tr_off': 1,
+        'gh_tr_deepl_key': 1, 'gh_tr_deepl_host': 1
+      };
+      var KEEP_PREFIX = ['notif_done_v1_', 'starlists_migrated_v1_'];
+      var keepPrefix = function (k) {
+        for (var i = 0; i < KEEP_PREFIX.length; i++) {
+          if (k.indexOf(KEEP_PREFIX[i]) === 0) return true;
+        }
+        return false;
+      };
+
+      /* 1) 内存里的接口缓存 + 路由页面缓存 */
+      try { window.API.clearCache(); } catch (e) { }
+      this.clearPageCache();
+
+      /* 2) 译文缓存（连带「这段翻不出来」的标记、引擎热度） */
+      try { if (window.GhTranslator && window.GhTranslator.clearCache) window.GhTranslator.clearCache(); } catch (e) { }
+
+      /* 3) localStorage 里白名单之外的键 */
+      var dropped = 0;
+      try {
+        var rm = [];
+        for (var i = 0; i < localStorage.length; i++) {
+          var k = localStorage.key(i);
+          if (!k || KEEP_KEYS[k] || keepPrefix(k)) continue;
+          rm.push(k);
+        }
+        rm.forEach(function (k) {
+          try { localStorage.removeItem(k); dropped++; } catch (e) { }
+        });
+      } catch (e) { }
+
+      /* 4) 原生侧：hub_prefs 白名单外全删 + WebView HTTP 缓存 + cacheDir */
+      var nb = window.NativeBridge;
+      if (nb) {
+        try {
+          if (typeof nb.prunePrefs === 'function') {
+            nb.prunePrefs(JSON.stringify({ keys: Object.keys(KEEP_KEYS), prefixes: KEEP_PREFIX }));
+          }
+        } catch (e) { }
+        try {
+          if (typeof nb.clearCacheDeep === 'function') nb.clearCacheDeep();
+          else if (typeof nb.clearCache === 'function') nb.clearCache();
+        } catch (e) { }
+      }
+      return dropped;
+    },
+
+
     /* v1.2.20 —— 代码字号：统一写进根节点的 CSS 变量。
        以前只有 page-repo.js 的 paintCode / 编辑器读 Store，README 代码块、
        PR diff、Gist 的字号全写死在 CSS（12.5px / 12px），所以设置里改了
@@ -76,8 +152,8 @@
           split = !!info.splitPane;
         }
       } catch (e) {
-    try{window.__diagJs&&window.__diagJs("app.js",e)}catch(__diagIgnored){}}
-      if (window.__githupSplitPane) split = true;
+    }
+      if (window.__GitLiteSplitPane) split = true;
       var root = document.documentElement;
       root.setAttribute('data-device', 'phone');
       root.setAttribute('data-sw', 'phone');
@@ -163,9 +239,9 @@
       if (out) out.onclick = function () {
         App.autoVerify(false);
         try { window.Session.forget(); } catch (e) {
-    try{window.__diagJs&&window.__diagJs("app.js",e)}catch(__diagIgnored){}}
+    }
         try { if (window.Blocklist) window.Blocklist.forget(); } catch (e) {
-    try{window.__diagJs&&window.__diagJs("app.js",e)}catch(__diagIgnored){}}
+    }
         window.Router.replace('/login');
       };
     },
@@ -215,9 +291,9 @@
           if (uid) {
             App._lockReason = '';
             try { window.Session.user = r.data; } catch (e) {
-    try{window.__diagJs&&window.__diagJs("app.js",e)}catch(__diagIgnored){}}
+    }
             try { window.Session.register(r.data); } catch (e) {
-    try{window.__diagJs&&window.__diagJs("app.js",e)}catch(__diagIgnored){}}
+    }
           }
           /* 拿到身份按真实 ID 判；拿不到传 0 + strict，
              由 check 决定是「无法确认」还是「全新安装放行」 */
@@ -366,7 +442,7 @@
       if (!NB) return;
       var cur = '';
       try { cur = NB.getChannel() || ''; } catch (e) {
-    try{window.__diagJs&&window.__diagJs("app.js",e)}catch(__diagIgnored){} }
+     }
 
       /* 先抓一份当前已知成绩（预热过的），面板首帧就有数字 */
       var cached = {};
@@ -375,7 +451,7 @@
           if (r.state === 'ok' && r.bps > 0) cached[r.key] = r.bps;
         });
       } catch (e) {
-    try{window.__diagJs&&window.__diagJs("app.js",e)}catch(__diagIgnored){} }
+     }
 
       /*
         ⚠️ 必须走 UI.sheet（标准弹层），不能自己 createElement 挂到 body 上。
@@ -417,7 +493,19 @@
           '<span class="row-main"><span class="row-title">重新测速</span>' +
           '<span class="row-desc">立刻重跑一轮，不等自动轮次</span></span>' +
           '</div>' +
-          '<div class="list ch-list" id="ch-list"></div>',
+          '<div class="list ch-list" id="ch-list"></div>' +
+          '<div class="section"></div>' +
+          '<div class="list">' +
+          '<div class="list-row ch-row" id="ch-add">' +
+          '<span class="ch-ico">' + window.icon('plus', 15) + '</span>' +
+          '<span class="row-main"><span class="row-title">' + window.I18n.t('新增通道') + '</span>' +
+          '<span class="row-desc">' + window.I18n.t("加一条自己的加速地址（前缀 + 原地址的拼法）") + '</span></span>' +
+          '</div>' +
+          '<div class="list-row ch-row" id="ch-manage">' +
+          '<span class="ch-ico">' + window.icon('gear', 15) + '</span>' +
+          '<span class="row-main"><span class="row-title">' + window.I18n.t('通道管理') + '</span>' +
+          '<span class="row-desc">' + window.I18n.t("修改或删除全部通道，可恢复内置清单") + '</span></span>' +
+          '</div></div>',
         onMount: function (bodyEl, closeFn) {
           var list = bodyEl.querySelector('#ch-list');
           if (!list) return;
@@ -480,7 +568,7 @@
               row.onclick = function () {
                 var k = row.getAttribute('data-ch-key');
                 try { NB.setChannel(k); } catch (e) {
-    try{window.__diagJs&&window.__diagJs("app.js",e)}catch(__diagIgnored){} }
+     }
                 UI.toast(k === 'auto' ? window.I18n.t('已设为自动（最快的通道）') : window.I18n.t('已选择该通道'));
                 closeFn();
               };
@@ -490,7 +578,7 @@
           function tick() {
             var rows = [];
             try { rows = JSON.parse(NB.channelProbe() || '[]') || []; } catch (e) {
-    try{window.__diagJs&&window.__diagJs("app.js",e)}catch(__diagIgnored){} }
+     }
             var best = '', bv = 0;
             rows.forEach(function (r) {
               if (r.state === 'ok' && r.bps > bv) { bv = r.bps; best = r.name; }
@@ -498,17 +586,24 @@
             render(rows, best, bv);
           }
 
+          /* 新增 / 管理：先关面板再开下一层。两层弹层共用一个 #sheet-root，
+             叠上去等于把下面那层吃掉，回来时还得靠重新打开。 */
+          var addRow = bodyEl.querySelector('#ch-add');
+          if (addRow) addRow.onclick = function () { closeFn(); App.openChannelEditor(null); };
+          var mgRow = bodyEl.querySelector('#ch-manage');
+          if (mgRow) mgRow.onclick = function () { closeFn(); App.openChannelManager(); };
+
           var reBtn = bodyEl.querySelector('#ch-re');
           if (reBtn) {
             reBtn.onclick = function () {
               try { NB.startChannelProbe(); } catch (e) {
-    try{window.__diagJs&&window.__diagJs("app.js",e)}catch(__diagIgnored){} }
+     }
               tick();
             };
           }
 
           try { NB.startChannelProbe(); } catch (e) {
-    try{window.__diagJs&&window.__diagJs("app.js",e)}catch(__diagIgnored){} }
+     }
           tick();
           timer = setInterval(tick, 500);
         },
@@ -516,7 +611,169 @@
           if (timer) { clearInterval(timer); timer = null; }
           /* 必须通知原生层停：否则面板关了测速线程还在跑，费电又费流量 */
           try { if (NB.stopChannelProbe) NB.stopChannelProbe(); } catch (e) {
-    try{window.__diagJs&&window.__diagJs("app.js",e)}catch(__diagIgnored){} }
+     }
+        }
+      });
+    },
+
+    /* ---------------- 通道管理 / 新增通道 ----------------
+     *
+     * 通道原本是编译期写死的数组：某条镜像挂了、或者自己有台反代，
+     * 都只能改代码重打包。这里把它开放给用户，写回原生侧的存档，
+     * 下载候选链、测速面板、进度条上的通道名立刻按新清单走。
+     *
+     * 为什么管理界面不复用那张「点一下就是选中」的面板：
+     * 同一行既要「选中」又要「编辑」，点哪儿都得猜。分成两张，
+     * 挑选归挑选，增删改归管理。
+     */
+
+    openChannelManager: function () {
+      var NB = window.NativeBridge;
+      if (!NB || typeof NB.channelsJson !== 'function') return;
+      var rows = [];
+      try { rows = JSON.parse(NB.channelsJson() || '[]') || []; } catch (e) {
+     }
+      function reopen() { try { App.openChannelManager(); } catch (e) {
+     } }
+
+      var body =
+        '<div class="ch-tip">' + window.I18n.t("共 ") + rows.length + window.I18n.t(" 条通道。点一条可以改地址或名字，右侧垃圾桶直接删掉；改完下一轮测速立刻按新清单走。") +
+        window.I18n.t("内置通道删掉后也能「恢复默认」找回来。") + '</div>' +
+        '<div class="list">' + rows.map(function (r, i) {
+          return '<div class="list-row ch-row" data-ch-i="' + i + '">' +
+            '<span class="ch-ico">' + window.icon('globe', 15) + '</span>' +
+            '<span class="row-main">' +
+            '<span class="row-title">' + U.esc(r.label || r.host || '') +
+            (r.builtin ? ' <span class="ch-tag">' + window.I18n.t("内置") + '</span>' : '') +
+            (r.scope ? ' <span class="ch-tag">' + U.esc(r.scope) + '</span>' : '') + '</span>' +
+            '<span class="row-desc mono">' + U.esc(r.prefix || '') + '</span></span>' +
+            '<span class="row-acts"><button class="icon-btn" data-del="' + i + '" aria-label="' + window.I18n.t("删除") + '">' +
+            window.icon('trash', 16) + '</button></span></div>';
+        }).join('') + '</div>';
+
+      UI.sheet({
+        title: window.I18n.t('通道管理'), icon: 'gear', body: body,
+        foot: '<button class="btn" data-reset>' + window.I18n.t('恢复默认') + '</button>' +
+              '<button class="btn primary" data-add>' + window.I18n.t('新增通道') + '</button>',
+        onMount: function (bodyEl, closeFn) {
+          var root = document.getElementById('sheet-root');
+          UI.$$('[data-ch-i]', bodyEl).forEach(function (el) {
+            el.onclick = function (ev) {
+              /* 点垃圾桶不算「点这条」，别让删除按钮顺带把编辑打开 */
+              if (ev.target && ev.target.closest && ev.target.closest('[data-del]')) return;
+              var r = rows[Number(el.getAttribute('data-ch-i'))];
+              closeFn();
+              App.openChannelEditor(r || null);
+            };
+          });
+          UI.$$('[data-del]', bodyEl).forEach(function (b) {
+            b.onclick = function (ev) {
+              ev.stopPropagation();
+              var r = rows[Number(b.getAttribute('data-del'))];
+              if (!r) return;
+              UI.confirm(window.I18n.t('删除通道'),
+                window.I18n.t("将删除「") + (r.label || r.host) + '」（' + r.prefix + window.I18n.t("）。之后下载不再经过它，随时可以再加回来。"),
+                window.I18n.t('删除'), true).then(function (ok) {
+                if (!ok) return;
+                var done = false;
+                try { done = NB.channelRemove(r.id); } catch (e) {
+               }
+                UI.toast(done ? window.I18n.t('已删除 ') + (r.label || r.host) : window.I18n.t('删除失败'));
+                if (done) { try { NB.startChannelProbe(); } catch (e) {
+               } }
+                closeFn();
+                reopen();
+              });
+            };
+          });
+          var addBtn = root.querySelector('[data-add]');
+          if (addBtn) addBtn.onclick = function () { closeFn(); App.openChannelEditor(null); };
+          var resetBtn = root.querySelector('[data-reset]');
+          if (resetBtn) resetBtn.onclick = function () {
+            UI.confirm(window.I18n.t('恢复默认通道'),
+              window.I18n.t("会清掉你新增和改过的通道，回到内置清单；已经下载好的文件不受影响。"),
+              window.I18n.t('恢复')).then(function (ok) {
+              if (!ok) return;
+              try { NB.channelReset(); } catch (e) {
+             }
+              UI.toast(window.I18n.t('已恢复默认通道'));
+              closeFn();
+              reopen();
+            });
+          };
+        }
+      });
+    },
+
+    /** 新增（ch 为空）或修改一条通道 */
+    openChannelEditor: function (ch) {
+      var NB = window.NativeBridge;
+      if (!NB) return;
+      var isNew = !ch;
+      var body =
+        '<div class="field"><label>' + window.I18n.t('通道地址') + ' <span style="color:var(--danger)">*</span></label>' +
+        '<input class="input mono" id="ce-prefix" autocomplete="off" spellcheck="false" ' +
+        'value="' + U.esc(isNew ? 'https://' : (ch.prefix || '')) + '" placeholder="https://ghproxy.example.com/">' +
+        '<div class="hint">' + window.I18n.t("拼法是「这个前缀 + 原始下载地址」，所以要能代理文件，并保留下载路径。以斜杠结尾，例如 https://gh.example.com/。") + '</div></div>' +
+        '<div class="field"><label>' + window.I18n.t('显示名称') + '</label>' +
+        '<input class="input" id="ce-label" maxlength="24" autocomplete="off" ' +
+        'value="' + U.esc(isNew ? '' : (ch.label || '')) + '" placeholder="' + window.I18n.t("留空则用域名") + '"></div>' +
+        (isNew ? '' : '<div class="hint" style="padding:0 12px;color:var(--fg-muted)">' +
+          window.I18n.t("改名不影响正在进行的下载；改地址会让这条通道的旧测速成绩作废。") + '</div>');
+
+      UI.sheet({
+        title: isNew ? window.I18n.t('新增通道') : window.I18n.t('编辑通道'),
+        icon: isNew ? 'plus' : 'gear',
+        body: body,
+        foot: '<button class="btn" data-no>' + window.I18n.t('取消') + '</button>' +
+              (isNew ? '' : '<button class="btn danger" data-del>' + window.I18n.t('删除') + '</button>') +
+              '<button class="btn primary" data-yes>' + window.I18n.t('保存') + '</button>',
+        onMount: function () {
+          var root = document.getElementById('sheet-root');
+          var q = function (sel) { return root.querySelector(sel); };
+          var pEl = q('#ce-prefix'), lEl = q('#ce-label');
+          setTimeout(function () { try { pEl.focus(); pEl.setSelectionRange(pEl.value.length, pEl.value.length); } catch (e) { } }, 60);
+
+          q('[data-no]').onclick = function () { UI.closeSheet(); App.openChannelManager(); };
+
+          function back() { UI.closeSheet(); App.openChannelManager(); }
+
+          var delBtn = q('[data-del]');
+          if (delBtn) delBtn.onclick = function () {
+            UI.confirm(window.I18n.t('删除通道'),
+              window.I18n.t("将删除「") + (ch.label || ch.prefix) + window.I18n.t("」，之后下载不再经过它。"),
+              window.I18n.t('删除'), true).then(function (ok) {
+              if (!ok) return;
+              var done = false;
+              try { done = NB.channelRemove(ch.id); } catch (e) {
+             }
+              UI.toast(done ? window.I18n.t('已删除') : window.I18n.t('删除失败'));
+              if (done) { try { NB.startChannelProbe(); } catch (e) {
+             } }
+              back();
+            });
+          };
+
+          q('[data-yes]').onclick = function () {
+            var prefix = String(pEl.value || '').trim();
+            var label = String(lEl.value || '').trim();
+            if (!/^https?:\/\//i.test(prefix)) {
+              return UI.toast(window.I18n.t("地址要以 http:// 或 https:// 开头"));
+            }
+            if (prefix.indexOf(' ') >= 0) return UI.toast(window.I18n.t('地址里不能有空格'));
+            var done = false;
+            try {
+              done = isNew ? NB.channelAdd(prefix, label) : NB.channelUpdate(ch.id, prefix, label);
+            } catch (e) {
+              done = false;
+            }
+            if (!done) return UI.toast(window.I18n.t("保存失败：地址不合法，或与已有通道重复"));
+            UI.toast(isNew ? window.I18n.t('已新增通道') : window.I18n.t('已保存'));
+            /* 清单变了，正在测的那一轮结果对不上号了 —— 立刻按新清单重测 */
+            try { NB.startChannelProbe(); } catch (e) {
+           }
+            back();
+          };
         }
       });
     },
@@ -561,7 +818,7 @@
           return t.status !== 8 && t.status !== 16;   // 8=成功 16=失败
         }).length;
       } catch (e) {
-    try{window.__diagJs&&window.__diagJs("app.js",e)}catch(__diagIgnored){} return; }
+     return; }
       if (n > 0) { badge.hidden = false; badge.textContent = n > 9 ? '9+' : String(n); }
       else badge.hidden = true;
     },
@@ -580,11 +837,11 @@
           return !!NativeBridge.systemDark();
         }
       } catch (e) {
-    try{window.__diagJs&&window.__diagJs("app.js",e)}catch(__diagIgnored){}}
+    }
       try {
         return !!(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
       } catch (e) {
-    try{window.__diagJs&&window.__diagJs("app.js",e)}catch(__diagIgnored){}
+    
         return false;
       }
     },
@@ -620,7 +877,7 @@
           NativeBridge.setStatusBar(_band || (t === 'dark' ? '#0d1117' : '#ffffff'));
         }
       } catch (e) {
-    try{window.__diagJs&&window.__diagJs("app.js",e)}catch(__diagIgnored){}}
+    }
     },
 
     /**
@@ -679,7 +936,7 @@
         root.style.setProperty('--safe-l', lft + 'px');
         root.style.setProperty('--safe-r', rgt + 'px');
       } catch (e) {
-    try{window.__diagJs&&window.__diagJs("app.js",e)}catch(__diagIgnored){}
+    
         /* 拿不到就保持 CSS 里的 env() 兜底，不要把变量写成 0 ——
            写 0 会让顶栏彻底贴到屏幕最顶上，比原来更糟。 */
       }
@@ -706,7 +963,7 @@
           ok = false;
         }
       } catch (e) {
-    try{window.__diagJs&&window.__diagJs("app.js",e)}catch(__diagIgnored){} ok = false; }
+     ok = false; }
       document.documentElement.setAttribute('data-glass-support', ok ? '1' : '0');
       return ok;
     },
@@ -766,22 +1023,6 @@
      *   6. 已经在首页：交给「再按一次退出」
      */
     handleBack: function () {
-      /* 0) 扫码取景层：优先级最高。
-         它是 qr-live.js 直接挂到 body 上的全屏浮层，既不是路由页、
-         也不是 #sheet-root 弹层 —— 下面那些分支都认不出它。
-         不在这里拦一道的话，返回键会落到「路由回退 / 再按一次退出」，
-         路由在下面悄悄变了、相机却还开着盖在最上层，
-         用户看到的就是「按了返回键没反应」。 */
-      if (window.QRLive && window.QRLive.isActive()) {
-        window.QRLive.cancel();
-        return true;
-      }
-      /* 0.5) 新手引导：整屏遮罩，返回键必须能退掉 ——
-         否则用户会被困在遮罩里（点哪都没反应，只能杀进程重开）。 */
-      if (window.Onboarding && window.Onboarding.isActive()) {
-        window.Onboarding.quit();
-        return true;
-      }
       // 1) 图片查看器
       var viewer = document.getElementById('viewer-root');
       if (viewer && viewer.classList.contains('show')) {
@@ -862,7 +1103,7 @@
     /* ---- 悬浮胶囊底栏：跟手拖动 + 滑动指示器 ----
        violet_Box 这枚指示器由 DampedDragAnimation 的三根弹簧（位移 / 速度 /
        按压进度）实时驱动，按住底栏左右拖，指示器跟手，松手吸附到最近一格。
-       那套依赖 Compose 的 backdrop / capsule 库，githup 是纯 WebView 拿不到，
+       那套依赖 Compose 的 backdrop / capsule 库，GitLite 是纯 WebView 拿不到，
        所以这里用「直接写 transform + CSS transition 分段」做近似：
          - 拖动中：关掉 transition，transform 直接跟随手指（绝不掉帧）
          - 松手后：打开 transition，用 cubic-bezier 做阻尼回弹
@@ -975,37 +1216,17 @@
     */
     refreshBadge: function () {
       if (!window.Session.isLogin) { this.updateBadge(0); return Promise.resolve(); }
-      return window.API.get('/notifications', { per_page: 1, all: 'false' }).then(function (r) {
+      /* revalidate：每次都真问一次（角标要实时，标完已读立刻要变），
+         但把上一次的 ETag 带上 —— 通知没变化时服务端回 304，响应体为空、
+         且不计主配额。等于「实时」和「不花额度」两头都占。 */
+      return window.API.get('/notifications', { per_page: 1, all: 'false' },
+        { cache: 604800000, revalidate: true }).then(function (r) {
         App.updateBadge(unreadFromLink(r));
       }).catch(function () {});
     },
 
-    /* ═══ 应用库角标：底部「我的」标签上的红点 ═══
-       应用库藏在二级页里，光在「我的」页内给角标还不够 —— 得先点进
-       「我的」才看得见，跟「藏在应用库页里」是同一个毛病。所以真正的
-       提示要落在底栏上，打开 App 第一眼就看见。
-
-       刻意做成两段：先按本地台账画（查 SQLite，毫秒级，不等网络），
-       再让 LibBadge 静默查一轮把数字改准。这样底栏永远不会因为等请求
-       而空着转圈，也不会一开机就打一串 GitHub 请求。 */
-    updateLibBadge: function (n) {
-      var b = document.getElementById('tab-lib-badge');
-      if (!b) return;
-      if (n > 0) { b.hidden = false; b.textContent = n > 99 ? '99+' : n; }
-      else b.hidden = true;
-    },
-
-    refreshLibBadge: function () {
-      try {
-        if (!window.LibBadge) { this.updateLibBadge(0); return; }
-        this.updateLibBadge(window.LibBadge.count());
-        var self = this;
-        window.LibBadge.refresh(6 * 3600 * 1000).then(function (m) {
-          self.updateLibBadge(m);
-        });
-      } catch (e) {
-    try{window.__diagJs&&window.__diagJs("app.js",e)}catch(__diagIgnored){} /* 角标画不出来不能影响其它功能 */ }
-    }
+    /* 按用户要求删除了应用库（含底栏「我的」上的可更新红点），
+       这两个刷新函数一并去掉。 */
   };
   /*
     从 /notifications?per_page=1 的响应里推算出未读总数。
@@ -1027,7 +1248,7 @@
         }
       }
     } catch (e) {
-    try{window.__diagJs&&window.__diagJs("app.js",e)}catch(__diagIgnored){} /* 解析失败就退回下面 */ }
+     /* 解析失败就退回下面 */ }
 
     /* 兜底：没有 Link 头说明只有一页，列表长度就是答案（0 或 1） */
     return list.length > 0 ? list.length : 0;
@@ -1051,7 +1272,7 @@
     }
     var segs = raw.split('/').filter(function (s) { return s !== ''; }).map(function (s) {
       try { return decodeURIComponent(s); } catch (e) {
-    try{window.__diagJs&&window.__diagJs("app.js",e)}catch(__diagIgnored){} return s; }
+     return s; }
     });
     var first = (segs[0] || '').toLowerCase();
 
@@ -1066,10 +1287,8 @@
       case 'search': return { name: 'search', ctx: { query: query } };
       case 'settings': return { name: 'settings', ctx: { query: query } };
       case 'downloads': return { name: 'downloads', ctx: { query: query } };
-      case 'library': return { name: 'library', ctx: { query: query } };
       case 'stats': return { name: 'stats', ctx: { query: query } };
       case 'profile': return { name: 'profile', ctx: { query: query } };
-      case 'totp': return { name: 'totp', ctx: { query: query } };
       case 'gists': return { name: 'gists', ctx: { query: query } };
       case 'gist': return { name: 'gist', ctx: { id: segs[1], query: query } };
       case 'issues': return { name: 'issuesMine', ctx: { query: query } };
@@ -1225,7 +1444,7 @@
         return;
       }
     } catch (e) {
-    try{window.__diagJs&&window.__diagJs("app.js",e)}catch(__diagIgnored){} /* 降级 */ }
+     /* 降级 */ }
     location.hash = target;
     setTimeout(function () {
       if (location.hash === target && Router.current !== target) Router.render();
@@ -1349,7 +1568,7 @@
       host.classList.toggle('no-tabbar', noTab);
       App.showBack(!noTab && !(page.tab) && hash !== '#/' && !isTabPath(hash));
 
-      var title = typeof page.title === 'function' ? page.title(r.ctx) : (page.title || 'githup');
+      var title = typeof page.title === 'function' ? page.title(r.ctx) : (page.title || 'GitLite');
       var sub = typeof page.subtitle === 'function' ? page.subtitle(r.ctx) : page.subtitle;
       App.title(title, sub);
       App.setTab(page.tab || '');
@@ -1377,7 +1596,7 @@
         if (restore) applyRestore();
         if (ret && ret.then) ret.then(done, done); else done();
       } catch (e) {
-    try{window.__diagJs&&window.__diagJs("app.js",e)}catch(__diagIgnored){}
+    
         done();
         host.innerHTML = UI.errorBox(e);
       }
@@ -1460,7 +1679,7 @@
         var ind = document.getElementById('tab-ind');
         if (ind) ind.style.transition = 'none';
         try { bar.setPointerCapture(pid); } catch (err) {
-    try{window.__diagJs&&window.__diagJs("app.js",err)}catch(__diagIgnored){}}
+    }
       }
       moved = true;
       var step = App._tabStep();
@@ -1481,7 +1700,7 @@
       App.setTabIndicatorScale(1, 1);
       if (App._dragging) {
         try { bar.releasePointerCapture(pid); } catch (err) {
-    try{window.__diagJs&&window.__diagJs("app.js",err)}catch(__diagIgnored){}}
+    }
         App.settleTabIndicator();
       }
       App._dragging = false;
@@ -1526,7 +1745,7 @@
         if (localStorage.getItem(k) !== null) localStorage.removeItem(k);
       });
     } catch (e) {
-    try{window.__diagJs&&window.__diagJs("app.js",e)}catch(__diagIgnored){}}
+    }
   }
 
   function start() {
@@ -1535,7 +1754,7 @@
      * 必须赶在首帧之前 —— 晚了会先闪一下中文再跳成别的语言。
      * 页面里由 JS 生成的文案不走这条路，它们每次 render 都会重新调 t()。 */
     try { if (window.I18n) window.I18n.applyDom(document); } catch (e) {
-    try{window.__diagJs&&window.__diagJs("app.js",e)}catch(__diagIgnored){}}
+    }
     window.iconFill();
     App.applySafeInsets(); // 必须先拿真实状态栏高度：顶栏高度和 #view 的让位量都依赖它
     App.detectGlassSupport(); // 玻璃能力要早于 applyNav，CSS 降级规则才能落在首帧
@@ -1567,47 +1786,14 @@
       }
       Router.render();
       App.refreshBadge();
-      App.refreshLibBadge();
-      /*
-        首次启动自动播一遍新手引导。
-        只在「从没看过 / 看过的是旧版本」时弹，跳过或看完都会记状态，
-        之后不再打扰；设置 → 新手指导 可以随时重看。
-        放在这里而不是 start() 开头：要等 Router.render() 把首屏画出来，
-        否则遮罩会盖在一个空白页面上，洞也定位不到任何东西。
-      */
-      try { if (window.Onboarding) window.Onboarding.autoStart(); } catch (e) {
-    try{window.__diagJs&&window.__diagJs("app.js",e)}catch(__diagIgnored){} /* 引导挂了也不能影响启动 */ }
+      /* 按用户要求删除：本版不再有新手引导（启动自动播放已去掉）。 */
       setInterval(function () { App.refreshBadge(); }, 120000);
-      /* 应用库更新不用两分钟一查：仓库发版没那么频繁，30 分钟
-         一次足够，也省 GitHub 配额。LibBadge 内部还有 6 小时节流，
-         所以这里大部分调用其实只查一次本地表就返回了。 */
-      setInterval(function () { App.refreshLibBadge(); }, 1800000);
       /* 右上角下载入口的角标：2 秒一刷（没入口时函数自己立刻返回，不打扰） */
       setInterval(function () { App.refreshDownloadBadge(); }, 2000);
 
-      /*
-        打开软件的瞬间就检查更新 —— 不等延时、不等界面渲染完。
-          有新版本：第一位变化弹不可关闭的强制更新，第二、三位给可选按钮
-          已是最新：什么都不做，跟没检查过一样
-          断网或取不到：静默，不打扰
-        每次打开都会真的去查一次，所以新版本随时能在下次打开时被发现。
-      */
-      try { if (window.Updater) window.Updater.startCheck(); } catch (e) {
-    try{window.__diagJs&&window.__diagJs("app.js",e)}catch(__diagIgnored){} /* 检查失败不影响使用 */ }
-
-      /*
-        从后台切回前台时再查一次（离上次超过 30 分钟才算）。
-        很多人是关屏再亮、切走再回来的，这时候也该有机会发现新版本。
-      */
-      try {
-        document.addEventListener('visibilitychange', function () {
-          if (!document.hidden && window.Updater) {
-            try { window.Updater.resumeCheck(); } catch (e) {
-    try{window.__diagJs&&window.__diagJs("app.js",e)}catch(__diagIgnored){} /* 忽略 */ }
-          }
-        });
-      } catch (e) {
-    try{window.__diagJs&&window.__diagJs("app.js",e)}catch(__diagIgnored){} /* 忽略 */ }
+      /* 按用户要求，本版删除了应用自身的更新检测（启动检查 / 回到前台复查 /
+         设置里的「检查更新」都一并去掉）。App 不会再向任何更新源发起请求，
+         也不会再弹更新提示，装哪个版本就一直是什么版本。 */
     };
 
     /*
@@ -1640,7 +1826,7 @@
           window.Session.user = r.data;
           /* 登记进账号串：这样「切换账号」里能看到它，下次不用重新粘贴令牌 */
           try { window.Session.register(r.data); } catch (e) {
-    try{window.__diagJs&&window.__diagJs("app.js",e)}catch(__diagIgnored){}}
+    }
         } else {
           window.Session.user = null;
         }
@@ -1759,7 +1945,7 @@
         // 而不少页面（首页 /user 60s、/user/repos 30s、搜索 5 分钟）带内存缓存，
         // 不清的话手势拉到底、请求却命中旧缓存，用户看到的就是「拉了没反应」。
         try { window.API.clearCache(); } catch (e) {
-    try{window.__diagJs&&window.__diagJs("app.js",e)}catch(__diagIgnored){}}
+    }
         Router.reload();
       }
     }, { passive: true });
@@ -1813,7 +1999,6 @@
           try { if (window.App && App.applySafeInsets) App.applySafeInsets(); } catch (e) {}
         }, 140);
       App.refreshBadge();
-      App.refreshLibBadge();
       /* 安全区可能变了（横竖屏、导航方式切换、部分机型状态栏高度随设置变化），
          每次回前台都对一次。 */
       App.applySafeInsets();
@@ -1832,7 +2017,7 @@
           App.reverify().then(function (v) { if (v >= 2) App.lockView(); });
         }
       } catch (e) {
-    try{window.__diagJs&&window.__diagJs("app.js",e)}catch(__diagIgnored){} /* 忽略 */ }
+     /* 忽略 */ }
     };
   /* 恢复历史快照 / bfcache 时 pageshow 一定派发，比只等 onResume 更兜底。
      #16（vivo Y33s 报告）与 ColorOS 后台冻结后的一加 ACE 都走这条路径。 */
@@ -1924,7 +2109,7 @@
       /* 滚到底仍露不出来（控件比可视区还高）时用块居中兜底 */
       if (target.getBoundingClientRect().bottom > visibleBottom - 8) {
         try { target.scrollIntoView({ block: 'center' }); } catch (e) {
-    try{window.__diagJs&&window.__diagJs("app.js",e)}catch(__diagIgnored){} }
+     }
       }
     }
 

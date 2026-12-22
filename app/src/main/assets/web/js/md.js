@@ -80,7 +80,7 @@
           html = hljs.highlightAuto(code).value;
         } else html = U.esc(code);
       } catch (e) {
-    try{window.__diagJs&&window.__diagJs("md.js",e)}catch(__diagIgnored){} html = U.esc(code); }
+     html = U.esc(code); }
 
       var lines = splitHlLines(html);
       var body;
@@ -281,7 +281,7 @@
       ct = String(ct).split(';')[0].trim();
       if (/^image\//i.test(ct)) return ct;
     } catch (e) {
-    try{window.__diagJs&&window.__diagJs("md.js",e)}catch(__diagIgnored){}}
+    }
     var m = (String(url).match(/\.([a-z0-9]+)(?:[?#]|$)/i) || [])[1] || '';
     return { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif',
              webp: 'image/webp', svg: 'image/svg+xml', bmp: 'image/bmp', avif: 'image/avif',
@@ -326,7 +326,7 @@
               });
             }
           } catch (e) {
-    try{window.__diagJs&&window.__diagJs("md.js",e)}catch(__diagIgnored){}}
+    }
           delete inflight[url];
           fetching--;
           pumpFetch();
@@ -363,7 +363,7 @@
         && typeof window.NativeBridge.imageProxyReady === 'function'
         && window.NativeBridge.imageProxyReady());
     } catch (e) {
-    try{window.__diagJs&&window.__diagJs("md.js",e)}catch(__diagIgnored){} return false; }
+     return false; }
   }
 
   /* ============================================================
@@ -387,7 +387,7 @@
       if (!h) return true;
       return r.top > h;                                        /* 整块都在屏幕下面 */
     } catch (e) {
-    try{window.__diagJs&&window.__diagJs("md.js",e)}catch(__diagIgnored){} return true; }
+     return true; }
   }
 
   /* ============================================================
@@ -417,7 +417,7 @@
         };
         probe.src = alt;
       } catch (e) {
-    try{window.__diagJs&&window.__diagJs("md.js",e)}catch(__diagIgnored){}}
+    }
     }, RACE_AFTER_MS);
   }
 
@@ -481,7 +481,7 @@
               window.NativeBridge.saveImage(src);
             }
           } catch (e) {
-    try{window.__diagJs&&window.__diagJs("md.js",e)}catch(__diagIgnored){}}
+    }
         })
       : function () { return false; };
     img.onclick = function (e) {
@@ -813,7 +813,7 @@
   });
   if (!light && proxyOn && preload.length) {
     try { window.NativeBridge.prefetchImages(JSON.stringify(preload)); } catch (e) {
-    try{window.__diagJs&&window.__diagJs("md.js",e)}catch(__diagIgnored){}}
+    }
   }
   window.MDContext.repo = prevR; window.MDContext.ref = prevF; window.MDContext.path = prevP;
   /* 无扩展名的 GitHub 上传附件：乐观当视频渲染，这里负责失败后的降级链
@@ -831,7 +831,7 @@
       im.setAttribute('data-zoom', '1');
       im.setAttribute('loading', 'eager');
       try { window.MD.bindImageTap(im); } catch (e) {
-    try{window.__diagJs&&window.__diagJs("md.js",e)}catch(__diagIgnored){}}
+    }
       im.addEventListener('error', function () {
         /* 直连不通（私有附件要带 Authorization）：交给原有的原生取图通道，
            与正式渲染看到的是同一张图，预览样式不打折。 */
@@ -869,7 +869,7 @@
         e.preventDefault();
         var hit = (window.GhLink && window.GhLink.parse) ? window.GhLink.parse(href) : null;
         if (hit && hit.kind === 'download' && window.Native && window.Native.download) {
-          // 按来源页分子目录：议题里点的进 githup/议题，Release 说明里点的进 githup/release
+          // 按来源页分子目录：议题里点的进 GitLite/议题，Release 说明里点的进 GitLite/release
           var cat = (window.Attach && Attach.currentCategory) ? Attach.currentCategory() : '';
           var ok = window.Native.download(hit.url, hit.name, window.Native.authHeaders(), cat);
           window.UI.toast(ok ? window.I18n.t("开始下载 ") + hit.name : window.I18n.t("下载未能发起"));
@@ -917,7 +917,7 @@
           '<video controls playsinline preload="metadata"$1>');
         return html;
       } catch (e) {
-    try{window.__diagJs&&window.__diagJs("md.js",e)}catch(__diagIgnored){}
+    
         return '<pre>' + U.esc(src) + '</pre>';
       } finally {
         window.MDContext.repo = prev.repo;
@@ -959,7 +959,7 @@
           FORBID_ATTR: ['onerror', 'onload', 'onclick']
         });
       } catch (e) {
-    try{window.__diagJs&&window.__diagJs("md.js",e)}catch(__diagIgnored){}
+    
         clean = '';
       }
       /* 官方给的 <video> 常常是裸的（实测 body_html 里就只有 src 一个属性），
@@ -1000,7 +1000,7 @@
           if (String(n.tagName).toLowerCase() === 'video') attachVideoSources(n);
         }
       } catch (e) {
-    try{window.__diagJs&&window.__diagJs("md.js",e)}catch(__diagIgnored){}}
+    }
       postMount(container, ctx);
     },
 
@@ -1032,7 +1032,7 @@
     marked.setOptions({ gfm: true, breaks: true, headerIds: false, mangle: false });
     marked.use({ renderer: renderer });
   } catch (e) {
-    try{window.__diagJs&&window.__diagJs("md.js",e)}catch(__diagIgnored){}
+    
     // marked 出了问题也不该让整个模块挂掉，render() 里有兜底
   }
 })();

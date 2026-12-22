@@ -34,8 +34,8 @@ import urllib.error
 import concurrent.futures as cf
 
 # 默认测速目标：本软件自己的 Release 附件（真实存在，且体积够大）
-DEFAULT_TARGET = ("https://github.com/Buwrt/githup/releases/download/"
-                  "v1.2.15/githup-v1.2.15.apk")
+DEFAULT_TARGET = ("https://github.com/Buwrt/GitLite/releases/download/"
+                  "v1.2.15/GitLite-v1.2.15.apk")
 
 # 通道清单 —— 必须与 DownloadChannels.MIRRORS 保持一致
 # （CI 里会从源码里读，这里的副本只是本地跑时的兜底）
@@ -61,7 +61,7 @@ MIRRORS = [
     "https://gh.zwy.one/",
 ]
 
-UA = "githup"
+UA = "GitLite"
 CONNECT_TIMEOUT = 12
 READ_TIMEOUT = 12
 WINDOW_MS = 2000          # 读多久（跟 App 的 PROBE_WINDOW_MS 一致）

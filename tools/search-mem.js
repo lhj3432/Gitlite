@@ -48,7 +48,7 @@ function slim(item, fields) {
 function fetchJson(url) {
   return new Promise(function (resolve, reject) {
     https.get(url, {
-      headers: { 'User-Agent': 'githup-mem-probe', 'Accept': 'application/vnd.github+json' }
+      headers: { 'User-Agent': 'GitLite-mem-probe', 'Accept': 'application/vnd.github+json' }
     }, function (res) {
       var b = '';
       res.on('data', function (c) { b += c; });

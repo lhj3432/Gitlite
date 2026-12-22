@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-apply-tiandao.py — 把「天道仙文」语言包接进 githup
+apply-tiandao.py — 把「天道仙文」语言包接进 GitLite
 
 用法（在仓库根目录跑）：
-    python3 apply-tiandao.py /path/to/i18n-tiandao.js /path/to/githup-repo
+    python3 apply-tiandao.py /path/to/i18n-tiandao.js /path/to/GitLite-repo
 
 做四件事：
   1. 复制 i18n-tiandao.js 到 app/src/main/assets/web/js/

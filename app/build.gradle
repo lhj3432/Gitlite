@@ -27,16 +27,28 @@ ext.LOCK_NAME = lockProps['version'] ?: ''
 ext.LOCK_CODE = lockProps['versionCode'] ?: ''
 
 android {
-    namespace 'com.hubmobile.app'
+    namespace 'com.githublite.app'
     compileSdk 34
     buildToolsVersion '34.0.0'
 
     defaultConfig {
-        applicationId 'com.hubmobile.app'
+        applicationId 'com.githublite.app'
         minSdk 24
         targetSdk 34
         versionCode 1002021
         versionName '1.2.21'
+
+        /*
+         * 只出 arm64-v8a。
+         *
+         * 本 App 没有任何 native 库（纯 Java + WebView 前端），所以包本身是
+         * 架构无关的、在 arm64-v8a 手机上直接可装；这里显式声明一遍，是为了
+         * 让「构建产物的目标架构」写在明面上：将来谁加了 .so，也不会顺手把
+         * armeabi-v7a / x86 一起打进包里，体积白涨。
+         */
+        ndk {
+            abiFilters 'arm64-v8a'
+        }
     }
 
     signingConfigs {
@@ -44,12 +56,12 @@ android {
         // 口令与密钥文件放在 keystore/ 下且已被 .gitignore 排除 —— 绝不能进仓库，
         // 否则任何人拿到它就能签一个「同名同包」的假 APK 冒充更新。
         release {
-            def ks = rootProject.file('keystore/githup-release.jks')
+            def ks = rootProject.file('keystore/gitlite-release.jks')
             def pf = rootProject.file('keystore/pass.txt')
             if (ks.exists() && pf.exists()) {
                 storeFile ks
                 storePassword pf.text.trim()
-                keyAlias 'githup'
+                keyAlias 'gitlite'
                 keyPassword pf.text.trim()
             } else {
                 // 密钥不在（比如别人 clone 了仓库）：退回 debug 签名，

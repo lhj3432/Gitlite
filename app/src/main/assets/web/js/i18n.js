@@ -57,22 +57,13 @@
     'settings.startTab.notifications': '通知',
     'settings.startTab.explore': '探索',
     'settings.startTab.profile': '我的',
-    'settings.totp': '两步验证器',
-    'settings.guide': '新手指导',
-    'settings.guide.done': '已完成',
-    'settings.guide.todo': '未开始',
-    'settings.guideReset': '重置新手引导',
-    'settings.guideReset.can': '可重置',
-    'settings.guideReset.no': '已是初始状态',
     'settings.quota': 'API 配额',
     'settings.cache': '清除缓存',
-    'settings.update': '检查更新',
-    'settings.about': '关于 githup',
+    'settings.about': '关于 GitLite',
     'settings.lang': '界面语言',
     'settings.lang.auto': '跟随系统',
     'settings.lang.zh': '简体中文',
     'settings.lang.en': 'English',
-    'settings.note.version': '第一位版本号变化时必须安装新版本才能继续使用，后两位可以选择是否更新。',
     'settings.login': '登录 GitHub',
     'settings.loginOwn': '登录自己的令牌',
     'settings.switchAccount': '切换账号',
@@ -150,22 +141,13 @@
     'settings.startTab.notifications': 'Inbox',
     'settings.startTab.explore': 'Explore',
     'settings.startTab.profile': 'Me',
-    'settings.totp': 'Two-Factor Auth',
-    'settings.guide': 'Onboarding',
-    'settings.guide.done': 'Completed',
-    'settings.guide.todo': 'Not started',
-    'settings.guideReset': 'Reset Onboarding',
-    'settings.guideReset.can': 'Resettable',
-    'settings.guideReset.no': 'Already initial',
     'settings.quota': 'API Quota',
     'settings.cache': 'Clear Cache',
-    'settings.update': 'Check for Updates',
-    'settings.about': 'About githup',
+    'settings.about': 'About GitLite',
     'settings.lang': 'Language',
     'settings.lang.auto': 'Follow System',
     'settings.lang.zh': '简体中文',
     'settings.lang.en': 'English',
-    'settings.note.version': 'A change in the first version number requires updating; the other two are optional.',
     'settings.login': 'Sign in to GitHub',
     'settings.loginOwn': 'Sign in with your token',
     'settings.switchAccount': 'Switch Account',
@@ -219,7 +201,7 @@
         manual = (window.Store && window.Store.get)
           ? (window.Store.get(STORE_KEY, '') || '') : '';
       } catch (e) {
-    try{window.__diagJs&&window.__diagJs("i18n.js",e)}catch(__diagIgnored){} manual = ''; }
+     manual = ''; }
     }
     return manual;
   }
@@ -233,7 +215,7 @@
   function fromSystem() {
     var l = '';
     try { l = String(navigator.language || navigator.userLanguage || ''); } catch (e) {
-    try{window.__diagJs&&window.__diagJs("i18n.js",e)}catch(__diagIgnored){}}
+    }
     l = l.toLowerCase();
     if (l.indexOf('zh') === 0) return 'zh';
     if (l.indexOf('en') === 0) return 'en';
@@ -276,7 +258,7 @@
           if (flat && flat[key]) v = flat[key];
         }
       } catch (e) {
-    try{window.__diagJs&&window.__diagJs("i18n.js",e)}catch(__diagIgnored){}}
+    }
     }
     if (v === undefined || v === null || v === '') v = ZH[key];   // 缺词回落中文
     if (v === undefined || v === null || v === '') return fallback === undefined ? key : fallback;
@@ -295,7 +277,7 @@
     var scope = root || document;
     var list = [];
     try { list = scope.querySelectorAll('[data-i18n]'); } catch (e) {
-    try{window.__diagJs&&window.__diagJs("i18n.js",e)}catch(__diagIgnored){} return 0; }
+     return 0; }
     var n = 0;
     for (var i = 0; i < list.length; i++) {
       var el = list[i];
@@ -315,22 +297,22 @@
     code = PACKS[code] ? code : '';
     manual = code;
     try { if (window.Store && window.Store.set) window.Store.set(STORE_KEY, code); } catch (e) {
-    try{window.__diagJs&&window.__diagJs("i18n.js",e)}catch(__diagIgnored){}}
+    }
     cur = resolve();
     /* ⚠️ 顺序要命：必须先卸掉 wx 兜底层（停观察器 + 把改过的文本节点还原），
        再做下面的重画。以前是「先 reload、后 uninstall」，重画出来的中文
        会被仍在运行的观察器当场仙化一遍，然后才停观察器 —— 于是勾着
        「跟随系统」，整页却停在仙文，而且再也不会自己恢复。 */
     try { if (window.I18N_WX_UNINSTALL) window.I18N_WX_UNINSTALL(); } catch (e) {
-    try{window.__diagJs&&window.__diagJs("i18n.js",e)}catch(__diagIgnored){}}
+    }
     /* <html lang> 跟着改：屏幕阅读器、系统字体回退都看它 */
     try { document.documentElement.setAttribute('lang', cur === 'en' ? 'en' : 'zh-CN'); } catch (e) {
-    try{window.__diagJs&&window.__diagJs("i18n.js",e)}catch(__diagIgnored){}}
+    }
     applyDom(document);
     /* 页面里那些由 JS 生成的文案（设置项、我的页列表）不在 [data-i18n] 上，
      * 只能整页重画。Router.reload() 就是重跑当前路由的 render。 */
     try { if (window.Router && window.Router.reload) window.Router.reload(); } catch (e) {
-    try{window.__diagJs&&window.__diagJs("i18n.js",e)}catch(__diagIgnored){}}
+    }
     /* 天道仙文的兜底层：大量中文直接写在 HTML 模板字符串里，不走 t()。
        确认要 wx 时才装，装之前上面的卸载已经把旧状态清干净了。 */
     try {
@@ -339,7 +321,7 @@
         if (window.I18N_WX_INSTALL) window.I18N_WX_INSTALL();
       }
     } catch (e) {
-    try{window.__diagJs&&window.__diagJs("i18n.js",e)}catch(__diagIgnored){}}
+    }
     return cur;
   }
 
@@ -413,17 +395,17 @@
          if (root) window.I18N_WX_DOM(root);
          if (window.I18N_WX_INSTALL) window.I18N_WX_INSTALL();
        } catch (e) {
-    try{window.__diagJs&&window.__diagJs("i18n.js",e)}catch(__diagIgnored){}}
+    }
      }
      /* 脚本在 body 末尾，但路由首屏渲染可能更晚：
         先等 DOMContentLoaded，再补两拍兜住异步渲染（armed 会去重）。 */
      if (document.readyState === 'loading') {
        try { document.addEventListener('DOMContentLoaded', arm); } catch (e) {
-    try{window.__diagJs&&window.__diagJs("i18n.js",e)}catch(__diagIgnored){}}
+    }
      } else {
        arm();
      }
      try { setTimeout(arm, 0); setTimeout(arm, 400); } catch (e) {
-    try{window.__diagJs&&window.__diagJs("i18n.js",e)}catch(__diagIgnored){}}
+    }
    })();
 })();

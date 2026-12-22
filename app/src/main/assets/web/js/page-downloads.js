@@ -47,13 +47,13 @@
       try {
         UI.toast(window.I18n.t("下载偏慢，可以去「下载通道」挑一条更快的"));
       } catch (e) {
-    try{window.__diagJs&&window.__diagJs("page-downloads.js",e)}catch(__diagIgnored){} }
+     }
       /* 人正好在下载管理页：就地插一条，不用等下次 render */
       try {
         var box = document.getElementById('dl-page');
         if (box && !document.getElementById('dl-advice')) insertAdvice(box);
       } catch (e) {
-    try{window.__diagJs&&window.__diagJs("page-downloads.js",e)}catch(__diagIgnored){} }
+     }
     },
     banner: function () { return adviceOn ? adviceHtml() : ''; }
   };
@@ -91,7 +91,7 @@
     if (off) {
       off.onclick = function () {
         try { NB.dismissSlowAdvice && NB.dismissSlowAdvice(); } catch (e) {
-    try{window.__diagJs&&window.__diagJs("page-downloads.js",e)}catch(__diagIgnored){} }
+     }
         adviceOn = false;
         var el = document.getElementById('dl-advice');
         if (el && el.parentNode) el.parentNode.removeChild(el);
@@ -120,7 +120,7 @@
 
   function act(payload) {
     try { NB.downloadAction(JSON.stringify(payload)); } catch (e) {
-    try{window.__diagJs&&window.__diagJs("page-downloads.js",e)}catch(__diagIgnored){} }
+     }
   }
 
   /* ---------------- 进行中 ---------------- */
@@ -258,7 +258,7 @@
           payload.install = !!m.install;
           payload.sha = m.sha || '';
         } catch (e) {
-    try{window.__diagJs&&window.__diagJs("page-downloads.js",e)}catch(__diagIgnored){} }
+     }
         if (!payload.url) { UI.toast(window.I18n.t("这条记录太老了，重试不了")); return; }
         act(payload);
         UI.toast(window.I18n.t("开始重新下载 ") + name);
@@ -274,7 +274,7 @@
     var list;
     try { list = JSON.parse(raw || '[]'); }
     catch (e) {
-    try{window.__diagJs&&window.__diagJs("page-downloads.js",e)}catch(__diagIgnored){} list = []; }
+     list = []; }
     if (!list.length) {
       sec.hidden = true;
       box.innerHTML = '';
@@ -323,7 +323,7 @@
     var list;
     try { list = JSON.parse(NB.downloadStatus() || '[]'); }
     catch (e) {
-    try{window.__diagJs&&window.__diagJs("page-downloads.js",e)}catch(__diagIgnored){} list = []; }
+     list = []; }
     /* 终态任务不进「进行中」列表：收尾（写历史/弹安装）是原生的事，
      * 这里一旦看到终态就当它不存在，避免完成后还挂在列表里。 */
     list = list.filter(function (t) {
@@ -376,8 +376,8 @@
         '<span class="row-acts">' + window.icon('chevron-right', 16) + '</span>' +
         '</div></div>' +
         '<div class="dl-note">下载的文件按来源分目录保存：Release 附件在 ' +
-          'Download/githup/release/，仓库文件在 Download/githup/file/，' +
-          window.I18n.t("议题附件在 Download/githup/议题/（其余直接放在 Download/githup/）。") +
+          'Download/GitLite/release/，仓库文件在 Download/GitLite/file/，' +
+          window.I18n.t("议题附件在 Download/GitLite/议题/（其余直接放在 Download/GitLite/）。") +
           window.I18n.t("记录右侧会标出这一条实际存在哪个目录；") +
         window.I18n.t("公开资源走加速通道，太慢或失败会自动换通道重试。</div>") +
         '</div>';
@@ -412,7 +412,7 @@
             chCur.textContent = window.I18n.t("已指定：") + (h2 === 'direct' ? window.I18n.t("直连") : h2);
           }
         } catch (e) {
-    try{window.__diagJs&&window.__diagJs("page-downloads.js",e)}catch(__diagIgnored){} }
+     }
       }
 
       refreshHistory();

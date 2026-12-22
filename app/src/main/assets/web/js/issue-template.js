@@ -41,7 +41,7 @@
       for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
       return new TextDecoder('utf-8').decode(bytes);
     } catch (e) {
-    try{window.__diagJs&&window.__diagJs("issue-template.js",e)}catch(__diagIgnored){} return ''; }
+     return ''; }
   }
 
   function unquote(v) {
@@ -166,15 +166,20 @@
     return { kind: 'config', blank: blank !== 'false', contacts: contacts };
   }
 
+  /* 模板正文用 raw 媒体类型取纯文本。
+   *
+   * 以前是默认 JSON 形态再 b64 解码：体积胖 33% 不说，超过 1MB 的文件
+   * 直接没有 content 字段（变成「读不到内容」）。模板文件当然很少那么大，
+   * 但既然端点支持 raw（上限 100MB），就没必要再付一次编解码。 */
   function fetchText(repoFull, path) {
-    return window.API.get('/repos/' + repoFull + '/contents/' + path,
-      null, { cache: CACHE_MS, noLog: true }).then(function (r) {
-        return b64(r && r.data && r.data.content);
+    return window.API.text('/repos/' + repoFull + '/contents/' + path,
+      'application/vnd.github.raw', { cache: CACHE_MS, noLog: true }).then(function (txt) {
+        return typeof txt === 'string' ? txt : '';
       });
   }
 
   /* 通用分类：仓库没配模板时的兜底。
-     议题 #36 的截图对比的是「官方网页开新议题有分类」，而 Buwrt/githup
+     议题 #36 的截图对比的是「官方网页开新议题有分类」，而 Buwrt/GitLite
      自己并没有 .github/ISSUE_TEMPLATE/ —— 只认仓库文件的话，用户装上新版
      在自家仓库里仍然看不到任何变化。这三个分类不需要仓库做任何配置。 */
   var BUILTIN = [

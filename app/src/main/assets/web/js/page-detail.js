@@ -31,20 +31,13 @@
     return m ? { owner: m[1], repo: m[2] } : null;
   }
 
-  /**
-   * @param repoStr 显式来源 "owner/repo"，优先用它；
-   *                没有才退回（老路径）。传 null 即「来源不明，不关联」。
-   */
+  /* 下载 Release 里的 .apk 并拉起系统安装器。
+     按用户要求应用库已删除，这里不再记录「这个包来自哪个仓库」，
+     就是纯粹下一次、装一次 —— 参数留着只是为了不改动调用处。 */
   function installTracked(url, name, tag, asset, repoStr) {
     var b = window.NativeBridge;
-    var r = parseRepo(repoStr);
     var headers = { Accept: 'application/vnd.android.package-archive' };
     try {
-      if (b && typeof b.installApkTracked === 'function' && r) {
-        b.installApkTracked(url, name, JSON.stringify(headers),
-          r.owner, r.repo, tag || '', asset || name, 'release');
-        return true;
-      }
       if (b && typeof b.installApk === 'function') {
         b.installApk(url, name, JSON.stringify(headers), 'release');
         return true;
@@ -54,7 +47,7 @@
         return true;
       }
     } catch (e) {
-    try{window.__diagJs&&window.__diagJs("page-detail.js",e)}catch(__diagIgnored){} /* 落到下面 */ }
+     /* 落到下面 */ }
     return false;
   }
 
@@ -122,7 +115,7 @@
         setupIssueActions(full, n, it, isPR);
         /* 官方议题能力增强：侧栏状态、Reactions、任务清单、子议题/依赖 */
         try { if (window.IssueExtras) window.IssueExtras.enhance(full, n, it, host); } catch (e) {
-    try{window.__diagJs&&window.__diagJs("page-detail.js",e)}catch(__diagIgnored){} }
+     }
       }).catch(function (e) {
         if (epoch !== window.Router.viewEpoch) return;
         host.innerHTML = UI.errorBox(e);
@@ -151,12 +144,12 @@
         if (extra && extra.length) acts = acts.concat(extra);
       }
     } catch (e) {
-    try{window.__diagJs&&window.__diagJs("page-detail.js",e)}catch(__diagIgnored){} }
+     }
     window.App.setActions([{ icon: 'kebab-horizontal', onClick: function () {
       UI.menu(window.I18n.t('操作'), acts).then(function (k) {
         if (!k) return;
         try { if (window.IssueExtras && window.IssueExtras.dispatch(k, full, n, it)) return; } catch (e) {
-    try{window.__diagJs&&window.__diagJs("page-detail.js",e)}catch(__diagIgnored){} }
+     }
         if (k === 'web') { var u = it.html_url; return window.NativeBridge && NativeBridge.openExternal ? NativeBridge.openExternal(u) : window.open(u, '_blank'); }
         if (k === 'state') return toggleState(full, n, it);
         if (k === 'labels') return pickLabels(full, n, it);
@@ -416,7 +409,7 @@
         var raw = b.getAttribute('data-cbody') || '';
         var old = '';
         try { old = decodeURIComponent(raw); } catch (e) {
-    try{window.__diagJs&&window.__diagJs("page-detail.js",e)}catch(__diagIgnored){} old = raw; }
+     old = raw; }
         commentMenu(full, n, id, old, true);
       };
     });
@@ -430,7 +423,7 @@
         var raw = el.getAttribute('data-cbody') || '';
         var old = '';
         try { old = decodeURIComponent(raw); } catch (e) {
-    try{window.__diagJs&&window.__diagJs("page-detail.js",e)}catch(__diagIgnored){} old = raw; }
+     old = raw; }
         var mine = el.getAttribute('data-cmine') === '1';
         commentMenu(full, n, id, old, mine);
       }, 550);
@@ -459,7 +452,7 @@
       if (k === 'newissue') {
         try { window.IssueExtras.fromComment(full, n, { body: old, user: null }); }
         catch (e) {
-    try{window.__diagJs&&window.__diagJs("page-detail.js",e)}catch(__diagIgnored){} UI.toast(window.I18n.t('当前版本不支持')); }
+     UI.toast(window.I18n.t('当前版本不支持')); }
         return;
       }
       if (k === 'edit') return editComment(full, id, old);
@@ -572,7 +565,7 @@
     var pos = s + text.length;
     ta.focus();
     try { ta.setSelectionRange(pos, pos); } catch (err) {
-    try{window.__diagJs&&window.__diagJs("page-detail.js",err)}catch(__diagIgnored){} }
+     }
   }
 
   /* ---- 评论输入 ---- */
@@ -610,7 +603,7 @@
             var k = b.getAttribute('data-md');
             if (k === 'mention') {
               try { window.IssueExtras.mention(ta, full); } catch (e) {
-    try{window.__diagJs&&window.__diagJs("page-detail.js",e)}catch(__diagIgnored){} }
+     }
               return;
             }
             if (k === 'attach') {
@@ -656,8 +649,13 @@
     if (tab === 'conversation') return renderConversation(full, n, it, box);
     if (tab === 'files') {
       box.innerHTML = '<div id="fl">' + UI.skeleton(4) + '</div>';
-      return window.API.get('/repos/' + full + '/pulls/' + n + '/files', { per_page: 100 }).then(function (r) {
-        var files = r.data || [];
+      /* 自动翻页拉全。以前只取第一页 100 条：改动超过 100 个文件的 PR，
+         后面的文件在「文件变更」里根本不出现，行内评论也没法写。
+         官方上限是 3000 个文件（单页最多 100），所以最多翻 30 页。 */
+      return window.API.paged('/repos/' + full + '/pulls/' + n + '/files',
+        { per_page: 100 }, 30).then(function (res) {
+        var files = (res && res.data) || [];
+        var truncated = files.length >= 3000;   // 撞到官方上限：后面确实还有，但取不到了
         var b = UI.$('#fl', box); if (!b) return;
         var reviewable = window.Session.isLogin && !!it.head && !!it.head.sha;
         var pc = pendingCount(full, n);
@@ -665,6 +663,7 @@
           (reviewable ? '<div class="fnote">' + window.icon('comment', 12) +
             window.I18n.t("点任意一行可写行内评论") + (pc ? window.I18n.t("，已攒 <b>") + pc + window.I18n.t("</b> 条") : '') +
             (pc ? '　<button class="btn sm" id="sub-rv">去提交评审</button>' : '') + '</div>' : '') +
+          (truncated ? '<div class="fnote">' + window.I18n.t("改动文件过多，仅显示前 3000 个") + '</div>' : '') +
           (files.length ? files.map(function (f) { return diffFile(f, { reviewable: reviewable }); }).join('')
             : UI.empty('file-diff', window.I18n.t("没有文件改动"), ''));
         if (!reviewable) return;
@@ -961,6 +960,19 @@
         if (c.files && c.files.length) {
           b.innerHTML = '<div class="section-title">变更文件</div>' + c.files.map(diffFile).join('');
         } else b.innerHTML = UI.empty('file', window.I18n.t("没有文件变更"), '');
+
+        /* 提交状态（旧式 statuses + check-runs）：插在变更文件**之前** ——
+           「这次提交到底过没过 CI」比逐行 diff 更该先看到。 */
+        if (window.RepoTools) {
+          window.RepoTools.commitStatusBlock(full, c.sha).then(function (html) {
+            if (!html || epoch !== window.Router.viewEpoch) return;
+            var box = UI.$('#cbody', host);
+            if (!box) return;
+            var wrap = document.createElement('div');
+            wrap.innerHTML = html;
+            box.insertBefore(wrap, box.firstChild);
+          });
+        }
         window.App.setActions([{
           icon: 'kebab-horizontal', onClick: function () {
             UI.menu(window.I18n.t('操作'), [
@@ -1100,19 +1112,17 @@
         UI.$$('[data-dl]', host).forEach(function (b) {
           b.onclick = function () {
             var url = b.getAttribute('data-dl'), name = b.getAttribute('data-n');
-            /* APK 附件：装，并把来源记下来自动进应用库。
-               来源从这一行自己带的 data-repo 读 —— 不是全局变量，
-               所以不存在「看完 A 仓库再下 B 的软件却绑成 A」这种串味。
-               其它类型（zip / tar.gz / 校验文件）照旧只下载。 */
+            /* APK 附件：直接下载并拉起系统安装器（应用库已删除，
+               不再记来源）。其它类型（zip / tar.gz / 校验文件）照旧只下载。 */
             if (/\.apk$/i.test(name || '')) {
               if (installTracked(url, name, rel.tag_name, name,
                     b.getAttribute('data-repo'))) {
-                UI.toast(window.I18n.t('开始下载 ') + name + window.I18n.t("，装完自动加入应用库"));
+                UI.toast(window.I18n.t('开始下载 ') + name);
                 return;
               }
             }
             // 带认证头：私有仓库的资产、以及 API 返回的下载链接都需要 Authorization
-            // Release 附件统一落 githup/release
+            // Release 附件统一落 GitLite/release
             var ok = window.Native.download(url, name, window.Native.authHeaders(), 'release');
             if (ok) UI.toast(window.I18n.t('开始下载 ') + name);
           };
@@ -1120,7 +1130,7 @@
         window.App.setActions([{
           icon: 'download', onClick: function () {
             if (!rel.tarball_url) return;
-            // 源码包同样来自 Release → githup/release
+            // 源码包同样来自 Release → GitLite/release
             var ok = window.Native.download(rel.tarball_url, rel.tag_name + '.tar.gz',
                   window.Native.authHeaders(), 'release');
             if (!ok) window.open(rel.tarball_url, '_blank');

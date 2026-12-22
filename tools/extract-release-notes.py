@@ -20,7 +20,7 @@ import sys
 
 def split_sections(text):
     """
-    按 `## githup vX.Y.Z...` 一级小节切分。
+    按 `## GitLite vX.Y.Z...` 一级小节切分。
 
     返回 [(版本号, 整段文本), ...]，顺序与文件一致（新的在前）。
     标题里没写版本号的行不算小节开头 —— 免得把正文里的 `##` 误当成新一节。
@@ -28,10 +28,10 @@ def split_sections(text):
     lines = text.split('\n')
     cuts = []
     for i, ln in enumerate(lines):
-        # 版本小节标题在 RELEASE_NOTES.md 里用的是一级标题 `# githup vX.Y.Z`；
+        # 版本小节标题在 RELEASE_NOTES.md 里用的是一级标题 `# GitLite vX.Y.Z`；
         # 这里也兼容 `##`，免得哪天改了层级就抽不出来（v1.2.14 踩过：只认 ##，
         # 结果整节抽不到，Release 正文得手工切）。
-        m = re.match(r'^#{1,2}\s+githup\s+v?([0-9][0-9.]*[0-9])', ln.strip())
+        m = re.match(r'^#{1,2}\s+GitLite\s+v?([0-9][0-9.]*[0-9])', ln.strip())
         if m:
             cuts.append((i, m.group(1)))
     out = []

@@ -1,4 +1,4 @@
-# 用官方密钥打包正式版 Release APK（githup 库）
+# 用官方密钥打包正式版 Release APK（GitLite 库）
 #
 # 与 build-release-apk.yml 的区别：那份用 CI 临时生成的自洽密钥，
 # 这份用**官方密钥**（以加密 Secret 形式在构建时还原），签出来的包
@@ -10,7 +10,7 @@
 # 否则「签名指纹 ↔ GuardKeys」对不上，第 1 环就会把包拦进 BlockedActivity。
 #
 # 密钥不进仓库：用完随 runner 销毁。
-name: Official Release APK (githup)
+name: Official Release APK (GitLite)
 
 on:
   workflow_dispatch:
@@ -24,7 +24,7 @@ jobs:
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       OWNER: Buwrt
-      REPO: githup
+      REPO: GitLite
       BRANCH: main
     steps:
       - name: Checkout
@@ -40,12 +40,12 @@ jobs:
         run: |
           set -e
           mkdir -p keystore
-          echo "$KEYSTORE_B64" | base64 -d > keystore/githup-release.jks
+          echo "$KEYSTORE_B64" | base64 -d > keystore/gitlite-release.jks
           printf '%s' "$KEYSTORE_PASS" > keystore/pass.txt
           # 只确认文件到位与别名正确，绝不打印密钥内容
           ls -la keystore/
-          keytool -list -keystore keystore/githup-release.jks \
-                  -storepass "$KEYSTORE_PASS" -alias githup | head -3
+          keytool -list -keystore keystore/gitlite-release.jks \
+                  -storepass "$KEYSTORE_PASS" -alias gitlite | head -3
         env:
           KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
           KEYSTORE_PASS: ${{ secrets.KEYSTORE_PASS }}
@@ -137,8 +137,8 @@ jobs:
           set -e
           APK=$(ls app/build/outputs/apk/release/*.apk | head -1)
           echo "产物: $APK ($(stat -c%s "$APK") 字节)"
-          keytool -exportcert -keystore keystore/githup-release.jks \
-                  -storepass "$KEYSTORE_PASS" -alias githup -rfc \
+          keytool -exportcert -keystore keystore/gitlite-release.jks \
+                  -storepass "$KEYSTORE_PASS" -alias gitlite -rfc \
             | openssl x509 -noout -fingerprint -sha256
           echo "--- aapt 版本信息 ---"
           $ANDROID_HOME/build-tools/*/aapt dump badging "$APK" 2>/dev/null \
@@ -146,7 +146,7 @@ jobs:
         env:
           KEYSTORE_PASS: ${{ secrets.KEYSTORE_PASS }}
 
-      # 产物叫 app-release.apk，发布出去的附件必须叫 githup-v1.2.16.apk：
+      # 产物叫 app-release.apk，发布出去的附件必须叫 GitLite-v1.2.16.apk：
       # App 内更新检测是按这个名字拼 Release 直链的，对不上就 404。
       - name: Rename APK to release name
         run: |
@@ -156,8 +156,8 @@ jobs:
           mkdir -p apk
           SRC=app/build/outputs/apk/release/app-release.apk
           [ -f "$SRC" ] || { echo "找不到构建产物"; ls -la app/build/outputs/apk/release/ || true; exit 1; }
-          cp "$SRC" "apk/githup-v$VER.apk"
-          sha256sum "apk/githup-v$VER.apk" | awk '{print $1}' > "apk/githup-v$VER.apk.sha256"
+          cp "$SRC" "apk/GitLite-v$VER.apk"
+          sha256sum "apk/GitLite-v$VER.apk" | awk '{print $1}' > "apk/GitLite-v$VER.apk.sha256"
           ls -la apk/
 
       # 失败时也要把 build.log 交上来：gradle 的报错只在日志里，
@@ -226,7 +226,7 @@ jobs:
         if: steps.b.outputs.exit == '0'
         uses: actions/upload-artifact@v4
         with:
-          name: githup-official-apk
+          name: GitLite-official-apk
           path: app/build/outputs/apk/release/*.apk
           if-no-files-found: error
           retention-days: 90

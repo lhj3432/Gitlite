@@ -79,7 +79,7 @@
   };
 
   /* 专用 Release 的 tag：白名单外的附件都挂在它下面，不污染代码分支 */
-  var ATTACH_TAG = 'githup-attachments';
+  var ATTACH_TAG = 'GitLite-attachments';
 
   /* 兜底附件大小上限：Release 资产官方允许 2GB，移动网络保守取 100MB */
   var LIMIT_FALLBACK = 100 * 1024 * 1024;
@@ -93,7 +93,7 @@
    * 根据当前所在页面判定下载分类：
    *   议题 / PR 详情 → '议题'；
    *   Release 详情   → 'release'；
-   *   其它页面       → ''（直接放 githup/ 根目录）。
+   *   其它页面       → ''（直接放 GitLite/ 根目录）。
    * 依赖 Router.route（app.js 渲染时写入）。
    */
   function currentCategory() {
@@ -172,7 +172,7 @@
       var m = (d && (d.message || (d.errors && d.errors[0] && d.errors[0].message))) || '';
       if (m) return m;
     } catch (e) {
-    try{window.__diagJs&&window.__diagJs("upload-attach.js",e)}catch(__diagIgnored){} /* 不是 JSON，走下面 */ }
+     /* 不是 JSON，走下面 */ }
     // S3 那类返回的是 XML，抠一下 <Message>...</Message>
     try {
       var mm = String(res && res.body || '').match(/<Message>([^<]+)<\/Message>/);
@@ -227,7 +227,7 @@
         'Accept': 'application/json',
         'Content-Type': info.mime,
         'X-GitHub-Api-Version': '2022-11-28',
-        'User-Agent': 'githup/1.0'
+        'User-Agent': 'GitLite/1.0'
       };
 
       // 有专用流式通道就用；老版本应用没有 uploadRaw 时，
@@ -281,7 +281,7 @@
 
   /** 把策略字段拼成 multipart 表单体；file 必须是最后一个字段，否则 S3 拒收 */
   function buildMultipart(policy, file) {
-    var boundary = '----githup' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+    var boundary = '----GitLite' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
     var CRLF = '\r\n';
     var head = '';
 
@@ -354,13 +354,28 @@
       return Promise.reject(new Error(window.I18n.t("缺少仓库信息，无法上传此类文件")));
     }
     if (_attachRel[full]) return Promise.resolve(_attachRel[full]);
+    /* 历史兼容：改名之前建的附件 Release 用的不是现在这个 tag。
+       直接再建一个新的，用户仓库里就会并排躺着两个「议题附件」发布，
+       旧附件也不在同一个目录里了。这里做一次「就地接管」：
+
+         · 精确命中当前 tag → 用它（正常情况）；
+         · 否则看仓库里是不是**恰好只有一个** `xxx-attachments` 形态的
+           发布，是就复用它，把新附件继续放进那个已有目录；
+         · 多于一个或没有 → 老老实实新建，绝不猜。
+
+       判定用形态正则而不是写死旧 tag，代码里也就不再留旧名字。 */
     return window.API.get('/repos/' + full + '/releases', { per_page: 100 }).then(function (r) {
-      var hit = (r.data || []).filter(function (x) { return x.tag_name === ATTACH_TAG; })[0];
+      var list = r.data || [];
+      var hit = list.filter(function (x) { return x.tag_name === ATTACH_TAG; })[0];
       if (hit) return hit;
+      var legacy = list.filter(function (x) {
+        return /^[A-Za-z0-9][A-Za-z0-9._-]{2,31}-attachments$/.test(String(x.tag_name || ''));
+      });
+      if (legacy.length === 1) return legacy[0];
       return window.API.post('/repos/' + full + '/releases', {
         tag_name: ATTACH_TAG,
-        name: window.I18n.t("议题附件（githup 自动）"),
-        body: window.I18n.t("由 githup App 自动创建，用来存放议题中上传的非图片/视频附件。可随时删除。")
+        name: window.I18n.t("议题附件（GitLite 自动）"),
+        body: window.I18n.t("由 GitLite App 自动创建，用来存放议题中上传的非图片/视频附件。可随时删除。")
       }).then(function (rr) { return rr.data; });
     }).then(function (rel) {
       _attachRel[full] = rel;
@@ -394,7 +409,7 @@
         'Authorization': 'Bearer ' + ((window.Session && window.Session.token) || ''),
         'Accept': 'application/json',
         'Content-Type': file.mime || 'application/octet-stream',
-        'User-Agent': 'githup/1.0'
+        'User-Agent': 'GitLite/1.0'
       };
       var q;
       if (window.Native && window.Native.uploadRaw) {
@@ -437,7 +452,7 @@
    * 上传一个文件，返回可直接写进 Markdown 的链接。
    *
    * @param {object} file  pickFile 返回的 {uri,name,size,mime}
-   * @param {string} repoFull 形如 Buwrt/githup
+   * @param {string} repoFull 形如 Buwrt/GitLite
    * @return {Promise<{url:string, markdown:string, kind:string, name:string, size:number}>}
    */
   function upload(file, repoFull) {
@@ -530,7 +545,7 @@
    * @param {HTMLElement} btn 被点的按钮：上传期间禁用，结束/失败后恢复
    * @param {HTMLTextAreaElement} ta 要插入内容的输入框
    * @param {object} opt
-   *   repoFull 仓库全名（如 Buwrt/githup）
+   *   repoFull 仓库全名（如 Buwrt/GitLite）
    *   accept   文件类型过滤：图片视频给 image、video 类型；任意附件给全类型
    *   hint     弹选择器前的提示语
    * @return {Promise} 已做完全部兜底，调用方不用再 catch
@@ -582,7 +597,7 @@
         if (b) b.click();
       };
     } catch (e) {
-    try{window.__diagJs&&window.__diagJs("upload-attach.js",e)}catch(__diagIgnored){} /* 反馈卡画不出来不影响正文已经插入 */ }
+     /* 反馈卡画不出来不影响正文已经插入 */ }
   }
 
   /**
@@ -621,7 +636,7 @@
       if (window.insertAtCursor) window.insertAtCursor(ta, '\n' + md + '\n');
       else ta.value += '\n' + md + '\n';
       try { window.LivePreview.fireInput(ta); } catch (e) {
-    try{window.__diagJs&&window.__diagJs("upload-attach.js",e)}catch(__diagIgnored){} }  // 预览同步
+     }  // 预览同步
       var nImg = arr.filter(function (r) { return r.kind === 'image'; }).length;
       var nVid = arr.filter(function (r) { return r.kind === 'video'; }).length;
       var nFile = arr.filter(function (r) { return r.kind === 'file'; }).length;

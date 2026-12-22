@@ -37,9 +37,9 @@ jobs:
         run: |
           echo "--- 直连 GitHub ---"
           curl -sS -o /dev/null -w "直连 HTTP %{http_code}\n" \
-            --max-time 20 -A "githup" \
+            --max-time 20 -A "GitLite" \
             -r 0-65535 \
-            "https://github.com/Buwrt/githup/releases/download/v1.2.15/githup-v1.2.15.apk" \
+            "https://github.com/Buwrt/GitLite/releases/download/v1.2.15/GitLite-v1.2.15.apk" \
             || echo "直连失败"
 
       - name: Probe all channels

@@ -32,7 +32,10 @@
                    以前 pullCount 一旦赋值就再也不重数，注释写的「60 秒内只数一次」
                    实际成了「每个仓库会话只数一次」—— PR 被关闭后角标会长期停在旧值，
                    而列表每次都是实时查询，于是出现「列表空、角标还挂 1」。 */
-                pullTotal: null, pullAt: 0 };
+                pullTotal: null, pullAt: 0,
+                /* GraphQL 一次查回来的「真实议题数」（不含 PR）。
+                   null = 还没查到，此时退回老的 open_issues_count - PR 数 算法。 */
+                issueCount: null };
   var TABX_KEY = 'repoTabX', tabxTimer = 0;
   /* 程序设置横向位置的痕迹。
    *
@@ -70,7 +73,7 @@
         if (keys.length > 50) keys.slice(0, keys.length - 50).forEach(function (k) { delete m[k]; });
         window.Store.setJSON(TABX_KEY, m);
       } catch (e) {
-    try{window.__diagJs&&window.__diagJs("page-repo.js",e)}catch(__diagIgnored){}}
+    }
     }, 200);
   }
 
@@ -81,7 +84,7 @@
       var m = window.Store.getJSON(TABX_KEY, null);
       if (m && typeof m[full] === 'number') return m[full];
     } catch (e) {
-    try{window.__diagJs&&window.__diagJs("page-repo.js",e)}catch(__diagIgnored){}}
+    }
     return 0;
   }
 
@@ -134,6 +137,7 @@
         if (!full) return;
         if (state.pullKey !== full) {
           state.pullCount = null; state.pullTotal = null;
+          state.issueCount = null;
           state.pullAt = 0; state.pullKey = full;
         }
         /* AJ26：真正实现注释里承诺的「60 秒内只数一次」。
@@ -142,23 +146,37 @@
         var stale = state.pullCount === null || state.pullCount === undefined
           || (Date.now() - (state.pullAt || 0) > 60000);
         if (stale) {
-          Promise.all([countPulls(full, 'open'), countPulls(full, 'all')])
-            .then(function (ns) {
-              // 页面已经切到别的仓库了：这次结果作废，别改到人家的标签上
-              if (state.repo !== repo || state.pullKey !== full) return;
-              state.pullCount = ns[0];
-              state.pullTotal = ns[1];
-              state.pullAt = Date.now();
-              setCnt(host, 'cnt-issues', issueCount(repo));
-              setCnt(host, 'cnt-pulls', pullBadge(tab, ctx));
-            })['catch'](function () {
-              if (state.repo !== repo || state.pullKey !== full) return;
-              state.pullCount = -1;   // 数不出来：议题数退回用 open_issues_count
-              state.pullTotal = null;
-              state.pullAt = Date.now();   // 失败也冷却，免得切 tab 反复打接口
-              setCnt(host, 'cnt-issues', issueCount(repo));
-              setCnt(host, 'cnt-pulls', 0);
-            });
+          /* 先走 GraphQL：一次查询拿回三个数（议题 / 待处理 PR / 全部 PR）。
+             以前是两次 REST 探针（per_page=1 再解析 Link 的 last 页码），
+             现在一次搞定；GraphQL 不可用（未登录、scope 不够、断网）时
+             自动退回原方案，行为完全不变。 */
+          repoCounts(full).then(function (c) {
+            // 页面已经切到别的仓库了：这次结果作废，别改到人家的标签上
+            if (state.repo !== repo || state.pullKey !== full) return;
+            state.issueCount = c.issues;
+            state.pullCount = c.open;
+            state.pullTotal = c.all;
+            state.pullAt = Date.now();
+            setCnt(host, 'cnt-issues', issueCount(repo));
+            setCnt(host, 'cnt-pulls', pullBadge(tab, ctx));
+          })['catch'](function () {
+            return Promise.all([countPulls(full, 'open'), countPulls(full, 'all')])
+              .then(function (ns) {
+                if (state.repo !== repo || state.pullKey !== full) return;
+                state.pullCount = ns[0];
+                state.pullTotal = ns[1];
+                state.pullAt = Date.now();
+                setCnt(host, 'cnt-issues', issueCount(repo));
+                setCnt(host, 'cnt-pulls', pullBadge(tab, ctx));
+              })['catch'](function () {
+                if (state.repo !== repo || state.pullKey !== full) return;
+                state.pullCount = -1;   // 数不出来：议题数退回用 open_issues_count
+                state.pullTotal = null;
+                state.pullAt = Date.now();   // 失败也冷却，免得切 tab 反复打接口
+                setCnt(host, 'cnt-issues', issueCount(repo));
+                setCnt(host, 'cnt-pulls', 0);
+              });
+          });
         } else {
           setCnt(host, 'cnt-issues', issueCount(repo));
           setCnt(host, 'cnt-pulls', pullBadge(tab, ctx));
@@ -176,7 +194,7 @@
       // 重写成仓库页，把刚画好的新页面顶掉，屏幕就成了「顶栏一个页、
       // 内容另一个页」的缝合画面（见 Router.render 里 viewEpoch 的注释）。
       var epoch = window.Router.viewEpoch;
-      return window.API.get('/repos/' + full, null, { cache: 0, dedupe: false }).then(function (r) {
+      return window.API.get('/repos/' + full, null, { cache: 300000, revalidate: true, dedupe: false }).then(function (r) {
         if (epoch !== window.Router.viewEpoch) return;
         if (!r.data || !r.data.full_name) throw new Error(window.I18n.t("仓库不存在或无访问权限"));
         window.App.cacheSet(key, r.data);
@@ -200,15 +218,60 @@
    *   议题数     = open_issues_count - 拉取请求数
    */
 
-  /** 真实议题数。还没数出 PR 数（null）时先不给数，
-      免得先显示一个偏大的、过一会儿又跳小。 */
+  /** 真实议题数。
+      GraphQL 已经给出精确值时直接用（它天然排除 PR）；
+      否则退回「open_issues_count - PR 数」的老算法，
+      两者都没有时才先不给数（免得先显示偏大的、过一会儿又跳小）。 */
   function issueCount(repo) {
+    if (state.issueCount !== null && state.issueCount !== undefined && state.issueCount >= 0) {
+      return state.issueCount;
+    }
     var total = repo.open_issues_count || 0;
     if (!total) return 0;
     if (state.pullCount === null || state.pullCount === undefined) return 0;
     if (state.pullCount < 0) return total;      // 数不出来：退回用总数（老行为）
     var n = total - state.pullCount;
     return n > 0 ? n : 0;
+  }
+
+  /* ---------- GraphQL：一次查询拿回三个计数 ----------
+   *
+   * 官方 REST 没有「PR 总数」「纯议题数」这两个数：
+   *   · 议题数只能拿 open_issues_count 减去 PR 数（它还混着 PR，见上）；
+   *   · 数 PR 得发 state=open / state=all 两次 per_page=1 的探针，
+   *     从 Link 头里念 last 页码。
+   * 而 GraphQL 的两个 connection 直接给 totalCount，一次查询全拿到，
+   * 且 issues 连接本身就是「议题，不含 PR」—— 反而比 REST 的字段更准。
+   *
+   * 代价是 GraphQL 需要登录（未登录、scope 不足时直接 reject），
+   * 所以调用方必须保留 REST 兜底路径。
+   */
+  var countsMemo = Object.create(null);      // full_name -> { t, v }
+
+  function repoCounts(full) {
+    var kot = countsMemo[full];
+    if (kot && Date.now() - kot.t < 55000) return Promise.resolve(kot.v);
+
+    var parts = String(full || '').split('/');
+    if (parts.length !== 2 || !window.API || typeof window.API.graphql !== 'function') {
+      return Promise.reject(new Error('no graphql'));
+    }
+    var q = 'query($o:String!,$r:String!){repository(owner:$o,name:$r){'
+      + 'issues(states:OPEN){totalCount}'
+      + 'openPrs:pullRequests(states:OPEN){totalCount}'
+      + 'allPrs:pullRequests(states:[OPEN,CLOSED,MERGED]){totalCount}}}';
+
+    return window.API.graphql(q, { o: parts[0], r: parts[1] }).then(function (d) {
+      var rp = d && d.repository;
+      if (!rp) throw new Error('no repo');
+      var v = {
+        issues: (rp.issues && rp.issues.totalCount) || 0,
+        open: (rp.openPrs && rp.openPrs.totalCount) || 0,
+        all: (rp.allPrs && rp.allPrs.totalCount) || 0
+      };
+      countsMemo[full] = { t: Date.now(), v: v };
+      return v;
+    });
   }
 
   /**
@@ -616,9 +679,9 @@
                  免得 compare 端点慢半拍又把「落后 N 个」弹回来。 */
               syncForkHiddenAt[repo.full_name] = Date.now();
               try { window.API.clearCache(forkComparePath(repo, info)); } catch (e) {
-    try{window.__diagJs&&window.__diagJs("page-repo.js",e)}catch(__diagIgnored){} }
+     }
               try { window.API.clearCache('/repos/' + repo.full_name); } catch (e) {
-    try{window.__diagJs&&window.__diagJs("page-repo.js",e)}catch(__diagIgnored){} }
+     }
               hideSyncForkBanner();
               UI.toast(window.I18n.t('已同步上游'));
               window.Router.reload();
@@ -692,7 +755,7 @@
           「Fork 成功」和「我的仓库里没有」就同时对上了，看着像 fork 丢了。
         */
         try { window.API.clearCache('/user/repos'); } catch (e) {
-    try{window.__diagJs&&window.__diagJs("page-repo.js",e)}catch(__diagIgnored){} try { window.API.clearCache(); } catch (e2) {} }
+     try { window.API.clearCache(); } catch (e2) {} }
 
         return waitForkReady(full).then(function (ready) {
           UI.loading(false);
@@ -978,7 +1041,7 @@
       finished++;
       if (onProgress) {
         try { onProgress(finished, total); } catch (e) {
-    try{window.__diagJs&&window.__diagJs("page-repo.js",e)}catch(__diagIgnored){}}
+    }
       }
     }
 
@@ -1073,6 +1136,12 @@
     if (!canWrite) {
       items.push({ icon: 'shield', label: window.I18n.t("需要仓库写权限才能删除"), key: 'noperm', disabled: true });
     } else {
+      /* 重命名：文件、文件夹都有（网页版一样，文件夹是一起挪内容）。
+         移动（改路径）只给文件 —— 网页版也没有「移动文件夹」，
+         文件夹要换地方就在路径里改前缀，这里按网页的范围来。 */
+      items.push({ icon: 'pencil', label: isDir ? window.I18n.t("重命名此文件夹") : window.I18n.t("重命名此文件"), key: 'ren' });
+      if (!isDir) items.push({ icon: 'file-directory-fill', label: window.I18n.t("移动（修改路径）"), key: 'move' });
+      items.push('-');
       items.push({ icon: 'trash', label: isDir ? window.I18n.t("删除此文件夹") : window.I18n.t("删除此文件"), key: 'del' });
     }
 
@@ -1092,11 +1161,245 @@
         window.open(raw, '_blank');
         return null;
       }
+      if (k === 'ren') return openPathSheet(repo, ref, entry, fpath, isDir, 'ren', el);
+      if (k === 'move') return openPathSheet(repo, ref, entry, fpath, isDir, 'move', el);
       if (k === 'del') {
         return isDir ? confirmDeleteDir(repo, ref, fpath, entry.name, el)
                      : confirmDeleteFile(repo, ref, fpath, fsha, entry.name, el);
       }
       return null;
+    });
+  }
+
+  /* ------------------------------------------------------------
+   * 重命名 / 移动（修改路径）
+   *
+   * 为什么不用 contents 接口 ——
+   *   那个接口一次只写一个文件，「新建新路径 + 删除旧路径」天然是两次提交：
+   *   中间那一刻仓库里新旧两份并存，别人这时候 pull 会拿到重复的东西；
+   *   文件夹更惨，要一个文件一个文件搬，几十次请求、几十条提交。
+   *
+   * 走 Git Data 接口就没这问题：tree 里一次把「这些路径出现、那些路径消失」
+   * 描述完，再挂到一条 commit 上，最后挪一下分支指针 —— 一次提交、原子生效，
+   * 提交历史里也只有干干净净的一条，和网页版重命名的效果一致。
+   * ------------------------------------------------------------ */
+
+  function fpathDir(p) { var i = String(p).lastIndexOf('/'); return i < 0 ? '' : String(p).slice(0, i); }
+  function fpathBase(p) { var s2 = String(p); return s2.slice(s2.lastIndexOf('/') + 1); }
+
+  /** 把「旧路径 → 新路径」翻译成 tree 接口要的条目数组。
+   *  写入项带原 blob 的 sha（等于「内容不动，只换位置」），删除项 sha 置 null。 */
+  function pathEntries(repo, ref, treeSha, oldPath, newPath, isDir) {
+    function fromTree() {
+      return window.API.get('/repos/' + repo.full_name + '/git/trees/' + treeSha,
+        { recursive: 1 }, { cache: 0 }).then(function (r) {
+        var t = (r && r.data) || {};
+        var all = t.tree || [];
+        /* truncated：仓库大到 GitHub 截断了这份清单 —— 说明它不全，
+           不能用它来判断「有没有东西要搬」，直接走下面的兜底路径 */
+        if (t.truncated || !all.length) return null;
+        var out = [];
+        if (!isDir) {
+          var hit = null;
+          for (var i = 0; i < all.length; i++) {
+            if (all[i].type === 'blob' && all[i].path === oldPath) { hit = all[i]; break; }
+          }
+          if (!hit) return null;
+          out.push({ path: newPath, mode: hit.mode || '100644', type: 'blob', sha: hit.sha });
+          out.push({ path: oldPath, mode: hit.mode || '100644', type: 'blob', sha: null });
+          return out;
+        }
+        var pre = oldPath + '/';
+        all.forEach(function (x) {
+          if (x.type !== 'blob' || x.path.indexOf(pre) !== 0) return;
+          var mode = x.mode || '100644';
+          out.push({ path: newPath + '/' + x.path.slice(pre.length), mode: mode, type: 'blob', sha: x.sha });
+          out.push({ path: x.path, mode: mode, type: 'blob', sha: null });
+        });
+        return out.length ? out : null;
+      }).catch(function () { return null; });
+    }
+
+    function fromContents() {
+      if (!isDir) {
+        return window.API.get('/repos/' + repo.full_name + '/contents/' + encodePath(oldPath),
+          { ref: ref }, { cache: 0 }).then(function (r) {
+          var d = (r && r.data) || {};
+          if (!d.sha) throw new Error(window.I18n.t('读不到这个文件的内容'));
+          return [{ path: newPath, mode: '100644', type: 'blob', sha: d.sha },
+                  { path: oldPath, mode: '100644', type: 'blob', sha: null }];
+        });
+      }
+      return listFilesDeep(repo, oldPath, ref).then(function (files) {
+        if (!files.length) throw new Error(window.I18n.t('这个文件夹是空的（git 不跟踪空目录），没有可移动的内容'));
+        var out = [];
+        files.forEach(function (f) {
+          var rel = f.path.slice(oldPath.length);   // 以 / 开头
+          out.push({ path: newPath + rel, mode: '100644', type: 'blob', sha: f.sha });
+          out.push({ path: f.path, mode: '100644', type: 'blob', sha: null });
+        });
+        return out;
+      });
+    }
+
+    /* 单文件直接读 contents（一个小请求），不为改个名去下一整棵递归树 ——
+       大仓库那棵树有好几 MB。文件夹没法用 contents 一次列全，才走 tree。 */
+    if (!isDir) return fromContents();
+    return fromTree().then(function (hit) { return hit || fromContents(); });
+  }
+
+  /** 一个提交里完成路径变更：读分支头 → 造新 tree → 造 commit → 挪分支 */
+  function applyPathChange(repo, ref, oldPath, newPath, isDir, message) {
+    return window.API.get('/repos/' + repo.full_name + '/git/ref/heads/' + encodePath(ref), null, { cache: 0 })
+      .catch(function (e) {
+        /* 标签、历史提交都读得到内容但写不进去 —— 这是用户最常踩的坑，
+           报「读不到分支」比报 404 有用得多 */
+        if (e && e.status === 404) {
+          throw new Error(window.I18n.t('当前不在分支上（标签或历史提交是只读的），请切到分支后再操作'));
+        }
+        throw e;
+      })
+      .then(function (r) {
+        var headSha = r && r.data && r.data.object && r.data.object.sha;
+        if (!headSha) throw new Error(window.I18n.t('读不到分支最新提交'));
+        return window.API.get('/repos/' + repo.full_name + '/git/commits/' + headSha, null, { cache: 0 })
+          .then(function (c) {
+            var treeSha = c && c.data && c.data.tree && c.data.tree.sha;
+            if (!treeSha) throw new Error(window.I18n.t('读不到最新提交的目录树'));
+            return pathEntries(repo, ref, treeSha, oldPath, newPath, isDir)
+              .then(function (entries) {
+                if (!entries || !entries.length) throw new Error(window.I18n.t('没有找到要修改的文件'));
+                return window.API.post('/repos/' + repo.full_name + '/git/trees',
+                  { base_tree: treeSha, tree: entries }, { cache: 0 });
+              })
+              .then(function (tr) {
+                var nt = tr && tr.data && tr.data.sha;
+                if (!nt) throw new Error(window.I18n.t('创建目录树失败'));
+                return window.API.post('/repos/' + repo.full_name + '/git/commits',
+                  { message: message, tree: nt, parents: [headSha] }, { cache: 0 });
+              })
+              .then(function (cm) {
+                var nc = cm && cm.data && cm.data.sha;
+                if (!nc) throw new Error(window.I18n.t('创建提交失败'));
+                /* force:false —— 分支在这期间被别人推过就让服务端拒掉，
+                   宁可让用户重来一次，也不要静默覆盖别人的提交 */
+                return window.API.patch('/repos/' + repo.full_name + '/git/refs/heads/' + encodePath(ref),
+                  { sha: nc, force: false }, { cache: 0 });
+              })
+              .then(function () { return { head: headSha }; });
+          });
+      });
+  }
+
+  /** 重命名 / 移动的表单（两者只差一个输入框与提示） */
+  function openPathSheet(repo, ref, entry, fpath, isDir, mode, el) {
+    if (!window.Session.isLogin) return UI.toast(window.I18n.t('请先登录'));
+    var isMove = mode === 'move';
+    var dir = fpathDir(fpath);
+    var base = fpathBase(fpath);
+    var title = isMove ? window.I18n.t('移动（修改路径）')
+      : (isDir ? window.I18n.t('重命名文件夹') : window.I18n.t('重命名文件'));
+
+    var body = (isMove
+      ? '<div class="field"><label>' + window.I18n.t('新路径') + ' <span style="color:var(--danger)">*</span></label>' +
+        '<input class="input mono" id="mv-path" value="' + U.esc(fpath) + '" autocomplete="off">' +
+        '<div class="hint">' + window.I18n.t("相对仓库根目录的完整路径，如 docs/img/logo.png；中间不存在的目录会一并建出来。") + '</div></div>'
+      : '<div class="field"><label>' + window.I18n.t('新名称') + ' <span style="color:var(--danger)">*</span></label>' +
+        '<input class="input mono" id="mv-name" value="' + U.esc(base) + '" autocomplete="off">' +
+        '<div class="hint">' + (isDir
+          ? window.I18n.t("只改名称，文件夹里的内容整体搬过去；不能含斜杠。")
+          : window.I18n.t("只改名称，不改所在目录；改扩展名会让文件按另一种类型打开，请留意。")) + '</div></div>')
+      + (isDir ? '<div class="hint" style="padding:0 12px 8px;color:var(--fg-muted)">' +
+          window.I18n.t("内容较多时会一次提交全部文件，可能等几秒。") + '</div>' : '')
+      + '<div class="field"><label>' + window.I18n.t('提交说明') + '</label>' +
+        '<input class="input" id="mv-msg" value="' + U.esc((isMove ? window.I18n.t('移动 ') : window.I18n.t('重命名 ')) + base + (isMove ? window.I18n.t(' 到 ') + fpath : '')) + '"></div>';
+
+    UI.sheet({
+      title: title, icon: isMove ? 'file-directory-fill' : 'pencil', body: body,
+      foot: '<button class="btn" data-no>' + window.I18n.t('取消') + '</button>' +
+            '<button class="btn primary" data-yes>' + window.I18n.t('保存') + '</button>',
+      onMount: function () {
+        var root = document.getElementById('sheet-root');
+        var q = function (sel) { return root.querySelector(sel); };
+        var nameEl = q('#mv-name'), pathEl = q('#mv-path'), msgEl = q('#mv-msg');
+
+        /* 只改名字时把主文件名选中、留下扩展名 —— 多数重命名是为了改名，
+           整段全选会让人一不小心把 .png 也删掉 */
+        if (nameEl) {
+          setTimeout(function () {
+            try {
+              nameEl.focus();
+              var dot = isDir ? -1 : base.lastIndexOf('.');
+              nameEl.setSelectionRange(0, dot > 0 ? dot : base.length);
+            } catch (e) { }
+          }, 60);
+        }
+        if (pathEl) {
+          setTimeout(function () {
+            try { pathEl.focus(); pathEl.setSelectionRange(pathEl.value.length, pathEl.value.length); } catch (e) { }
+          }, 60);
+        }
+
+        q('[data-no]').onclick = function () { UI.closeSheet(); };
+
+        q('[data-yes]').onclick = function () {
+          var newPath;
+          if (isMove) {
+            newPath = String(pathEl.value || '').trim().replace(/^\/+/, '').replace(/\/+$/, '');
+            if (!newPath) return UI.toast(window.I18n.t('请填写新路径'));
+            if (newPath === fpath) return UI.toast(window.I18n.t('路径没有变化'));
+            if (newPath.indexOf('//') >= 0 || /(^|\/)\.\.?(\/|$)/.test(newPath)) {
+              return UI.toast(window.I18n.t('路径不合法'));
+            }
+          } else {
+            var nn = String(nameEl.value || '').trim();
+            if (!nn) return UI.toast(window.I18n.t('请填写新名称'));
+            if (nn.indexOf('/') >= 0) return UI.toast(window.I18n.t('名称里不能有斜杠'));
+            if (nn === '.' || nn === '..') return UI.toast(window.I18n.t('名称不合法'));
+            if (nn === base) return UI.toast(window.I18n.t('名称没有变化'));
+            newPath = (dir ? dir + '/' : '') + nn;
+          }
+          /* 目标已存在时 GitHub 会直接把它覆盖掉 —— 这个代价太大，先拦一道 */
+          var lastDir = fpathDir(newPath);
+          var lastBase = fpathBase(newPath);
+          UI.loading(true);
+          window.API.get('/repos/' + repo.full_name + '/contents/' + encodePath(newPath), { ref: ref }, { cache: 0 })
+            .then(function (r) {
+              if (r && r.data) throw new Error(window.I18n.t('目标位置已存在同名项：') + lastBase);
+              return null;
+            })
+            .catch(function (e) {
+              /* 404 才是「不存在，可以用」，其余错误（网络/权限）按失败处理，
+                 不能因为读不到就当成空位往上写 */
+              if (e && e.status === 404) return null;
+              throw e;
+            })
+            .then(function () {
+              var msg = String(msgEl.value || '').trim() ||
+                (isMove ? (window.I18n.t('移动 ') + base + window.I18n.t(' 到 ') + newPath)
+                        : (window.I18n.t('重命名 ') + base + window.I18n.t(' 为 ') + fpathBase(newPath)));
+              return applyPathChange(repo, ref, fpath, newPath, isDir, msg);
+            })
+            .then(function () {
+              UI.loading(false);
+              UI.closeSheet();
+              UI.toast((isMove ? window.I18n.t('已移动到 ') : window.I18n.t('已重命名为 ')) + fpathBase(newPath));
+              /* 目录列表、文件页、README 全按路径缓存，改完必须清掉再重画 */
+              try { window.API.clearCache('/repos/' + repo.full_name + '/contents'); } catch (e) { }
+              try { window.API.clearCache('/repos/' + repo.full_name + '/git'); } catch (e) { }
+              try { window.App.invalidate('/' + repo.full_name); } catch (e) { }
+              window.Router.reload();
+            })
+            .catch(function (e) {
+              UI.loading(false);
+              var m = e && e.message ? e.message : e;
+              if (e && e.status === 403) m = window.I18n.t('没有写权限');
+              else if (e && e.status === 422) m = window.I18n.t('名称或路径被拒绝（可能已存在或含非法字符）');
+              else if (e && e.status === 409) m = window.I18n.t('分支刚被改动，请刷新后重试');
+              UI.toast(window.I18n.t('操作失败：') + m);
+            });
+        };
+      }
     });
   }
 
@@ -1482,20 +1785,16 @@
     /* 有写权限就给一枚「编辑」：看代码看出问题的时候，改一行的成本应该是
        就地改掉，而不是记下来回电脑前面开网页去改。 */
     var canEdit = window.Session.isLogin && canPush(repo);
+    /* 右上角只留一枚「⋯」：编辑 / 复制 / 下载 / 分享 四枚按钮并排摆，
+       在窄屏上会把文件路径挤到只剩「RE…」几个字符（截图里就是这样）。
+       收进菜单后工具栏只剩「分支 + ⋯」，路径终于有地方显示完整。 */
     box.innerHTML = '<div class="code-meta"><span class="mono">' + U.esc(path) + '</span>' +
       '<span class="rowflex">' +
       refBtnHtml(ref, repo) +
-      (canEdit ? '<button class="btn sm" id="edf" title="' + U.esc(window.I18n.t('点此进入完整编辑界面，可改分支与提交信息')) + '">' + window.icon('pencil', 13) + '编辑</button>' : '') +
-      '<button class="btn sm" id="cpf">' + window.icon('copy', 13) + '复制</button>' +
-      '<button class="btn sm" id="dlf">' + window.icon('download', 13) + '下载</button>' +
-      '<button class="btn sm" id="shf">' + window.icon('share-android', 13) + '</button>' +
+      '<button class="btn sm" id="moref" aria-label="' + U.esc(window.I18n.t('更多操作')) + '" title="' + U.esc(window.I18n.t('更多操作')) + '">' + window.icon('kebab-horizontal', 14) + '</button>' +
       '</span></div><div id="fbody"><div style="padding:20px"><div class="spinner"></div></div></div>';
 
     UI.$('#refbtn', box).onclick = function () { pickRef(repo, ref, path, 'blob'); };
-    var edf = UI.$('#edf', box);
-    /* 点「编辑」进完整编辑界面（分支、提交信息都能改）；
-       双击代码区只做就地改字，不进这个界面。两条路各管一件事。 */
-    if (edf) edf.onclick = function () { startInlineEdit(repo, ref, path, box); };
     /* 复制到剪贴板：优先用取回来的原文，而不是从 DOM 里读。
      *
      * 原因有两个，第二个是 PR #12 之后才有的：
@@ -1508,7 +1807,8 @@
      * 以前这里找的是 #srccode，而 paintCode 生成的 id 是 #codeview ——
      * 那个分支从来没被走到过（一直走 rawText 兜底），等于写错了 id 的死代码。 */
     var rawText = null;
-    UI.$('#cpf', box).onclick = function () {
+    /* 复制到剪贴板（菜单里那一项调它） */
+    function doCopy() {
       var txt = rawText;
       if (!txt) {
         var cv = UI.$('#codeview', box);
@@ -1517,19 +1817,37 @@
         }
       }
       UI.copy(txt || '', window.I18n.t("已复制文件内容"));
-    };
-    UI.$('#dlf', box).onclick = function () {
+    }
+    /* 下载原始文件 */
+    function doDownload() {
       var url = 'https://raw.githubusercontent.com/' + repo.full_name + '/' + encodeURIComponent(ref) + '/' + encodePath(path);
       if (window.NativeBridge && NativeBridge.download) {
-    try { window.API.logNote('点击下载：' + name); } catch (e) {
-    try{window.__diagJs&&window.__diagJs("page-repo.js",e)}catch(__diagIgnored){} }
-    NativeBridge.download(url, name);
-  }
+        NativeBridge.download(url, name);
+      }
       else window.open(url, '_blank');
-    };
-    UI.$('#shf', box).onclick = function () {
+    }
+    /* 分享这个文件的网页地址 */
+    function doShare() {
       var url = repo.html_url + '/blob/' + encodeURIComponent(ref) + '/' + path;
       window.NativeBridge && NativeBridge.share ? NativeBridge.share(url, name) : UI.copy(url, window.I18n.t('链接已复制'));
+    }
+
+    /* 「⋯」菜单：编辑（有写权限才有）/ 复制 / 下载 / 分享 */
+    var moreBtn = UI.$('#moref', box);
+    if (moreBtn) moreBtn.onclick = function () {
+      var items = [];
+      if (canEdit) items.push({ key: 'edit', label: window.I18n.t('编辑'), icon: 'pencil' });
+      items.push({ key: 'copy', label: window.I18n.t('复制'), icon: 'copy' });
+      items.push({ key: 'download', label: window.I18n.t('下载'), icon: 'download' });
+      items.push({ key: 'share', label: window.I18n.t('分享'), icon: 'share-android' });
+      UI.menu(window.I18n.t('文件操作'), items).then(function (k) {
+        /* 点「编辑」进完整编辑界面（分支、提交信息都能改）；
+           双击代码区只做就地改字，不进这个界面。两条路各管一件事。 */
+        if (k === 'edit') startInlineEdit(repo, ref, path, box);
+        else if (k === 'copy') doCopy();
+        else if (k === 'download') doDownload();
+        else if (k === 'share') doShare();
+      });
     };
 
     var isImage = /\.(png|jpe?g|gif|svg|webp|bmp|ico)$/i.test(name);
@@ -1559,12 +1877,19 @@
        哪一边，其余入口（README 里的语言切换、目录里点 .md）默认渲染态 —— 官网同款。 */
     var isMd = /\.(?:md|markdown)$/i.test(name);
 
-    return window.API.get('/repos/' + repo.full_name + '/contents/' + encodePath(path), { ref: ref }, { cache: 60000 })
-      .then(function (r) {
-        var f = r.data;
-        if (Array.isArray(f)) throw new Error(window.I18n.t("这是一个目录"));
-        if (!f.content) throw new Error(window.I18n.t("文件过大，请使用下载"));
-        var text = U.decodeBase64(f.content);
+    /* 正文用 raw 媒体类型直接取纯文本。
+     *
+     * 以前走默认 JSON 形态：服务端把内容 base64 后塞进 content 字段 ——
+     * 体积胖 33%，回来还得自己解码；而且这条形态有 **1MB 上限**，超过就
+     * 只给 `encoding:"none"`、content 为空，于是稍微大一点的文件只能提示
+     * 「文件过大，请使用下载」。官方文档写明：raw / object 媒体类型支持到
+     * 100MB。换成 raw 之后，既省一趟编解码，也把可预览的文件大小上限
+     * 从 1MB 抬到 100MB。
+     */
+    return window.API.text('/repos/' + repo.full_name + '/contents/' + encodePath(path),
+      'application/vnd.github.raw', { params: { ref: ref }, cache: 60000 })
+      .then(function (text) {
+        if (text === null || text === undefined) throw new Error(window.I18n.t("文件过大，请使用下载"));
         rawText = text;
         if (isMd) { mountMdViewer(text, box, repo, ref, path, name, startInSrc); return; }
         paintCode(text, name, box);
@@ -1667,7 +1992,7 @@
         html = U.esc(text);
       }
     } catch (e) {
-    try{window.__diagJs&&window.__diagJs("page-repo.js",e)}catch(__diagIgnored){} html = U.esc(text); }
+     html = U.esc(text); }
     return splitHlLines(html);
   }
 
@@ -1963,9 +2288,15 @@
       'color:var(--fg-muted);line-height:1.6';
     hint.textContent = '';   // 没结果就不留痕，避免闪一句「正在检查」
     b.appendChild(hint);
-    window.API.get('/repos/' + repo.full_name + '/pulls',
+    /* GraphQL 那趟已经带回了「全部 PR 数」就直接用，省掉这次探针请求；
+       没有（未登录等）再走 REST 的 per_page=1 探针。 */
+    var known = (state.pullTotal !== null && state.pullTotal !== undefined && state.pullTotal >= 0)
+      ? Promise.resolve({ total: state.pullTotal }) : null;
+    (known || window.API.get('/repos/' + repo.full_name + '/pulls',
       { state: 'all', per_page: 1 }, { cache: 30000 }).then(function (r) {
-      var total = pullTotalFrom(r);
+      return { total: pullTotalFrom(r) };
+    })).then(function (res) {
+      var total = res.total;
       if (!total || !b.contains(hint)) return;
       var open = state.pullCount > 0 ? state.pullCount : 0;
       var closed = total - open;
@@ -2022,16 +2353,16 @@
           n = n.parentElement;
         }
       } catch (e) {
-    try{window.__diagJs&&window.__diagJs("page-repo.js",e)}catch(__diagIgnored){} }
+     }
       return null;
     }
 
     function teardownSentinel() {
       if (observer) { try { observer.disconnect(); } catch (e) {
-    try{window.__diagJs&&window.__diagJs("page-repo.js",e)}catch(__diagIgnored){} } observer = null; }
+     } observer = null; }
       if (scrollHost && onScroll) {
         try { scrollHost.removeEventListener('scroll', onScroll); } catch (e) {
-    try{window.__diagJs&&window.__diagJs("page-repo.js",e)}catch(__diagIgnored){} }
+     }
         scrollHost = null; onScroll = null;
       }
     }
@@ -2134,7 +2465,7 @@
       /* 页面已经被切走了（用户点了别的 tab）：停止加载，别再往一个
          脱离文档的容器里写东西。观察器也顺手拆掉。 */
       try { if (!document.body.contains(box)) { teardownSentinel(); return; } } catch (e) {
-    try{window.__diagJs&&window.__diagJs("page-repo.js",e)}catch(__diagIgnored){} }
+     }
 
       st.loading = true;
       st.failed = false;
@@ -2931,7 +3262,7 @@
     var d = new Date();
     var stamp = d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) +
       '-' + ('0' + d.getDate()).slice(-2);
-    return '# 由 githup App 生成（' + kind + '）· ' + stamp + '\n' +
+    return '# 由 GitLite App 生成（' + kind + '）· ' + stamp + '\n' +
       window.I18n.t('# 修改说明：') + (note && note.trim() ? note.trim() : '首次生成，未做改动') + '\n' +
       '# 每个步骤都带注释，可直接修改；改完请在上方填写修改说明再保存。\n' +
       '\n';
@@ -3130,7 +3461,7 @@
       '<div id="sg-make" style="margin-top:10px">' +
       '<div class="field"><label class="sub">签名口令</label>' +
       '<input class="input mono" id="sg-seed" type="text" autocomplete="off" ' +
-      'autocapitalize="none" spellcheck="false" placeholder="' + window.I18n.t("输入英文字母和数字，例如 githup2024abc") + '">' +
+      'autocapitalize="none" spellcheck="false" placeholder="' + window.I18n.t("输入英文字母和数字，例如 GitLite2024abc") + '">' +
       '<div class="hint">这串字符就是你的签名：口令相同，签名就完全相同，' +
       window.I18n.t("新包可以直接覆盖安装。口令不同就是另一个签名，请务必记牢。</div></div>") +
       '<button class="btn block" id="sg-gen">' + window.icon('key', 15) + ' 生成签名</button>' +
@@ -3306,9 +3637,9 @@
           if (seed.length < 6) return UI.toast(window.I18n.t("口令至少 6 位"));
           if (!/^[A-Za-z0-9]+$/.test(seed)) return UI.toast(window.I18n.t("口令只能用英文字母和数字"));
           UI.loading(true);
-          window.Native.makeKeystore(seed, 'githup', seed).then(function (b64) {
+          window.Native.makeKeystore(seed, 'gitlite', seed).then(function (b64) {
             UI.loading(false);
-            madeKs = { b64: b64, storePass: seed, alias: 'githup', keyPass: seed };
+            madeKs = { b64: b64, storePass: seed, alias: 'gitlite', keyPass: seed };
             var res = root.querySelector('#sg-res');
             if (res) {
               res.innerHTML = '<b style="color:var(--success)">签名已生成</b>，指纹 <span class="mono">' +
@@ -3435,7 +3766,7 @@
           UI.toast(window.I18n.t("已开始构建，完成后点开运行记录即可下载 APK"));
         }
         try { window.App.cacheDel('repo_' + repo.full_name); } catch (e) {
-    try{window.__diagJs&&window.__diagJs("page-repo.js",e)}catch(__diagIgnored){}}
+    }
         window.Router.go('/' + repo.full_name + '/actions');
         window.Router.reload();
       })
@@ -3480,6 +3811,10 @@
       var hasAssets = rel.assets && rel.assets.length > 0;
 
       var items = [{ icon: 'eye', label: window.I18n.t("查看发布详情"), key: 'open' }];
+      /* 网页版 Releases 的铅笔（Edit release）：标签 / 标题 / 说明 / 预发布 /
+         最新版 / 草稿发布，一屏全改。长按菜单原来只有「转正」和「删除」，
+         想改说明或标题只能回网页。 */
+      items.push({ icon: 'pencil', label: window.I18n.t("编辑发布详情"), key: 'edit' });
 
       /*
         预发布 ↔ 正式版 互转。
@@ -3500,6 +3835,7 @@
       UI.menu(rel.name || rel.tag_name, items).then(function (k) {
         if (!k) return;
         if (k === 'open') return window.Router.go('/' + repo.full_name + '/releases/' + rel.tag_name);
+        if (k === 'edit') return editRelease(rel);
         if (k === 'unpre') return setPrerelease(rel, false);
         if (k === 'pre') return setPrerelease(rel, true);
         if (k === 'apk') return upApkRel(rel);
@@ -3513,8 +3849,8 @@
      *
      * 为什么要有它：GitHub 网页上一直能改，但本 App 的长按菜单里只有「删除」——
      * 想把预发布转正，只能回网页去点。而这事儿在手机上尤其要紧：
-     * 本 App 的更新检测**跳过预发布**（见 updater.js），不转正的话，
-     * 用户在这个 App 里永远收不到那个版本的更新提示。
+     * 预发布不会出现在仓库的「正式版」里，别处引用 latest 的地方也都拿不到它，
+     * 不转正的话，这个版本等于只能手动翻标签才能找到。
      *
      * 只发 prerelease 一个字段：PATCH release 是局部更新，不传的字段保持原样。
      * 别手贱多传 name / tag_name —— 会把用户改过的标题冲掉，且不可逆。
@@ -3522,8 +3858,8 @@
     function setPrerelease(rel, pre) {
       UI.confirm(pre ? window.I18n.t('标记为预览版') : window.I18n.t('转为正式版'),
         pre
-          ? window.I18n.t('将把 ') + rel.tag_name + window.I18n.t(" 标记为预览版。本 App 的更新检测会跳过预览版，已安装的用户不会再收到它的更新提示。")
-          : window.I18n.t('将把 ') + rel.tag_name + window.I18n.t(" 转为正式版。本 App 的更新检测跳过预览版，转正后用户才能收到这个版本的更新。"),
+          ? window.I18n.t('将把 ') + rel.tag_name + window.I18n.t(" 标记为预览版。预览版不会出现在「正式版」里，需要时可再转正。")
+          : window.I18n.t('将把 ') + rel.tag_name + window.I18n.t(" 转为正式版。转正后它会出现在「正式版」里，也可以作为 latest 被引用。"),
         pre ? window.I18n.t('标记') : window.I18n.t("转正")).then(function (ok) {
         if (!ok) return;
         UI.loading(true);
@@ -3534,16 +3870,197 @@
             /* 先改本地对象，整页重绘前界面就是对的 */
             rel.prerelease = pre;
             try { window.App.invalidate('/repos/' + repo.full_name + '/releases'); } catch (e) {
-    try{window.__diagJs&&window.__diagJs("page-repo.js",e)}catch(__diagIgnored){}}
-            /* 更新检测读的是 latest 那条，缓存不失效的话转正当场收不到 */
+    }
+            /* latest 那条也要失效：转正后「正式版」区块读的就是它 */
             try { window.App.invalidate('/repos/' + repo.full_name + '/releases/latest'); } catch (e) {
-    try{window.__diagJs&&window.__diagJs("page-repo.js",e)}catch(__diagIgnored){}}
+    }
             window.Router.reload();
           })
           .catch(function (e) {
             UI.loading(false);
             UI.toast(window.I18n.t('操作失败：') + (e.status === 403 ? window.I18n.t('需要仓库写权限') : (e.message || e)));
           });
+      });
+    }
+
+    /**
+     * 编辑发布详情 —— 对标网页版 Releases 页的「编辑发布」。
+     *
+     * 网页能改的这里都给：标签、目标分支、发布标题、说明（带 Markdown 预览）、
+     * 预发布、设为最新版、草稿是否现在发布。全部走 PATCH release 一个接口。
+     *
+     * 附件不在这张表里 —— 长按菜单另给了「上传 APK 附件 / 删除附件」，
+     * 走的是 uploads.github.com 的二进制通道，是另一件事，混进来只会让
+     * 一个「保存」按钮同时干两种慢操作。
+     */
+    function editRelease(rel) {
+      if (!window.Session.isLogin) return UI.toast(window.I18n.t('请先登录'));
+
+      var isDraft = !!rel.draft;
+      /* 草稿和预发布都不参与 latest 判定（GitHub 也不允许），
+         给它们显示这个勾只会让人白勾一次 */
+      var canLatest = !isDraft && !rel.prerelease;
+      var latestInit = false, latestBox = null;
+
+      var body =
+        '<div class="field"><label>' + window.I18n.t('标签版本') + ' <span style="color:var(--danger)">*</span></label>' +
+        '<input class="input mono" id="er-tag" value="' + U.esc(rel.tag_name || '') + '" autocomplete="off">' +
+        '<div class="hint">' + window.I18n.t("可以直接改成别的标签；填一个不存在的标签，会基于下面的目标分支现建一个。") + '</div>' +
+        '<div id="er-tagsel"></div></div>' +
+        '<div class="field"><label>' + window.I18n.t('目标分支') + '</label>' +
+        '<input class="input mono" id="er-branch" value="' + U.esc(rel.target_commitish || repo.default_branch || 'main') + '" autocomplete="off">' +
+        '<div class="hint">' + window.I18n.t("只在标签还不存在、需要新建标签时起作用。") + '</div></div>' +
+        '<div class="field"><label>' + window.I18n.t('发布标题') + '</label>' +
+        '<input class="input" id="er-name" value="' + U.esc(rel.name || '') + '" placeholder="' + U.esc(rel.tag_name || '') + '"></div>' +
+        '<div class="field"><label class="rowflex" style="justify-content:space-between">' +
+        '<span>' + window.I18n.t('说明') + '</span>' +
+        '<button class="btn sm" id="er-prev" type="button">' + window.I18n.t('预览') + '</button></label>' +
+        '<textarea class="textarea mono" id="er-body" rows="10" placeholder="' + window.I18n.t('本次更新内容…支持 Markdown') + '">' + U.esc(rel.body || '') + '</textarea>' +
+        '<div id="er-prevbox" class="md" style="display:none;border:1px solid var(--border-muted);border-radius:8px;padding:10px"></div></div>' +
+        '<div class="field"><label>' + window.I18n.t('选项') + '</label>' +
+        '<label class="rowflex" style="gap:8px;padding:8px 0"><input type="checkbox" id="er-pre" style="width:16px;height:16px"' + (rel.prerelease ? ' checked' : '') + '>' +
+        window.I18n.t("<span>标记为预发布版本</span></label>") +
+        (canLatest
+          ? '<label class="rowflex" style="gap:8px;padding:8px 0"><input type="checkbox" id="er-latest" style="width:16px;height:16px" disabled>' +
+            window.I18n.t("<span>设为最新版本（latest）</span></label>")
+          : '') +
+        (isDraft
+          ? '<label class="rowflex" style="gap:8px;padding:8px 0"><input type="checkbox" id="er-draft" style="width:16px;height:16px" checked>' +
+            window.I18n.t("<span>保持草稿（取消勾选＝立即发布）</span></label>")
+          : '') +
+        '</div>';
+
+      UI.sheet({
+        title: window.I18n.t('编辑发布详情'),
+        icon: 'pencil',
+        full: true,
+        body: body,
+        foot: '<button class="btn" data-no>' + window.I18n.t('取消') + '</button>' +
+              '<button class="btn primary" data-yes>' + window.I18n.t('保存') + '</button>',
+        onMount: function () {
+          var root = document.getElementById('sheet-root');
+          var q = function (sel) { return root.querySelector(sel); };
+          var tagEl = q('#er-tag'), branchEl = q('#er-branch'), nameEl = q('#er-name');
+          var bodyTa = q('#er-body'), preEl = q('#er-pre'), draftEl = q('#er-draft');
+          latestBox = q('#er-latest');
+
+          /* 已有标签下拉：改标签最常见的是「发错了 tag，挪到正确的那条」，
+             手打容易打错，能挑就让人挑。拉不到就不显示，不影响手填。 */
+          window.API.get('/repos/' + repo.full_name + '/tags', { per_page: 100 }, { cache: 60000 })
+            .then(function (r) {
+              var tags = (r.data || []).map(function (t) { return t.name; });
+              var holder = q('#er-tagsel');
+              if (!holder || !tags.length) return;
+              holder.innerHTML = '<select class="input mono" id="er-tagexist" style="margin-top:6px">' +
+                '<option value="">' + window.I18n.t('或从已有标签中选择') + '</option>' +
+                tags.map(function (t) { return '<option value="' + U.esc(t) + '">' + U.esc(t) + '</option>'; }).join('') +
+                '</select>';
+              q('#er-tagexist').onchange = function () { if (this.value) tagEl.value = this.value; };
+            }).catch(function () { });
+
+          /* 当前 latest 是谁：勾选框的初始状态要跟事实一致，
+             否则「保存」会把别处刚设的最新版顶掉 */
+          if (latestBox) {
+            window.API.get('/repos/' + repo.full_name + '/releases/latest', null, { cache: 60000 })
+              .then(function (r) { latestInit = !!(r && r.data && r.data.id === rel.id); })
+              .catch(function () { latestInit = false; })
+              .then(function () {
+                var box = q('#er-latest');
+                if (!box) return;
+                box.disabled = false;
+                box.checked = latestInit;
+              });
+          }
+
+          /* 勾了预发布就不能再当 latest —— 与 GitHub 的规则保持一致，
+             先禁用，别让人勾完再吃一个 422 */
+          if (preEl && latestBox) {
+            preEl.onchange = function () {
+              if (preEl.checked) { latestBox.checked = false; latestBox.disabled = true; }
+              else latestBox.disabled = false;
+            };
+          }
+
+          var prevOn = false;
+          var prevBtn = q('#er-prev');
+          if (prevBtn) prevBtn.onclick = function () {
+            var pv = q('#er-prevbox');
+            prevOn = !prevOn;
+            if (prevOn) {
+              var html = '';
+              try {
+                html = (window.MD && window.MD.render)
+                  ? window.MD.render(bodyTa.value || '', { repo: repo.full_name, ref: (tagEl.value || rel.tag_name) })
+                  : U.esc(bodyTa.value || '');
+              } catch (e) { html = U.esc(bodyTa.value || ''); }
+              pv.innerHTML = html || '<span class="muted">' + window.I18n.t('（空）') + '</span>';
+              pv.style.display = '';
+              bodyTa.style.display = 'none';
+              prevBtn.textContent = window.I18n.t('编辑');
+            } else {
+              pv.style.display = 'none';
+              bodyTa.style.display = '';
+              prevBtn.textContent = window.I18n.t('预览');
+            }
+          };
+
+          q('[data-no]').onclick = function () { UI.closeSheet(); };
+
+          q('[data-yes]').onclick = function () {
+            var tag = (tagEl.value || '').trim();
+            if (!tag) return UI.toast(window.I18n.t("请填写标签版本"));
+            var pre = !!(preEl && preEl.checked);
+            var draft = isDraft && draftEl ? !!draftEl.checked : false;
+
+            /* 表单语义是「保存我看到的样子」：看得见的字段显式送一遍。
+               draft 只在原本就是草稿时才送 —— 已发布的版本不送这个字段，
+               免得把「发布」翻回「草稿」。 */
+            var patch = {
+              tag_name: tag,
+              target_commitish: (branchEl.value || '').trim() || repo.default_branch || 'main',
+              name: (nameEl.value || '').trim() || tag,
+              body: bodyTa.value || '',
+              prerelease: pre
+            };
+            if (isDraft) patch.draft = draft;
+            /* make_latest 只在用户真的动过这个勾时才送：
+               随手送 'false' 会把别处刚设的最新版打掉 */
+            if (latestBox && !latestBox.disabled && !pre && (!isDraft || !draft) &&
+                latestBox.checked !== latestInit) {
+              patch.make_latest = latestBox.checked ? 'true' : 'false';
+            }
+
+            UI.loading(true);
+            window.API.patch('/repos/' + repo.full_name + '/releases/' + rel.id, patch)
+              .then(function (r) {
+                UI.loading(false);
+                var d = (r && r.data) || {};
+                /* 先就地改本地对象，整页重绘前界面就是对的 */
+                rel.tag_name = d.tag_name || tag;
+                rel.name = d.name || '';
+                rel.body = d.body !== undefined ? d.body : patch.body;
+                rel.prerelease = !!d.prerelease;
+                rel.draft = !!d.draft;
+                rel.target_commitish = d.target_commitish || patch.target_commitish;
+                if (d.published_at) rel.published_at = d.published_at;
+                UI.closeSheet();
+                UI.toast(rel.draft ? window.I18n.t("已保存为草稿") : window.I18n.t("发布详情已更新"));
+                /* releases 列表、latest、tags 三处都吃缓存，全清掉再重画 */
+                try { window.API.clearCache('/repos/' + repo.full_name + '/releases'); } catch (e) { }
+                try { window.API.clearCache('/repos/' + repo.full_name + '/tags'); } catch (e) { }
+                try { window.App.invalidate('/' + repo.full_name); } catch (e) { }
+                window.Router.reload();
+              })
+              .catch(function (e) {
+                UI.loading(false);
+                UI.toast(window.I18n.t('保存失败：') + (e.status === 422
+                  ? window.I18n.t("标签已被占用或字段无效")
+                  : (e.status === 404 || e.status === 403)
+                    ? window.I18n.t("需要仓库写权限")
+                    : (e.message || e)));
+              });
+          };
+        }
       });
     }
 
@@ -3620,7 +4137,7 @@
                   var m = '';
                   try { m = (JSON.parse(res.body) || {}).error
                         || (JSON.parse(res.body) || {}).message || ''; } catch (e) {
-    try{window.__diagJs&&window.__diagJs("page-repo.js",e)}catch(__diagIgnored){}}
+    }
                   throw new Error(m || ('HTTP ' + res.status));
                 }
                 return res;
@@ -3629,7 +4146,7 @@
               UI.loading(false);
               UI.toast(window.I18n.t("附件已上传到 ") + rel.tag_name);
               try { window.App.invalidate('/repos/' + repo.full_name + '/releases'); } catch (e) {
-    try{window.__diagJs&&window.__diagJs("page-repo.js",e)}catch(__diagIgnored){}}
+    }
               window.Router.reload();
             }).catch(function (e) {
               UI.loading(false);
@@ -3797,7 +4314,7 @@
                   var m = '';
                   try { m = (JSON.parse(res.body) || {}).error
                         || (JSON.parse(res.body) || {}).message || ''; } catch (e) {
-    try{window.__diagJs&&window.__diagJs("page-repo.js",e)}catch(__diagIgnored){}}
+    }
                   throw new Error(m || ('HTTP ' + res.status));
                 }
                 return res;
@@ -3817,7 +4334,7 @@
             UI.closeSheet();
             UI.toast(files.length ? window.I18n.t("已发布，附件上传完成") : window.I18n.t("发布成功"));
             try { window.App.invalidate('/repos/' + repo.full_name + '/releases'); } catch (e) {
-    try{window.__diagJs&&window.__diagJs("page-repo.js",e)}catch(__diagIgnored){}}
+    }
             window.Router.go('/' + repo.full_name + '/releases/' + encodeURIComponent(rel.tag_name));
           }).catch(function (e) {
             UI.loading(false);
@@ -3989,7 +4506,7 @@
             UI.closeSheet();
             UI.toast(isNew ? window.I18n.t("文件已创建") : window.I18n.t("已提交更改"));
             try { window.App.cacheDel('repo_' + repo.full_name); } catch (e) {
-    try{window.__diagJs&&window.__diagJs("page-repo.js",e)}catch(__diagIgnored){}}
+    }
             window.Router.go(refUrl(repo, 'blob', p, branch));
             window.Router.reload();
           }).catch(function (e) {
@@ -4054,7 +4571,7 @@
     if (!host) return;
     if (e && e.preventDefault) e.preventDefault();
     try { window.getSelection().removeAllRanges(); } catch (err) {
-    try{window.__diagJs&&window.__diagJs("page-repo.js",err)}catch(__diagIgnored){}}
+    }
 
     var linesEl = UI.$('.code-lines', host);
     /* md 渲染态没有代码行：先切到「源码」态，再走同一套就地编辑。 */
@@ -4161,7 +4678,7 @@
         UI.loading(false);
         UI.toast(window.I18n.t('已提交更改'));
         try { window.App.cacheDel('repo_' + repo.full_name); } catch (err) {
-    try{window.__diagJs&&window.__diagJs("page-repo.js",err)}catch(__diagIgnored){}}
+    }
         restore(content);          /* 原地重画代码，不刷页、不换界面 */
       }).catch(function (err) {
         UI.loading(false);
@@ -4171,7 +4688,7 @@
     };
 
     try { ta.focus(); ta.setSelectionRange(at, at); } catch (err) {
-    try{window.__diagJs&&window.__diagJs("page-repo.js",err)}catch(__diagIgnored){}}
+    }
   }
 
   function startInlineEdit(repo, ref, path, box) {
@@ -4273,7 +4790,7 @@
         UI.loading(false);
         UI.toast(window.I18n.t('已提交更改'));
         try { window.App.cacheDel('repo_' + repo.full_name); } catch (e) {
-    try{window.__diagJs&&window.__diagJs("page-repo.js",e)}catch(__diagIgnored){}}
+    }
         window.Router.go(refUrl(repo, 'blob', path, branch));
         window.Router.reload();
       }).catch(function (e) {
@@ -4283,7 +4800,7 @@
       });
     };
     try { ta.focus(); ta.setSelectionRange(0, 0); } catch (e) {
-    try{window.__diagJs&&window.__diagJs("page-repo.js",e)}catch(__diagIgnored){}}
+    }
   }
 
   /** 新建文件：从目录页的「＋」进入，dirpath 决定默认落在哪个目录 */
@@ -4528,7 +5045,7 @@
               if (st >= 200 && st < 300) {
                 var sha = null;
                 try { sha = (JSON.parse(res.body) || {}).sha; } catch (e) {
-    try{window.__diagJs&&window.__diagJs("page-repo.js",e)}catch(__diagIgnored){}}
+    }
                 if (sha) return sha;
                 var e0 = new Error(window.I18n.t('上传 ') + f.path + window.I18n.t(" 失败：没有返回 sha"));
                 e0.transient = true;
@@ -4536,7 +5053,7 @@
               }
               var m = '';
               try { m = (JSON.parse(res.body) || {}).message || ''; } catch (e) {
-    try{window.__diagJs&&window.__diagJs("page-repo.js",e)}catch(__diagIgnored){}}
+    }
               var e1 = new Error(window.I18n.t('上传 ') + f.path + window.I18n.t(" 失败") +
                 (m ? '：' + m : '（HTTP ' + st + '）'));
               e1.transient = isTransient(st, res && res.headers);
@@ -4709,7 +5226,7 @@
                 (skipped > 0 ? '（' + skipped + window.I18n.t(" 个与仓库一致，已跳过）") : '') +
                 (tooBig.length ? '（' + tooBig.length + window.I18n.t(" 个超限文件已跳过）") : ''));
               try { window.App.cacheDel('repo_' + repo.full_name); } catch (e) {
-    try{window.__diagJs&&window.__diagJs("page-repo.js",e)}catch(__diagIgnored){}}
+    }
               window.Router.go('/' + repo.full_name + '/tree/' + encodeURIComponent(branch) +
                 (dir ? '/' + encodePath(dir) : ''));
               window.Router.reload();
@@ -4722,7 +5239,7 @@
               if (e && e.partial) {
                 UI.closeSheet();
                 try { window.App.cacheDel('repo_' + repo.full_name); } catch (er) {
-    try{window.__diagJs&&window.__diagJs("page-repo.js",er)}catch(__diagIgnored){}}
+    }
                 window.Router.go('/' + repo.full_name + '/tree/' + encodeURIComponent(branch) +
                   (dir ? '/' + encodePath(dir) : ''));
                 window.Router.reload();
@@ -4783,7 +5300,7 @@
                   if (res && res.status >= 400) {
                     var m = '';
                     try { m = (JSON.parse(res.body) || {}).message || ''; } catch (e) {
-    try{window.__diagJs&&window.__diagJs("page-repo.js",e)}catch(__diagIgnored){}}
+    }
                     var e2 = new Error(m || ('HTTP ' + res.status));
                     e2.transient = isTransient(res.status, res.headers);
                     throw e2;
@@ -4805,7 +5322,7 @@
               UI.closeSheet();
               UI.toast(existed ? window.I18n.t("文件已更新") : window.I18n.t("文件已上传"));
               try { window.App.cacheDel('repo_' + repo.full_name); } catch (e) {
-    try{window.__diagJs&&window.__diagJs("page-repo.js",e)}catch(__diagIgnored){}}
+    }
               window.Router.go('/' + repo.full_name + '/tree/' + encodeURIComponent(branch) +
                 (dir ? '/' + encodePath(dir) : ''));
               window.Router.reload();
@@ -5069,6 +5586,17 @@
           };
         });
         window.bindRepoCards(b);
+
+        /* 首行 = 当前 ref 的 HEAD。只对这**一个**提交问状态：
+           /commits/{ref}/status 一次就够，逐行问等于 40 个请求、直接把额度打满。 */
+        var firstRow = b.querySelector('.list-row');
+        if (firstRow && window.RepoTools) {
+          window.RepoTools.headBadge(repo, ref).then(function (html) {
+            if (!html) return;
+            var main = firstRow.querySelector('.row-main');
+            if (main) main.insertAdjacentHTML('beforeend', html);
+          });
+        }
       }).catch(function (e) { var b = UI.$('#clist', box); if (b) b.innerHTML = UI.errorBox(e); });
     }
     return paint(false);
@@ -5093,11 +5621,23 @@
   }
 
   function tabRefs(repo, ctx, box, kind) {
-    box.innerHTML = '<div id="blist">' + UI.skeleton(5) + '</div>';
+    var label = kind === 'tags' ? window.I18n.t('标签') : window.I18n.t('分支');
+    /* 「管理」入口：新建 / 删除分支与标签都走 Git Data refs，
+       和「重命名 / 移动文件」用的是同一套接口，不产生额外的提交历史。 */
+    var manageBtn = '<div style="padding:12px 12px 0">' +
+      '<button class="btn block" id="refman">' + window.icon('gear', 15) +
+      ' ' + window.I18n.t('管理') + label + '</button></div>';
+
+    box.innerHTML = '<div id="blist">' + UI.skeleton(5) + '</div>' + manageBtn;
+    var mb = UI.$('#refman', box);
+    if (mb) mb.onclick = function () {
+      if (window.RepoTools) window.RepoTools.refsManage(repo);
+    };
+
     return window.API.get('/repos/' + repo.full_name + '/' + kind, { per_page: 100 }, { cache: 60000 }).then(function (r) {
       var list = r.data || [];
       var b = UI.$('#blist', box); if (!b) return;
-      if (!list.length) { b.innerHTML = UI.empty(kind === 'tags' ? 'tag' : 'git-branch', window.I18n.t('暂无') + (kind === 'tags' ? window.I18n.t('标签') : window.I18n.t('分支')), ''); return; }
+      if (!list.length) { b.innerHTML = UI.empty(kind === 'tags' ? 'tag' : 'git-branch', window.I18n.t('暂无') + label, ''); return; }
       b.innerHTML = '<div class="list">' + list.map(function (x) {
         var name = x.name;
         var isDefault = name === repo.default_branch;
@@ -5447,6 +5987,42 @@
         window.I18n.t(" 改为") + (repo.private ? window.I18n.t('公开') : window.I18n.t("私有")) + '</button>' : '') +
       '</div>' +
 
+      /* ---- 仓库分析（官方 traffic / stats / community / pages） ---- */
+      '<div class="section"></div>' +
+      '<div class="set-group-title">' + window.I18n.t('仓库分析') + '</div>' +
+      '<div class="card" style="padding:6px">' +
+      '<button class="list-row" id="x-traffic">' + window.icon('graph', 15) +
+      '<span class="row-main"><span class="row-title">' + window.I18n.t('流量分析') + '</span>' +
+      '<span class="row-desc">' + window.I18n.t('最近 14 天的浏览、克隆、来源站点与热门页面') + '</span></span>' +
+      window.icon('chevron-right', 16) + '</button>' +
+      '<button class="list-row" id="x-stats">' + window.icon('pulse', 15) +
+      '<span class="row-main"><span class="row-title">' + window.I18n.t('仓库统计') + '</span>' +
+      '<span class="row-desc">' + window.I18n.t('每周提交、提交时段分布、贡献者排行') + '</span></span>' +
+      window.icon('chevron-right', 16) + '</button>' +
+      '<button class="list-row" id="x-community">' + window.icon('people', 15) +
+      '<span class="row-main"><span class="row-title">' + window.I18n.t('社区健康度') + '</span>' +
+      '<span class="row-desc">' + window.I18n.t('README / 许可证 / 贡献指南等必备文件齐全度') + '</span></span>' +
+      window.icon('chevron-right', 16) + '</button>' +
+      '<button class="list-row" id="x-pages">' + window.icon('globe', 15) +
+      '<span class="row-main"><span class="row-title">GitHub Pages</span>' +
+      '<span class="row-desc">' + window.I18n.t('站点地址、发布来源与最近构建') + '</span></span>' +
+      window.icon('chevron-right', 16) + '</button>' +
+      '</div>' +
+
+      /* ---- 分支与安全 ---- */
+      '<div class="section"></div>' +
+      '<div class="set-group-title">' + window.I18n.t('分支与安全') + '</div>' +
+      '<div class="card" style="padding:6px">' +
+      '<button class="list-row" id="x-protect">' + window.icon('shield', 15) +
+      '<span class="row-main"><span class="row-title">' + window.I18n.t('分支保护 / 规则集') + '</span>' +
+      '<span class="row-desc">' + window.I18n.t('查看受保护分支的具体规则与 Rulesets') + '</span></span>' +
+      window.icon('chevron-right', 16) + '</button>' +
+      '<button class="list-row" id="x-refs">' + window.icon('git-branch', 15) +
+      '<span class="row-main"><span class="row-title">' + window.I18n.t('分支与标签管理') + '</span>' +
+      '<span class="row-desc">' + window.I18n.t('新建、删除分支和标签（走 Git Data，不产生提交历史）') + '</span></span>' +
+      window.icon('chevron-right', 16) + '</button>' +
+      '</div>' +
+
       (canEdit ? '<div class="section"></div>' +
         '<div class="set-group-title" style="color:var(--danger)">危险区域</div>' +
         '<div class="card" style="padding:14px">' +
@@ -5483,6 +6059,21 @@
       window.icon('link-external', 14) + window.I18n.t(" 在浏览器打开仓库设置</button></div>");
 
     // ---- 绑定 ----
+    (function () {
+      var X = window.RepoTools;
+      if (!X) return;
+      var bind = function (id, fn) {
+        var b = UI.$('#' + id, box);
+        if (b) b.onclick = fn;
+      };
+      bind('x-traffic', function () { X.traffic(repo); });
+      bind('x-stats', function () { X.stats(repo); });
+      bind('x-community', function () { X.community(repo); });
+      bind('x-pages', function () { X.pages(repo); });
+      bind('x-protect', function () { X.protection(repo); });
+      bind('x-refs', function () { X.refsManage(repo); });
+    })();
+
     var collabBtn = UI.$('#s-collab', box);
     if (collabBtn) collabBtn.onclick = function () {
       window.Router.go('/' + repo.full_name + '/collaborators');
@@ -5515,9 +6106,9 @@
           UI.loading(false);
           var full = (r.data && r.data.full_name) || repo.full_name;
           try { window.App.invalidate('/user/repos'); } catch (e) {
-    try{window.__diagJs&&window.__diagJs("page-repo.js",e)}catch(__diagIgnored){}}
+    }
           try { window.App.cacheDel('repo_' + repo.full_name); } catch (e) {
-    try{window.__diagJs&&window.__diagJs("page-repo.js",e)}catch(__diagIgnored){}}
+    }
           UI.toast(full === repo.full_name ? window.I18n.t('已保存') : window.I18n.t('已重命名'));
           if (full !== repo.full_name) window.Router.go('/' + full + '/settings');
           else window.Router.reload();
@@ -5559,13 +6150,13 @@
                 if (r && r.data) Object.keys(r.data).forEach(function (k) { repo[k] = r.data[k]; });
                 // 仓库对象和列表都缓存在内存里，不清掉的话刷新还会看到旧值
                 try { window.API.clearCache(); } catch (e) {
-    try{window.__diagJs&&window.__diagJs("page-repo.js",e)}catch(__diagIgnored){}}
+    }
                 try { window.App.clearPageCache(); } catch (e) {
-    try{window.__diagJs&&window.__diagJs("page-repo.js",e)}catch(__diagIgnored){}}
+    }
                 try { window.App.invalidate('/user/repos'); } catch (e) {
-    try{window.__diagJs&&window.__diagJs("page-repo.js",e)}catch(__diagIgnored){}}
+    }
                 try { window.App.invalidate('/search/repositories'); } catch (e) {
-    try{window.__diagJs&&window.__diagJs("page-repo.js",e)}catch(__diagIgnored){}}
+    }
                 UI.toast(next ? window.I18n.t("已改为私有") : window.I18n.t("已改为公开"));
                 window.Router.reload();
               }).catch(function (e) { UI.loading(false); UI.toast(window.I18n.t("修改失败：") + e.message); });
@@ -5586,9 +6177,9 @@
                 repo.archived = next;
                 if (r && r.data) Object.keys(r.data).forEach(function (k) { repo[k] = r.data[k]; });
                 try { window.API.clearCache(); } catch (e) {
-    try{window.__diagJs&&window.__diagJs("page-repo.js",e)}catch(__diagIgnored){}}
+    }
                 try { window.App.clearPageCache(); } catch (e) {
-    try{window.__diagJs&&window.__diagJs("page-repo.js",e)}catch(__diagIgnored){}}
+    }
                 UI.toast(next ? window.I18n.t("已归档") : window.I18n.t("已取消归档"));
                 window.Router.reload();
               }).catch(function (e) { UI.loading(false); UI.toast(window.I18n.t('操作失败：') + e.message); });
@@ -5644,9 +6235,9 @@
               window.API.del('/repos/' + repo.full_name).then(function () {
                 UI.loading(false);
                 try { window.App.invalidate('/user/repos'); } catch (e) {
-    try{window.__diagJs&&window.__diagJs("page-repo.js",e)}catch(__diagIgnored){}}
+    }
                 try { window.App.cacheDel('repo_' + repo.full_name); } catch (e) {
-    try{window.__diagJs&&window.__diagJs("page-repo.js",e)}catch(__diagIgnored){}}
+    }
                 UI.toast(window.I18n.t("仓库已删除"));
                 window.Router.go('/' + (window.Session.user ? window.Session.user.login : ''));
               }).catch(function (e) { UI.loading(false); UI.toast(window.I18n.t('删除失败：') + e.message); });
@@ -5697,13 +6288,13 @@
     var DELAY = 160;
     function fireInput(ta) {
       try { ta.dispatchEvent(new Event('input', { bubbles: true })); } catch (e) {
-    try{window.__diagJs&&window.__diagJs("page-repo.js",e)}catch(__diagIgnored){} }
+     }
     }
     function mount(pv, text, repoFull, opts) {
       try {
         window.MD.mount(pv, text, Object.assign({ repo: repoFull }, opts || {}));
       } catch (e) {
-    try{window.__diagJs&&window.__diagJs("page-repo.js",e)}catch(__diagIgnored){}
+    
         pv.innerHTML = '<div class="muted tiny">' + window.I18n.t('预览失败') + '</div>';
       }
       pv.setAttribute('data-src', text);
@@ -5746,7 +6337,7 @@
       var paint = function () {
         if (need) mount(pv, text, repoFull, opts);
         try { if (pv.scrollIntoView) pv.scrollIntoView({ block: 'nearest' }); } catch (e) {
-    try{window.__diagJs&&window.__diagJs("page-repo.js",e)}catch(__diagIgnored){} }
+     }
       };
       if (window.requestAnimationFrame) window.requestAnimationFrame(paint);
       else setTimeout(paint, 0);
@@ -5807,10 +6398,10 @@
             bodyEl.style.height = want + 'px';
             if (prev === 'auto') bodyEl.style.height = want + 'px';
           } catch (e) {
-    try{window.__diagJs&&window.__diagJs("page-repo.js",e)}catch(__diagIgnored){} /* 算不出来就交给 app.css 的 min-height 兜底 */ }
+     /* 算不出来就交给 app.css 的 min-height 兜底 */ }
         }
         var onVV = function () { try { fitBody(); } catch (e) {
-    try{window.__diagJs&&window.__diagJs("page-repo.js",e)}catch(__diagIgnored){}} };
+    } };
         bodyEl.addEventListener('input', onVV);
         window.addEventListener('resize', onVV);
         if (window.visualViewport && window.visualViewport.addEventListener) {
@@ -5883,7 +6474,7 @@
           syncLabelChips();
           fitRaf();               // 模板骨架塞进去后把框撑开
           try { window.LivePreview.fireInput(bodyEl); } catch (e) {
-    try{window.__diagJs&&window.__diagJs("page-repo.js",e)}catch(__diagIgnored){} } // 预览同步
+     } // 预览同步
           if (!quiet) UI.toast(window.I18n.t('已套用模板：') + t.name);
         }
         if (window.IssueTemplates) {
@@ -6641,7 +7232,7 @@
           }).then(function (repo) {
             UI.loading(false);
             try { window.App.invalidate('/user/repos'); } catch (e) {
-    try{window.__diagJs&&window.__diagJs("page-repo.js",e)}catch(__diagIgnored){}}
+    }
             UI.closeSheet();
             UI.toast(window.I18n.t("导入已开始，可在仓库页查看进度"));
             window.Router.go('/' + repo.full_name + '?importing=1');
@@ -6654,9 +7245,9 @@
         /** 创建/导入成功后：弹层展示仓库信息 + 克隆地址，再前往仓库 */
         function afterCreate(repo, name) {
           try { window.App.invalidate('/user/repos'); } catch (e) {
-    try{window.__diagJs&&window.__diagJs("page-repo.js",e)}catch(__diagIgnored){}}
+    }
           try { window.App.cacheDel('repo_' + repo.full_name); } catch (e) {
-    try{window.__diagJs&&window.__diagJs("page-repo.js",e)}catch(__diagIgnored){}}
+    }
           var full = repo.full_name || (owner + '/' + name);
           var url = repo.html_url || ('https://github.com/' + full);
           // sheet() 会整体替换 sheet-root，必须先收起当前弹层
@@ -6700,7 +7291,7 @@
     var p = map[kind] || ['', ''];
     ta.value = v.substring(0, s) + p[0] + sel + p[1] + v.substring(e);
     try { window.LivePreview.fireInput(ta); } catch (e) {
-    try{window.__diagJs&&window.__diagJs("page-repo.js",e)}catch(__diagIgnored){} }
+     }
     ta.focus();
     ta.selectionStart = s + p[0].length; ta.selectionEnd = s + p[0].length + sel.length;
   }
@@ -6712,11 +7303,11 @@
     if (s == null || s < 0) s = e = ta.value.length;
     ta.value = ta.value.substring(0, s) + text + ta.value.substring(e);
     try { window.LivePreview.fireInput(ta); } catch (e) {
-    try{window.__diagJs&&window.__diagJs("page-repo.js",e)}catch(__diagIgnored){} }
+     }
     var pos = s + text.length;
     ta.focus();
     try { ta.setSelectionRange(pos, pos); } catch (err) {
-    try{window.__diagJs&&window.__diagJs("page-repo.js",err)}catch(__diagIgnored){} }
+     }
   }
   window.insertAtCursor = insertAtCursor;
   /* ============================================================

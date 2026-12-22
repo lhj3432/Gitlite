@@ -10,7 +10,7 @@
   function L(key) {
     try { return (window.t && typeof window.t === 'function') ? window.t(key) : key; }
     catch (e) {
-    try{window.__diagJs&&window.__diagJs("page-user.js",e)}catch(__diagIgnored){} return key; }
+     return key; }
   }
 
   var USER_TABS = [
@@ -300,15 +300,18 @@ var ed = UI.$('#edit', host);
 
   function loadRelCache() {
     try { return window.Store.getJSON(REL_CACHE_KEY, {}) || {}; } catch (e) {
-    try{window.__diagJs&&window.__diagJs("page-user.js",e)}catch(__diagIgnored){} return {}; }
+     return {}; }
   }
 
   /** 单个仓库的最新版本时间；没发过版 / 查不动都返回 null（调用方退回 pushed_at） */
   function fetchReleaseTime(full) {
-    return window.API.get('/repos/' + full + '/releases', { per_page: 1 }, { cache: 60000 })
+    /* 用 /releases/latest：官方专门给「最新正式版」的端点，返回一个对象，
+       不像 /releases?per_page=1 那样裹在数组里（预发布/草稿的排序差异也由
+       服务端按官方口径算好了）。没发过版时它返回 404，正好落到下面的 catch。 */
+    return window.API.get('/repos/' + full + '/releases/latest', null, { cache: 60000 })
       .then(function (r) {
-        var rel = (r.data || [])[0];
-        if (!rel) return null;
+        var rel = r.data;
+        if (!rel || !rel.tag_name) return null;
         var best = Date.parse(rel.published_at || rel.created_at || '') || 0;
         var assets = rel.assets || [];
         for (var i = 0; i < assets.length; i++) {
@@ -357,7 +360,7 @@ var ed = UI.$('#edit', host);
 
   function saveRelCache(c) {
     try { window.Store.setJSON(REL_CACHE_KEY, c); } catch (e) {
-    try{window.__diagJs&&window.__diagJs("page-user.js",e)}catch(__diagIgnored){}}
+    }
   }
 
   /** 毫秒。times 里存的是数字，字段里是 ISO 串，两种都得认 */
@@ -1108,7 +1111,7 @@ var ed = UI.$('#edit', host);
             try {
               pre.innerHTML = (window.hljs ? hljs.highlightAuto(f.content || '', [f.language ? f.language.toLowerCase() : '']).value : U.esc(f.content));
             } catch (e) {
-    try{window.__diagJs&&window.__diagJs("page-user.js",e)}catch(__diagIgnored){} pre.textContent = f.content; }
+     pre.textContent = f.content; }
           }
         });
         UI.$$('[data-copy]', host).forEach(function (b) {
@@ -1168,19 +1171,16 @@ var ed = UI.$('#edit', host);
     onMenu: function () { window.Router.go('/settings'); },
     render: function (ctx, host) {
       if (!window.Session.isLogin) {
-        /* 未登录时也要能进两步验证器 —— 它不依赖 GitHub，
-           密钥存在本机、算法也在本机，登录与否跟它没关系。 */
         host.innerHTML = '<div class="page"><div class="card" style="padding:20px;text-align:center">' +
           '<div class="muted mb12">登录后查看你的仓库、Star 与动态</div>' +
           '<button class="btn primary block" id="lg">登录 GitHub</button></div>' +
           '<div class="section"></div>' +
           '<div class="set-group">' +
-            setRow('shield-check', window.I18n.t('两步验证器'), '/totp') +
-          '</div>' +
-          '<div class="section"></div>' +
-          '<div class="set-group"><button class="set-row" id="st">' + window.icon('gear', 16) + '<span class="k">应用设置</span>' + window.icon('chevron-right', 16) + '</button></div></div>';
+          '<button class="set-row" id="cc2"><span class="ico">' + window.icon('trash', 16) + '</span><span class="k">' + L('settings.cache') + '</span></button>' +
+          '<button class="set-row" id="st">' + window.icon('gear', 16) + '<span class="k">应用设置</span>' + window.icon('chevron-right', 16) + '</button></div></div>';
         UI.$('#lg', host).onclick = function () { window.Router.go('/login'); };
         UI.$('#st', host).onclick = function () { window.Router.go('/settings'); };
+        UI.$('#cc2', host).onclick = clearCacheSheet;
         return;
       }
       var me = window.Session.user;
@@ -1215,7 +1215,6 @@ var ed = UI.$('#edit', host);
         '</div>' +
         '<div class="section"></div>' +
         '<div class="set-group">' +
-          setRow('shield-check', L('settings.totp'), '/totp') +
           setRow('repo', L('me.repos'), '/' + u.login + '?tab=repos') +
           setRow('star', L('me.stars'), '/' + u.login + '?tab=stars') +
           setRow('issue-opened', L('me.issues'), '/issues/mine') +
@@ -1223,13 +1222,21 @@ var ed = UI.$('#edit', host);
           setRow('code-square', L('me.gists'), '/gists') +
           setRow('organization', L('me.orgs'), '/' + u.login + '?tab=orgs') +
           setRow('bell', L('me.notifications'), '/notifications') +
-          libRow() +
+          /* 数据概览排在「通知」正下方 —— 两者都是「看汇总」，放一起顺手；
+             API 配额这一项按用户要求整条删除，配额详情仍可在 设置 里看。 */
+          setRow('graph', L('me.overview'), '/stats') +
+          /* 最近动态：官方 /users/{login}/events/public，公开接口、无需额外权限。
+             和「通知」是一对——通知是「别人对我做了什么」，动态是「我做了什么」。 */
+          '<button class="set-row" id="myevents"><span class="ico">' + window.icon('pulse', 16) + '</span>' +
+          '<span class="k">' + window.I18n.t('最近动态') + '</span>' + window.icon('chevron-right', 16) + '</button>' +
         '</div>' +
         '<div class="section"></div>' +
         '<div class="set-group">' +
+          /* 清除缓存紧挨着「设置」上方：用户找它就是「我要去设置里收拾一下」，
+             放同一组里比另起一组更好找。 */
+          '<button class="set-row" id="clearcache"><span class="ico">' + window.icon('trash', 16) + '</span>' +
+          '<span class="k">' + L('settings.cache') + '</span></button>' +
           setRow('gear', L('me.settings'), '/settings') +
-          setRow('graph', L('me.overview'), '/stats') +
-          setRow('graph', L('settings.quota'), '/settings?tab=quota') +
         '</div>';
         // data-go 由 app.js 全局委托处理
         starCount(u.login).then(function (n) {
@@ -1246,6 +1253,12 @@ var ed = UI.$('#edit', host);
         if (ep) ep.onclick = function () { editProfile(u, paint); };
         var nr = UI.$('#newrepo', host);
         if (nr) nr.onclick = function () { window.newRepo(); };
+        var cc = UI.$('#clearcache', host);
+        if (cc) cc.onclick = clearCacheSheet;
+        var ev = UI.$('#myevents', host);
+        if (ev) ev.onclick = function () {
+          if (window.RepoTools) window.RepoTools.events(u.login);
+        };
         var ea = UI.$('#editavatar', host);
         if (ea) ea.onclick = function () {
           UI.confirm(window.I18n.t('更换头像'),
@@ -1294,51 +1307,59 @@ var ed = UI.$('#edit', host);
      这里按尾页反推总数：尾页满 100 则直接 *100，否则需要再取一次尾页。
      失败返回 null（界面显示 —）。 */
   function starCount(login) {
-    return window.API.get('/users/' + login + '/starred', { per_page: 100, page: 1 }, { cache: 300000 })
-      .then(function (r) {
-        var first = (r.data || []).length;
-        var lastUrl = r.link && r.link.last;
-        if (!lastUrl) return first;             // 只有一页
-        var m = String(lastUrl).match(/[?&]page=(\d+)/);
-        if (!m) return first;
-        var lastPage = +m[1];
-        if (lastPage <= 1) return first;
-        // 取尾页拿到最后一页的条目数，得出精确总数
-        return window.API.get('/users/' + login + '/starred', { per_page: 100, page: lastPage }, { cache: 300000 })
-          .then(function (r2) { return (lastPage - 1) * 100 + ((r2.data || []).length); })
-          .catch(function () { return (lastPage - 1) * 100; });
-      })
-      .catch(function () { return null; });
+    /* 优先 GraphQL：starredRepositories 的 totalCount 就是精确总数，一次查询。
+       老做法是「先取第一页拿 Link 里的最后一页页码，再取尾页数条目」——
+       两个请求，而且第一页要真下载 100 个仓库对象（几百 KB）只为算个数字。
+       未登录 / GraphQL 出错时原样退回老路径。 */
+    var gql = null;
+    try {
+      if (window.API && typeof window.API.graphql === 'function' && window.Session && window.Session.isLogin) {
+        gql = window.API.graphql(
+          'query($l:String!){user(login:$l){starredRepositories{totalCount}}}',
+          { l: String(login) }
+        ).then(function (d) {
+          var u = d && d.user;
+          if (!u || !u.starredRepositories) throw new Error('no data');
+          var n = u.starredRepositories.totalCount;
+          if (typeof n !== 'number' || n < 0) throw new Error('no count');
+          return n;
+        });
+      }
+    } catch (e) { gql = null; }
+
+    var rest = function () {
+      return window.API.get('/users/' + login + '/starred', { per_page: 100, page: 1 }, { cache: 300000 })
+        .then(function (r) {
+          var first = (r.data || []).length;
+          var lastUrl = r.link && r.link.last;
+          if (!lastUrl) return first;             // 只有一页
+          var m = String(lastUrl).match(/[?&]page=(\d+)/);
+          if (!m) return first;
+          var lastPage = +m[1];
+          if (lastPage <= 1) return first;
+          // 取尾页拿到最后一页的条目数，得出精确总数
+          return window.API.get('/users/' + login + '/starred', { per_page: 100, page: lastPage }, { cache: 300000 })
+            .then(function (r2) { return (lastPage - 1) * 100 + ((r2.data || []).length); })
+            .catch(function () { return (lastPage - 1) * 100; });
+        });
+    };
+
+    if (!gql) return rest().catch(function () { return null; });
+    return gql['catch'](rest).catch(function () { return null; });
   }
 
-  /* 应用库入口。
-     跟旁边几行的差别是右侧多一枚数字角标：有几个应用可更新就写几。
-     应用库藏在二级页里，不给提示的话更新永远不会被发现 —— 这正是
-     「明明有更新、主界面一点动静都没有」的原因。
-
-     角标先按本地台账画（秒回，不发请求），渲染完再让 LibBadge 静默
-     查一轮；查出新结果就只改这一枚角标，不整页重画。 */
-  function libRow() {
-    var n = (window.LibBadge && window.LibBadge.count) ? window.LibBadge.count() : 0;
-    // 角标元素始终渲染，没更新时只是隐藏 —— 不然静默查出新结果后
-    // 无处安放（原本没这个元素，insert 要找父节点，不如开关 display）
-    var badge = '<span class="lib-badge" style="flex:none;min-width:18px;height:18px;'
-      + 'padding:0 6px;border-radius:9px;background:var(--danger,#e5534b);color:#fff;'
-      + 'font-size:11px;line-height:18px;text-align:center;font-weight:600;'
-      + (n > 0 ? '' : 'display:none') + '">' + (n > 0 ? n : '') + '</span>';
-    setTimeout(function () {
-      if (!window.LibBadge || !window.LibBadge.refresh) return;
-      window.LibBadge.refresh(6 * 3600 * 1000).then(function (m) {
-        var el = document.querySelector('.lib-badge');
-        if (!el) return;
-        if (m > 0) { el.textContent = m; el.style.display = ''; }
-        else { el.style.display = 'none'; }
-      });
-    }, 400);
-    return '<button class="set-row" data-p="/library">'
-      + '<span class="ico">' + window.icon('package', 16) + '</span>'
-      + '<span class="k">应用库</span>' + badge
-      + window.icon('chevron-right', 16) + '</button>';
+  /* 「我的」页的「清除缓存」：确认 → App.clearAllData() → 提示。
+   * 文案要把「保留什么」说清楚，否则用户不敢点 —— 以前只说「清除缓存」，
+   * 没人知道会不会把登录和设置一起清掉。 */
+  function clearCacheSheet() {
+    UI.confirm(window.I18n.t('清除缓存'),
+      window.I18n.t("清除接口缓存、页面缓存、译文缓存、搜索历史、图片缓存等「用起来才攒的」数据；登录状态和所有设置项都会保留。"),
+      window.I18n.t('清除')).then(function (ok) {
+      if (!ok) return;
+      try { window.App.clearAllData(); } catch (e) {
+      }
+      UI.toast(window.I18n.t("缓存已清除，登录状态与设置已保留"));
+    });
   }
 
   function setRow(icon, label, path) {    return '<button class="set-row" data-p="' + U.esc(path) + '"><span class="ico">' + window.icon(icon, 16) + '</span>' +
@@ -1460,7 +1481,7 @@ var ed = UI.$('#edit', host);
   function langText() {
     var p = '';
     try { if (window.I18n && window.I18n.pref) p = window.I18n.pref() || ''; } catch (e) {
-    try{window.__diagJs&&window.__diagJs("page-user.js",e)}catch(__diagIgnored){}}
+    }
     if (p === 'en') return L('settings.lang.en');
     if (p === 'zh') return L('settings.lang.zh');
     return L('settings.lang.auto');
@@ -1488,7 +1509,6 @@ var ed = UI.$('#edit', host);
           'glass') +
         setItem('typography', L('settings.codeFont'), (s.codeFont || 13) + 'px', 'font') +
         setItem('download', window.I18n.t('下载保存位置'), dlDirText(), 'dldir') +
-        setItem('trash', window.I18n.t('清理错误日志'), window.I18n.t('立即清理'), 'dlclean') +
         setItem('device-desktop', window.I18n.t('当前形态'), window.App.deviceSummary(), 'device') +
         setItem('home', L('settings.startTab'), { home: L('settings.startTab.home'), notifications: L('settings.startTab.notifications'), explore: L('settings.startTab.explore'), profile: L('settings.startTab.profile') }[s.startTab], 'start') +
         '</div>' +
@@ -1499,20 +1519,6 @@ var ed = UI.$('#edit', host);
           反而让设置页变成一大片灰字。iOS风格 / 启动页 这两项本身已经有开关状态
           和当前取值写着（「开启：底栏是悬浮的磨砂胶囊」/「首页」），看得懂就不用注。
         */
-        /*
-          这里原本还有一行「后台显示动态码」开关，下面跟着一段 .totp-set-note 说明。
-          按用户要求整块删掉了 —— 动态码上线通知栏本来就是加两步验证器时
-          一起做的事，不该让用户再去设置里找个开关打开它。
-
-          现在的行为（代码里已无开关可查）：
-            · 默认就是开启的（TotpService.isEnabled 的默认值已改为 true）
-            · 有账户时才挂通知；一个账户都没有的时候不占通知栏
-            · 回到 App 前台自动收起，退到后台再挂出来
-        */
-        '<div class="section"></div>' +
-        '<div class="set-group">' +
-        setItem('shield-check', L('settings.totp'), totpCountText(), 'totp') +
-        '</div>' +
 
         /*
           ═══ 这一块原来放的是「通知栏提醒」 ═══
@@ -1537,25 +1543,9 @@ var ed = UI.$('#edit', host);
         */
         '<div class="section"></div>' +
         '<div class="set-group">' +
-        setItem('book', L('settings.guide'), (window.Onboarding && window.Onboarding.isDone()) ? L('settings.guide.done') : L('settings.guide.todo'), 'guide') +
-        setItem('history', L('settings.guideReset'), (window.Onboarding && window.Onboarding.isDone()) ? L('settings.guideReset.can') : L('settings.guideReset.no'), 'guideReset') +
-        '</div>' +
-        /*
-          这里原本挂着一大段 .set-note，写的是「十步带你认全顶栏、底栏、搜索、探索和
-          设置里的关键开关。看完或跳过之后不会再自动弹出：新手指导是现在立刻再看一遍，
-          重置新手引导是抹掉「已看过」的记录，下次打开 App 时自动重播。」
-          按用户要求删掉了。
-
-          说明性正文挪走之后，这两行的区别靠**行尾的取值**就能看出来：
-            新手指导     已完成 / 未开始     —— 描述「看没看过」的状态
-            重置新手引导  可重置 / 已是初始状态 —— 描述「还能不能重置」的操作空间
-          「新手指导」点下去是立刻重播（引导会真跑起来，本身就是最好的说明），
-          「重置新手引导」点下去只清记录，toast 会说明下次打开自动播。
-        */
-        '<div class="section"></div>' +
-        '<div class="set-group">' +
+        /* 「清除缓存」按用户要求挪到「我的」页、设置按钮正上方（见 P.profile）——
+           它其实不是「设置」，是个动作；放在一屏都是取值项的设置页里反而扎眼。 */
         setItem('graph', L('settings.quota'), '', 'quota') +
-        setItem('trash', L('settings.cache'), '', 'cache') +
         '</div>' +
         '<div class="section"></div>' +
         '<div class="set-group">' +
@@ -1563,10 +1553,10 @@ var ed = UI.$('#edit', host);
         '</div>' +
         '<div class="section"></div>' +
         '<div class="set-group">' +
-        setItem('sync', L('settings.update'), ver, 'update') +
+        /* 按用户要求删除了「检查更新」这一行（连同它下面解释版本号规则的说明）：
+           本版 App 不再检测更新，设置里也不该留一个点了没用的入口。 */
         setItem('info', L('settings.about'), ver, 'about') +
         '</div>' +
-        '<div class="set-note">' + L('settings.note.version') + '</div>' +
         '<div class="section"></div>' +
         (window.Session.isLogin ?
           /* 用着内置令牌时也要给「登录」入口 —— 否则用户没法换成自己的
@@ -1603,35 +1593,11 @@ var ed = UI.$('#edit', host);
             { key: '15', label: window.I18n.t("大（15px）"), icon: 'typography' },
             { key: '17', label: window.I18n.t("特大（17px）"), icon: 'typography' }
           ], String(s.codeFont), function (v) { window.Store.set('codeFont', +v); if (window.App && window.App.applyCodeFont) window.App.applyCodeFont(); UI.toast(window.I18n.t("已调整")); window.Router.reload(); });
-          /* 重新看一遍新手引导。restart() 会先把「已看过」的状态清掉，
-             这样引导中途退出、下次打开也不会被当成「已看过」而不弹。*/
-          if (k === 'guide') return window.Onboarding ? window.Onboarding.restart() : UI.toast(window.I18n.t('当前版本不支持'));
-          /* 重置：只抹记录，不立刻播。抹完把本行刷成「已是初始状态」，
-             用户能当场确认生效 —— 否则点一下什么都没变，会以为坏了。 */
-          if (k === 'guideReset') {
-            if (!window.Onboarding) return UI.toast(window.I18n.t('当前版本不支持'));
-            if (!window.Onboarding.isDone()) return UI.toast(window.I18n.t("已经是初始状态，下次打开会自动播放"));
-            window.Onboarding.reset();
-            UI.toast(window.I18n.t("已重置，下次打开 App 会自动重新播放引导"));
-            window.Router.reload();
-            return;
-          }
           if (k === 'dldir') return dlDirSheet();
-          if (k === 'dlclean') {
-            UI.confirm(window.I18n.t('清理错误日志'),
-              window.I18n.t('只删除「错误日志-日期.txt」这类自动日志（含 App 私有与 Download 里下载中镜像的同名文件）；手动保存的「错误日志导出-日期.txt」、分享副本、以及你下载的 APK/zip 等文件都不会动。删除后不可恢复。')).then(function (yes) {
-              if (!yes) return;
-              var n = 0;
-              try { if (window.Native && Native.clearLogFilesNow) n = Native.clearLogFilesNow(); } catch (e) {
-            try{window.__diagJs&&window.__diagJs("page-user.js",e)}catch(__diagIgnored){}}
-              UI.toast(n > 0 ? window.I18n.t('已清理 ') + n + window.I18n.t(' 个日志文件') : window.I18n.t('没有可清理的日志'));
-            });
-            return;
-          }
           if (k === 'device') {
             var info = {};
             try { if (window.NativeBridge && window.NativeBridge.deviceInfo) info = JSON.parse(window.NativeBridge.deviceInfo() || '{}') || {}; } catch (e) {
-    try{window.__diagJs&&window.__diagJs("page-user.js",e)}catch(__diagIgnored){}}
+    }
             return UI.toast(window.I18n.t('设备识别：') + window.App.deviceSummary() +
               (info.screenWidthDp ? '（' + info.screenWidthDp + '×' + info.screenHeightDp + 'dp）' : ''));
           }
@@ -1643,14 +1609,6 @@ var ed = UI.$('#edit', host);
           ], s.startTab, function (v) { window.Store.set('startTab', v); window.Router.reload(); });
           if (k === 'lang') { if (window.I18n && window.I18n.chooseSheet) return window.I18n.chooseSheet(); return UI.toast(window.I18n.t('当前版本不支持')); }
           if (k === 'quota') return quota(host);
-          if (k === 'totp') return window.Router.go('/totp');
-          if (k === 'cache') {
-            window.API.clearCache(); window.App.clearPageCache();
-            try { if (window.NativeBridge && NativeBridge.clearCache) NativeBridge.clearCache(); } catch (e) {
-    try{window.__diagJs&&window.__diagJs("page-user.js",e)}catch(__diagIgnored){}}
-            UI.toast(window.I18n.t("缓存已清除"));
-          }
-          if (k === 'update') return window.Updater ? window.Updater.manualCheck() : UI.toast(window.I18n.t('当前版本不支持在线检查'));
           if (k === 'about') return about();
         };
       });
@@ -1686,7 +1644,7 @@ var ed = UI.$('#edit', host);
     if (!S || !S.isLogin) { cb(); return; }
     var emb = '';
     try { emb = (window.EMBEDDED_TOKEN || '').trim(); } catch (e) {
-    try{window.__diagJs&&window.__diagJs("page-user.js",e)}catch(__diagIgnored){}}
+    }
     if (S.token && S.token === emb) { cb(); return; }   // 内置那份不用登记
     /*
       必须重新拉一次身份再登记，**不能**拿内存里的 S.user 直接补。
@@ -1702,7 +1660,7 @@ var ed = UI.$('#edit', host);
       try {
         if (r && r.data && r.data.login) { S.user = r.data; S.register(r.data); }
       } catch (e) {
-    try{window.__diagJs&&window.__diagJs("page-user.js",e)}catch(__diagIgnored){}}
+    }
       cb();
     }).catch(function () { cb(); });
   }
@@ -1714,7 +1672,7 @@ var ed = UI.$('#edit', host);
   function renderAccountSheet() {
     var list = [];
     try { list = window.Session.refreshAccounts() || []; } catch (e) {
-    try{window.__diagJs&&window.__diagJs("page-user.js",e)}catch(__diagIgnored){} list = []; }
+     list = []; }
 
     var curLogin = (window.Session.user && window.Session.user.login) || '';
     var onBuiltin = window.Session.usingEmbedded;
@@ -1774,7 +1732,7 @@ var ed = UI.$('#edit', host);
             if (!ok) return;
             var done = false;
             try { done = window.Session.removeAccount(login); } catch (err) {
-    try{window.__diagJs&&window.__diagJs("page-user.js",err)}catch(__diagIgnored){} done = false; }
+     done = false; }
             if (!done) { UI.toast(window.I18n.t("删除失败")); return; }
             UI.toast(window.I18n.t('已删除'));
             renderAccountSheet();     // 重画弹层，列表要跟着变
@@ -1812,10 +1770,10 @@ var ed = UI.$('#edit', host);
           if (!ok) return;
           var remembered = false;
           try { remembered = window.Session.clear(); } catch (e) {
-    try{window.__diagJs&&window.__diagJs("page-user.js",e)}catch(__diagIgnored){}}
+    }
           window.App.clearPageCache();
           try { window.App.updateBadge(); } catch (e) {
-    try{window.__diagJs&&window.__diagJs("page-user.js",e)}catch(__diagIgnored){}}
+    }
           UI.closeSheet();
           UI.toast(remembered ? window.I18n.t("已退出，账号已保留") : window.I18n.t("已退出（本机未能记住该账号）"));
           window.Router.replace('/login');
@@ -1837,7 +1795,7 @@ var ed = UI.$('#edit', host);
         ? window.Session.switchToBuiltin()
         : (tokenHint ? window.Session.switchToToken(tokenHint) : window.Session.switchTo(login));
     } catch (e) {
-    try{window.__diagJs&&window.__diagJs("page-user.js",e)}catch(__diagIgnored){} ok = false; }
+     ok = false; }
     if (!ok) { UI.toast(window.I18n.t("切换失败：本机未能换到该账号的令牌")); return; }
 
     UI.loading && UI.loading(true);
@@ -1859,15 +1817,15 @@ var ed = UI.$('#edit', host);
       if (!builtin && login && got && got !== login) {
         /* 删掉绑错的那条，再把当前令牌登记到真实 login 下 —— 就地自愈 */
         try { window.Session.removeAccount(login); } catch (e) {
-    try{window.__diagJs&&window.__diagJs("page-user.js",e)}catch(__diagIgnored){} }
+     }
         fixed = true;
       }
       if (r && r.data && typeof r.data === 'object') {
         window.Session.user = r.data;
         try { window.Session.register(r.data); } catch (e) {
-    try{window.__diagJs&&window.__diagJs("page-user.js",e)}catch(__diagIgnored){}}
+    }
         try { window.Store.set('lastUser', r.data.login); } catch (e) {
-    try{window.__diagJs&&window.__diagJs("page-user.js",e)}catch(__diagIgnored){}}
+    }
       }
       UI.closeSheet();
 
@@ -1907,13 +1865,13 @@ var ed = UI.$('#edit', host);
       if (window.NativeBridge && typeof window.NativeBridge.getDownloadDir === 'function') {
         var o = JSON.parse(window.NativeBridge.getDownloadDir() || '{}') || {};
         var custom = o.mode === 'custom';
-        return { root: o.root || 'githup', path: o.path || 'Download/githup',
+        return { root: o.root || 'GitLite', path: o.path || 'Download/GitLite',
                  label: o.label || '', mode: o.mode || 'download', custom: custom,
                  isDefault: o.isDefault !== false, has: true };
       }
     } catch (e) {
-    try{window.__diagJs&&window.__diagJs("page-user.js",e)}catch(__diagIgnored){}}
-    return { root: 'githup', path: 'Download/githup', label: '',
+    }
+    return { root: 'GitLite', path: 'Download/GitLite', label: '',
              mode: 'download', custom: false, isDefault: true, has: false };
   }
   function dlDirText() { return dlDirInfo().path; }
@@ -1933,14 +1891,14 @@ var ed = UI.$('#edit', host);
           '</span><span class="v">' + window.I18n.t('系统文件选择器') + '</span></button>' +
         '<button class="set-row" id="dldir-reset">' +
           window.icon('history', 16) + '<span class="k">' + window.I18n.t('恢复默认') +
-          '</span><span class="v">Download/githup</span></button>' +
+          '</span><span class="v">Download/GitLite</span></button>' +
       '</div>' +
       '<div class="section"></div>' +
       '<div class="field"><label>' + window.I18n.t('或：改用 Download/ 下的文件夹名') + '</label>' +
       '<input class="input" id="dldir-name" type="text" maxlength="32" ' +
-        'placeholder="githup" value="' + U.esc(info.custom || info.isDefault ? '' : info.root) + '">' +
+        'placeholder="GitLite" value="' + U.esc(info.custom || info.isDefault ? '' : info.root) + '">' +
       '<div class="muted tiny" style="margin-top:8px;line-height:1.55">' +
-        window.I18n.t('留空即回到 Download/githup。只允许单层文件夹名；斜杠、句点和控制字符会被去掉，最长 32 字。改位置前的旧文件仍留在原文件夹。') +
+        window.I18n.t('留空即回到 Download/GitLite。只允许单层文件夹名；斜杠、句点和控制字符会被去掉，最长 32 字。改位置前的旧文件仍留在原文件夹。') +
       '</div></div>';
     UI.sheet({
       title: window.I18n.t('下载保存位置'), body: body,
@@ -1955,7 +1913,7 @@ var ed = UI.$('#edit', host);
         function save(v) {
           if (!info.has) { UI.toast(window.I18n.t('当前环境不支持')); return; }
           try { window.NativeBridge.setDownloadDir(v); } catch (e) {
-    try{window.__diagJs&&window.__diagJs("page-user.js",e)}catch(__diagIgnored){}}
+    }
           UI.closeSheet();
           window.Router.reload();
           UI.toast(window.I18n.t('下载位置已保存'));
@@ -1973,7 +1931,7 @@ var ed = UI.$('#edit', host);
               UI.toast(window.I18n.t('当前环境不支持'));
             }
           } catch (e) {
-    try{window.__diagJs&&window.__diagJs("page-user.js",e)}catch(__diagIgnored){}}
+    }
         };
         if (input) input.onkeydown = function (e) {
           if (e.key === 'Enter') { e.preventDefault(); save(input.value); }
@@ -1995,8 +1953,7 @@ var ed = UI.$('#edit', host);
    * 二选一的东西弹层是多一步。data-s 仍走同一套事件绑定，多带一个 data-on。
    */
   function switchItem(icon, label, note, key, onOverride) {
-    /* onOverride 给了就用它，没给就按「iOS风格」的开关算。
-       两步验证的后台通知用的是另一个开关状态，不能跟玻璃混在一起。 */
+    /* onOverride 给了就用它，没给就按「iOS风格」的开关算。 */
     var on = (onOverride === undefined) ? window.App.navGlass() : !!onOverride;
     return '<button class="set-row" data-s="' + key + '" data-on="' + (on ? '1' : '0') + '">' +
       '<span class="ico">' + window.icon(icon, 16) + '</span>' +
@@ -2004,29 +1961,6 @@ var ed = UI.$('#edit', host);
       (note ? '<span class="set-sub">' + U.esc(note) + '</span>' : '') + '</span>' +
       '<span class="switch' + (on ? ' on' : '') + '"><span class="knob"></span></span></button>';
   }
-
-  /* ---------- 两步验证器在设置页里的两个辅助 ---------- */
-
-  /** 已保存的账户数，显示在设置页那一行的右侧 */
-  function totpCountText() {
-    try {
-      var raw = window.Store.get('totp_accounts');
-      var arr = raw ? (typeof raw === 'string' ? JSON.parse(raw) : raw) : [];
-      if (!Array.isArray(arr) || !arr.length) return window.I18n.t('未添加');
-      return arr.length + window.I18n.t(' 个账户');
-    } catch (e) {
-    try{window.__diagJs&&window.__diagJs("page-user.js",e)}catch(__diagIgnored){} return window.I18n.t('未添加'); }
-  }
-
-  /*
-    这里原本还有 totpBgOn() / totpBgHint() / toggleTotpBg() 三个函数，供设置页那行
-    「后台显示动态码」开关使用。开关整块删掉之后它们没有调用方了，一并清掉。
-
-    后台通知现在由原生侧自己管：TotpService 默认开启，有账户才挂通知，
-    回到 App 前台自动收起。前端不需要再读/写这个状态，也就不需要
-    NativeBridge.totpBackgroundEnabled / totpSetBackground 这两个接口了
-    （原生侧的实现留着，不影响 —— 日后再要开关时不用重写）。
-  */
 
   function quota(host) {
     window.API.rateLimit().then(function (r) {
@@ -2053,13 +1987,13 @@ var ed = UI.$('#edit', host);
         v = String(window.NativeBridge.appVersion() || '');
       }
     } catch (e) {
-    try{window.__diagJs&&window.__diagJs("page-user.js",e)}catch(__diagIgnored){}}
+    }
     if (!v) {
       try { if (window.Native && window.Native.appVersion) v = String(window.Native.appVersion() || ''); } catch (e) {
-    try{window.__diagJs&&window.__diagJs("page-user.js",e)}catch(__diagIgnored){}}
+    }
     }
     if (!v) { try { v = String(window.API.appVersion() || ''); } catch (e) {
-    try{window.__diagJs&&window.__diagJs("page-user.js",e)}catch(__diagIgnored){}} }
+    } }
     return v.replace(/^v/i, '') || '1.1.2';
   }
 
@@ -2078,307 +2012,47 @@ var ed = UI.$('#edit', host);
         if (s.length >= 40) return s;
       }
     } catch (e) {
-    try{window.__diagJs&&window.__diagJs("page-user.js",e)}catch(__diagIgnored){}}
+    }
     return '';
   }
 
   /** 保留旧名，内部几处调用仍指同一个东西 */
   function certShort() { return certSha(); }
 
-  /** 这些是作者自己的信息，改这一处就行 */
-  var ME = {
-    qq: '806894257',
-    /* 加群链接用官方的 qm.qq.com 分享链接，不要用 mqqapi:// 那套老 scheme：
-     * 1) mqqapi:// 是自定义 scheme，openExternal 里那条 CATEGORY_BROWSABLE
-     *    会把能接它的 App 全过滤掉，结果就是 startActivity 抛
-     *    ActivityNotFoundException，前端只看到「无法打开链接」；
-     * 2) 新版 QQ 也不再认 show_pslcard 这个老接口。
-     * 用 https 链接无论装没装 QQ 都有人接：装了会跳 QQ 加群页，没装会
-     * 打开 qm.qq.com 的网页版引导页。
-     */
-    qqUrl: 'https://qm.qq.com/q/pFkpHXKCCk',
-    repo: 'https://github.com/Buwrt/githup',
-    issues: 'https://github.com/Buwrt/githup/issues',
-    tips: 'https://github.com/Buwrt/githup/blob/main/TIPS.md'
-  };
-
-  /** 打开外链：优先交给原生（用浏览器打开），没有原生桥就新窗口 */
-  function openLink(url) {
-    try {
-      if (window.NativeBridge && typeof NativeBridge.openExternal === 'function') {
-        NativeBridge.openExternal(url);
-        return;
-      }
-    } catch (e) {
-    try{window.__diagJs&&window.__diagJs("page-user.js",e)}catch(__diagIgnored){}}
-    window.open(url, '_blank');
-  }
-
-  /** 复制文本（QQ 群号这类） */
-  function copyText(t) { if (window.UI && UI.copy) UI.copy(t); }
+  /* 原来这里有一组作者信息（QQ 群、项目主页、问题反馈、TIPS 链接）以及
+     配套的 openLink / copyText 两个小工具。「关于」页按前面的要求精简成
+     只留版本信息之后，这个对象和两个函数都已经没有任何调用方 —— 留着只会
+     把「项目主页」这类已经不再维护的地址继续摆在那儿，一并删掉。 */
 
   /**
-   * 「关于 githup」—— 介绍这款软件。
+   * 「关于 GitLite」—— 介绍这款软件。
    *
    * 之前这里点了没反应：函数里用了 `ver`，而那是设置页 render 里的局部变量，
    * 在这里根本不存在，一点就抛 ReferenceError，整段弹层都建不出来。
    * 现在版本号统一由 appVer() 取，不依赖任何外部局部变量。
    */
+  /* 关于页：按用户要求只保留「基础版本信息」。
+     原来那一页堆了开源地址、QQ 群、赞赏码、反馈入口、源码指纹 / 签名指纹表、
+     错误日志入口和一整段说明文字 —— 全部去掉，现在只有应用名、版本号、包名。 */
   function about() {
-    var appUrl = 'githup://' + ME.qq + '/v' + appVer();
-    var row = function (id, icon, k, v) {
-      return '<button class="set-row" data-ab="' + id + '"><span class="ico">' + window.icon(icon, 16) + '</span>' +
-        '<span class="k">' + k + '</span>' +
-        (v ? '<span class="muted tiny" style="margin-left:auto">' + U.esc(v) + '</span>' : '') + '</button>';
+    var row = function (k, v) {
+      return '<div class="set-row">' +
+        '<span class="k">' + U.esc(k) + '</span>' +
+        '<span class="muted tiny" style="margin-left:auto">' + U.esc(v) + '</span></div>';
     };
-
-    /**
-     * 指纹行：完整值 + 复制按钮。
-     *
-     * 拿不到值就明说「未生成 / 无法读取」，绝不截断成省略号 ——
-     * 指纹被截断就没法跟官方公布的比对了，给一半等于没给。
-     *
-     * 直接复用 Release 详情页那套表格渲染（window.Fingerprints），
-     * 两处同一个实现、同一张表，不会再各写一份而对不上。
-     */
-    var fpRow = function (kind, val) {
-      val = String(val || '').toLowerCase();
-      var shown = val || (kind.indexOf(window.I18n.t("源码")) >= 0 ? window.I18n.t("未生成") : window.I18n.t("无法读取"));
-      return '<div class="fp-item">' +
-        '<span class="fp-kind">' + U.esc(kind) + '</span>' +
-        '<code class="fp-val">' + U.esc(shown) + '</code>' +
-        (val ? '<button class="fp-copy" data-fp="' + U.esc(val) + '" ' +
-               'title="' + window.I18n.t("复制这枚指纹") + '">' + window.icon('copy', 14) + '</button>' : '') +
-        '</div>';
-    };
-
-    /** 把两条指纹交给共享渲染器，画成和 Release 详情页一模一样的表格 */
-    var fpTable = function (srcSha, certSha256) {
-      var items = [
-        { kind: window.I18n.t("源码指纹（源码快照 SHA-256）"), val: String(srcSha || '').toLowerCase() },
-        { kind: window.I18n.t("签名指纹（证书 SHA-256）"), val: String(certSha256 || '').toLowerCase() }
-      ];
-      if (window.Fingerprints && window.Fingerprints.cardHtml) {
-        return window.Fingerprints.cardHtml(items,
-          window.I18n.t("点最右列按钮复制。在仓库里跑 ") +
-          window.I18n.t("<code>python3 tools/gen-srcfingerprint.py --check</code> 比对源码指纹；") +
-          window.I18n.t("签名指纹应与官方发布的一致，不一致说明这个包被人重新打包过。") +
-          window.I18n.t("这张表与 Release 详情页「校验信息」完全相同。"));
-      }
-      /* page-detail.js 万一没加载：退回逐行渲染，至少值还是完整的 */
-      return items.map(function (it) { return fpRow(it.kind, it.val); }).join('');
-    };
-
     UI.sheet({
-      title: window.I18n.t("关于 githup"),
+      title: window.I18n.t("关于 GitLite"),
       body:
-        '<div class="center" style="padding:12px 0 6px">' +
+        '<div class="center" style="padding:14px 0 8px">' +
         '<div style="display:flex;justify-content:center;color:var(--fg)">' + window.icon('mark-github', 52) + '</div>' +
-        '<div style="font-size:20px;font-weight:600;margin-top:12px">githup</div>' +
-        '<div class="muted tiny" style="margin-top:4px">版本 ' + U.esc(appVer()) + ' · Android 上的 GitHub 客户端</div>' +
-        '<div class="muted tiny" style="margin-top:2px">把手里的 GitHub 装进口袋</div>' +
+        '<div style="font-size:20px;font-weight:600;margin-top:12px">GitLite</div>' +
+        '<div class="muted tiny" style="margin-top:4px">v' + U.esc(appVer()) + '</div>' +
         '</div>' +
-
-        '<div class="muted" style="font-size:13px;line-height:1.8;margin-top:14px">' +
-        window.I18n.t("一个轻量的第三方 GitHub 客户端：浏览仓库与代码、读 Issue 和 PR、看 Actions 构建、") +
-        window.I18n.t("发 Release、上传文件，乃至让 GitHub Actions 在云端替你打包 Android 应用。") +
-        '<br><br>' +
-        window.I18n.t("整个界面是一套纯前端单页应用跑在 WebView 里，原生层只做网页做不到的事 —— ") +
-        window.I18n.t("绕过跨域发请求、调系统文件选择器、上传二进制、下载 APK 并拉起安装器。") +
-        window.I18n.t("所以它体积很小，却在手机上把 GitHub 该有的都补齐了。") +
-        '</div>' +
-
         '<div class="section"></div>' +
         '<div class="set-group">' +
-        row('repo', 'repo', window.I18n.t("开源地址"), 'Buwrt/githup') +
-        row('qq', 'comment-discussion', window.I18n.t("QQ 群"), ME.qq) +
-        row('tips', 'heart', window.I18n.t('赞赏支持'), window.I18n.t("微信 / 支付宝")) +
-        row('issues', 'bug', window.I18n.t("反馈问题"), '') +
-        '</div>' +
-
-        '<div class="section"></div>' +
-        '<div class="set-group">' +
-        row('update', 'sync', window.I18n.t('检查更新'), 'v' + appVer()) +
-        row('errlog', 'bug', window.I18n.t("下载错误日志"), '') +
-        '</div>' +
-
-        /* 源码指纹 + 签名指纹：让人能核对「手上这个包到底是不是官方那份」。
-         *
-         * 版本号相同的两个包，光看 v1.1.5 分不出谁是谁 —— 出过这么一回事：
-         * tag 停在旧提交、APK 却是新代码。现在把两条指纹摆出来，
-         * 仓库里跑一遍 tools/gen-srcfingerprint.py 对一下就知道。
-         *
-         * 这里用**完整值 + 一键复制**，与 Release 详情页的「校验信息」区块
-         * 是同一套（同一份数据、同一个 .fp-card 样式）。
-         *
-         * 以前这里是「前 16 位 + 省略号」，而 Release 页显示完整 64 位，
-         * 两处看着像两个不同的东西，用户根本没法拿它去比对 ——
-         * 指纹这种东西截断就等于废掉，必须整段给出来。
-         *
-         * 两条的取值：
-         *   源码指纹 —— api.js 里的 SRC_SHA256，构建时由
-         *     tools/gen-srcfingerprint.py 遍历源码算出并烙进包里；
-         *   签名指纹 —— 走原生层读系统给的安装包签名，拿不到就不显示，
-         *     编一个假的比不显示更有害。 */
-        '<div class="card fp-card">' +
-        fpTable((window.API && window.API.SRC_SHA256) ? window.API.SRC_SHA256 : '', certSha()) +
-        '</div>' +
-
-        '<div class="set-note">' +
-        window.I18n.t("本应用为个人学习用途的第三方客户端，与 GitHub, Inc. 无任何隶属关系。") +
-        window.I18n.t("所有数据均通过 GitHub 官方公开 API 获取，访问令牌只保存在你的设备本机、不会上传到任何服务器。") +
-        window.I18n.t("图标取自 GitHub Octicons（MIT），代码高亮基于 highlight.js（BSD），Markdown 解析基于 marked（MIT）。") +
-        '</div>',
-
-      onMount: function () {
-        /* 指纹复制按钮 —— 与 Release 详情页那套完全一致 */
-        if (window.Fingerprints && window.Fingerprints.bind) {
-          window.Fingerprints.bind(document);
-        } else {
-          UI.$$('.fp-copy').forEach(function (b) {
-            b.onclick = function (e) {
-              e.stopPropagation();
-              UI.copy(b.getAttribute('data-fp'), window.I18n.t('指纹已复制'));
-            };
-          });
-        }
-        UI.$$('[data-ab]').forEach(function (b) {
-          b.onclick = function () {
-            var k = b.getAttribute('data-ab');
-
-            if (k === 'repo') return openLink(ME.repo);
-            if (k === 'issues') return openLink(ME.issues);
-
-            // 赞赏：直接把收款码显示出来，用户拿另一个手机扫或者长按保存。
-            // 用的是与你手里那张一模一样的原图（984×1398），存在 App 内部资源里
-            // （web/img/tips.png），不联网、不上传任何东西。不裁剪、不压缩，保证能扫。
-            if (k === 'tips') {
-              UI.sheet({
-                title: window.I18n.t('赞赏支持'),
-                body:
-                  '<div class="center" style="padding:2px 0 6px">' +
-                  '<img id="tip-qr" src="img/tips.png" alt="' + window.I18n.t("赞赏码") + '" ' +
-                  'style="width:100%;max-width:340px;display:block;margin:0 auto">' +
-                  '</div>' +
-                  '<div class="muted tiny" style="margin-top:12px;line-height:1.7;text-align:center">' +
-                  window.I18n.t("如果这个软件帮到了你，可以请我喝杯咖啡。<br>完全自愿，不给也一样能正常使用全部功能。<br>") +
-                  '<span style="opacity:.75">长按图片可保存原图到相册</span>' +
-                  '</div>',
-                foot: '<button class="btn primary" data-close="1">好的</button>',
-                onMount: function () {
-                  /* 长按赞赏码 → 保存到相册。
-                   * 直接交给原生 saveImage（见 ui.js 里那段说明）。
-                   * tips.png 是本地 assets 资源，saveImage 内部会识别并直接读 assets。 */
-                  var qr = document.getElementById('tip-qr');
-                  if (qr && window.UI && typeof window.UI.bindLongPress === 'function') {
-                    window.UI.bindLongPress(qr, function () {
-                      /* 直接交给原生：见 ui.js 里那段说明（回退时没退干净，已清理） */
-                      if (window.Native && typeof window.Native.saveImage === 'function') {
-                        window.Native.saveImage(qr.src);
-                      } else if (window.NativeBridge && typeof window.NativeBridge.saveImage === 'function') {
-                        window.NativeBridge.saveImage(qr.src);
-                      }
-                    });
-                  }
-                }
-              });
-              return;
-            }
-
-            // QQ 群：给一键加群、复制群号两条路。手机装了 QQ 会直接跳过去，
-            // 没装就退化成复制群号，总之不能点了没反应。
-            if (k === 'qq') {
-              UI.sheet({
-                title: window.I18n.t("加入 QQ 群"),
-                body: '<div class="center" style="padding:6px 0 2px">' +
-                  '<div style="font-size:22px;font-weight:600;letter-spacing:1px">' + ME.qq + '</div>' +
-                  '<div class="muted tiny" style="margin-top:6px">交流使用问题、反馈 Bug、获取更新</div>' +
-                  '</div>' +
-                  '<div class="muted tiny" style="margin-top:12px;line-height:1.7">' +
-                  window.I18n.t("点「一键加群」会尝试唤起 QQ；如果手机没装 QQ，选「复制群号」再手动搜索即可。") +
-                  '</div>',
-                foot: '<button class="btn" data-qq-copy="1">复制群号</button>' +
-                  '<button class="btn primary" data-qq-open="1">一键加群</button>',
-                onMount: function () {
-                  UI.$('[data-qq-copy]').onclick = function () {
-                    copyText(ME.qq);
-                    UI.closeSheet();
-                  };
-                  UI.$('[data-qq-open]').onclick = function () {
-                    openLink(ME.qqUrl);
-                    UI.closeSheet();
-                  };
-                }
-              });
-              return;
-            }
-
-            if (k === 'update') {
-              UI.closeSheet();
-              if (window.Updater) return window.Updater.manualCheck();
-              return UI.toast(window.I18n.t('当前版本不支持在线检查'));
-            }
-
-            // 下载错误日志：把今天出的问题（功能出错 / 脚本报错 / 闪退 / 关键操作）
-            // 整理成一份大白话小本子。点完先让用户自己选：
-            //   分享        → 弹系统分享面板，发给别人
-            //   保存到本地  → 写进 Download/githup/错误日志/，自己留着
-            if (k === 'errlog') {
-              UI.closeSheet();
-              UI.sheet({
-                title: window.I18n.t("错误日志"),
-                body: '<div class="muted" style="font-size:14px;line-height:1.7">' +
-                  window.I18n.t("所有层面出问题都会记：全部原生代码、全部页面脚本、网络、下载、") +
-                  window.I18n.t("系统组件、算法分支、AI 引擎、安全校验，启动还会做手机自检。<br>") +
-                  window.I18n.t("平时只存 App 内部，按天分文件、每两天自动清理一次（只留最近 2 天）；导出时连同近 2 天一起保存。<br>") +
-                  window.I18n.t("每两天自动清理只针对「错误日志-日期.txt」这类自动日志（App 私有 + Download 里下载中镜像的同名文件）；手动保存/分享出去的「错误日志导出-日期.txt」不会被清理，下载到 Download 的文件也不受影响。<br><br>") +
-                  '<label style="display:flex;align-items:center;gap:8px;margin:10px 0">' +
-                  '<input type="checkbox" data-log-auto="1"><span>' +
-                  window.I18n.t("每次出错自动存一份到 Download/githup/错误日志/（默认关）") +
-                  '</span></label>' +
-                  '<div data-log-dl="1" class="muted" style="font-size:13px;line-height:1.6"></div>' +
-                  '</div>',
-                foot: '<button class="btn" data-log-share="1">分享</button>' +
-                  '<button class="btn primary" data-log-save="1">保存到本地</button>',
-                onMount: function (body, close) {
-                  var cb = body.querySelector('[data-log-auto]');
-                  var dlTip = body.querySelector('[data-log-dl]');
-                  var dlOn = false;
-                  try { if (window.Native && Native.dlAutoSaveActive) dlOn = !!Native.dlAutoSaveActive(); } catch (e) { }
-                  try { if (window.Native && Native.autoLogSaveOn && cb) cb.checked = !!Native.autoLogSaveOn(); } catch (e) { }
-                  if (dlTip) {
-                    dlTip.textContent = dlOn
-                      ? '● 下载进行中：已自动临时开启，结束后 5 分钟自动还原为默认关'
-                      : '○ 平时默认关；一点下载就会自动临时开启，下载中的失败即时留存';
-                    dlTip.style.color = dlOn ? '#1F9D6B' : '';
-                  }
-                  if (cb) {
-                    if (dlOn) { cb.checked = true; cb.disabled = true; }
-                    else cb.onchange = function () {
-                      try { if (window.Native && Native.setAutoLogSave) Native.setAutoLogSave(!!cb.checked); } catch (e) { }
-                    };
-                  }
-                  UI.$('[data-log-share]').onclick = function () {
-                    close();
-                    if (window.Native && Native.shareLog) Native.shareLog();
-                  };
-                  UI.$('[data-log-save]').onclick = function () {
-                    close();
-                    if (window.Native && Native.saveLog) {
-                      Native.saveLog(function (ok) {
-                        UI.toast(ok ? window.I18n.t("已存到 Download/githup/错误日志") : window.I18n.t("保存失败，请稍后再试"));
-                      });
-                    } else {
-                      UI.toast(window.I18n.t('当前版本不支持'));
-                    }
-                  };
-                }
-              });
-              return;
-            }
-          };
-        });
-      }
+        row(window.I18n.t("版本号"), 'v' + appVer()) +
+        row(window.I18n.t("包名"), 'com.githublite.app') +
+        '</div>'
     });
   }
 })();

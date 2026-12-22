@@ -5,7 +5,7 @@
 
 ## 结论先说
 
-`Buwrt/githup` 是 **Public** 仓库，而它自己的 `.gitignore` 已经写着：
+`Buwrt/GitLite` 是 **Public** 仓库，而它自己的 `.gitignore` 已经写着：
 
 > 签名密钥与口令：绝对不能进仓库，进了仓库等于把签名权送给所有人
 
@@ -24,7 +24,7 @@
 | GitHub Actions Secrets（4 个） | 同一把钥匙 | 仅 CI runner 内解码，用完销毁 |
 
 那把是固定自签证书，CI 每次构建签名一致，Release 可覆盖更新。
-主库说明里明确写着「不要把仓库转回 Public」——这条对 githup 同样适用。
+主库说明里明确写着「不要把仓库转回 Public」——这条对 GitLite 同样适用。
 
 ## 本文件夹内容
 
@@ -59,7 +59,7 @@ sh signing/verify-apk-signature.sh Hypriv-1.0.0-arm64-release.apk
 
 ## 如果确实要把私钥也放进这个库
 
-需要先把 `Buwrt/githup` **转为 Private**，并确认没有公开 fork / 缓存副本，
+需要先把 `Buwrt/GitLite` **转为 Private**，并确认没有公开 fork / 缓存副本，
 然后由仓库所有者明确确认，我才会补推 `hypriv-release.jks` + `PASSWORD.txt`。
 即便如此，更推荐的做法仍是：**私钥只留在私有库 + Actions Secrets，
 公开库只保留这里的校验材料**——职责分开，风险最小。

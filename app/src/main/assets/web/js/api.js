@@ -335,35 +335,6 @@
       cb(b64, err);
     },
 
-    _camCbs: Object.create(null),
-    /**
-     * 扫一扫用：确认相机权限。
-     * resolve(true) = 已授权，可以 getUserMedia 开摄像头了；
-     * resolve(false) = 没桥（浏览器 / 老版本包）或用户拒绝了。
-     */
-    requestCamera: function () {
-      var self = this;
-      if (!(window.NativeBridge && typeof window.NativeBridge.requestCamera === 'function')) {
-        return Promise.resolve(false);
-      }
-      return new Promise(function (resolve) {
-        var id = 'c' + (self.seq++);
-        self._camCbs[id] = resolve;
-        try {
-          window.NativeBridge.requestCamera(id);
-        } catch (e) {
-          delete self._camCbs[id];
-          resolve(false);
-        }
-      });
-    },
-    _camera: function (id, granted) {
-      var cb = this._camCbs[id];
-      if (!cb) return;
-      delete this._camCbs[id];
-      cb(granted === true);
-    },
-
     /**
      * 在应用内生成签名密钥。
      * 输入一串英文字母和数字（口令），直接得到可用于签名的 keystore（Base64）。
@@ -385,7 +356,7 @@
           if (err) reject(new Error(err)); else resolve(b64);
         };
         try {
-          window.NativeBridge.makeKeystore(id, seed, alias || 'githup', pass, pass);
+          window.NativeBridge.makeKeystore(id, seed, alias || 'gitlite', pass, pass);
         } catch (e) {
           clearTimeout(timer);
           delete self._ksCbs[id];
@@ -607,7 +578,7 @@
      * 下载文件到系统下载目录。
      * 带 Authorization 的下载（Release 资产、Actions 构建产物）必须用这个方法，
      * 否则 GitHub 会返回 403。无认证需求时 headers 传 null 即可。
-     * @param category 下载分类（子目录）：议题 / release；不传则放 githup/ 根
+     * @param category 下载分类（子目录）：议题 / release；不传则放 GitLite/ 根
      */
     download: function (url, filename, headers, category) {
       var NB = window.NativeBridge;
@@ -627,8 +598,8 @@
     },
 
     /**
-     * 保存图片到系统相册（Pictures/githup/）。
-     * 与 download 的区别：download 落到 Download/githup/ 是文件，
+     * 保存图片到系统相册（Pictures/GitLite/）。
+     * 与 download 的区别：download 落到 Download/GitLite/ 是文件，
      * saveImage 落到相册，系统相册/微信/QQ 选图能直接看到。
      * 原生会自动带 GitHub token 下载私有仓库图片。
      */
@@ -731,8 +702,8 @@
 
     /**
      * 应用版本号（原生 BuildConfig.VERSION_NAME）；拿不到原生环境时用内置常量。
-     * 读不到具体值时宁可返回空串，也不要编一个 0.0.0 —— 假版本号会被
-     * 更新检测当成「大版本升级」而弹强制更新。
+     * 读不到具体值时宁可返回空串，也不要编一个 0.0.0 —— 假版本号会显示在
+     * 「设置 / 关于」里，让人以为装了别的版本。
      */
     APP_VERSION: '1.2.21',
     appVersion: function () {
@@ -744,110 +715,6 @@
       } catch (e) {}
       return this.APP_VERSION;
     },
-    /**
-     * 本机安装包的 SHA-256（原生层直接读 APK 文件算出来的）。
-     * 版本号不变但内容换了时，靠它才能发现「包其实不一样」。
-     * 读不到返回空串 —— 此时前端跳过指纹比对。
-     */
-    apkSha256: function () {
-      try {
-        if (window.NativeBridge && typeof window.NativeBridge.apkSha256 === 'function') {
-          return String(window.NativeBridge.apkSha256() || '').trim().toLowerCase();
-        }
-      } catch (e) {}
-      return '';
-    },
-
-    /**
-     * 上报一条错误到「错误日志」（供「关于 → 下载错误日志」收集）。
-     *
-     * 用大白话写 what —— 这份日志是给普通用户看的。
-     * 例：API.logError('翻译引擎全部不可用', '试了 5 个引擎都没响应');
-     * 桥不可用时静默丢弃，绝不影响主流程。
-     */
-    logError: function (what, why) {
-      try {
-        if (window.NativeBridge && typeof window.NativeBridge.logError === 'function') {
-          window.NativeBridge.logError(String(what || ''), why == null ? '' : String(why));
-          return true;
-        }
-      } catch (e) {}
-      return false;
-    },
-
-    /** 上报一条关键操作（不是错误，用来还原「当时在干什么」） */
-    logNote: function (what) {
-      try {
-        if (window.NativeBridge && typeof window.NativeBridge.logNote === 'function') {
-          window.NativeBridge.logNote(String(what || ''));
-          return true;
-        }
-      } catch (e) {}
-      return false;
-    },
-
-    /**
-     * 导出今天的错误日志。
-     * 完全静默：原生侧直接写进 Download/githup/错误日志/，不弹任何提示。
-     * 返回 false 表示当前版本不支持（旧版原生）。
-     */
-    /**
-     * 「保存到本地」：把今天的错误日志写进 Download/githup/错误日志/。
-     * 结果通过 Native.onLogSaved(cbId, ok) 回执（原生在主线程调回来）。
-     */
-    saveLog: function (cb) {
-      try {
-        if (window.NativeBridge && typeof window.NativeBridge.saveLog === 'function') {
-          var id = 'logs' + Date.now() + Math.random().toString(36).slice(2, 7);
-          window.Native._logSaved = window.Native._logSaved || {};
-          window.Native._logSaved[id] = cb || null;
-          window.NativeBridge.saveLog(id);
-          return true;
-        }
-      } catch (e) {}
-      // 桥不可用：退到旧的静默导出（若有）
-      try {
-        if (window.NativeBridge && typeof window.NativeBridge.exportLog === 'function') {
-          window.NativeBridge.exportLog();
-          return true;
-        }
-      } catch (e2) {}
-      return false;
-    },
-
-    /** 「分享」：弹出系统分享面板，把今天的错误日志发出去 */
-    shareLog: function () {
-      try {
-        if (window.NativeBridge && typeof window.NativeBridge.shareLog === 'function') {
-          window.NativeBridge.shareLog();
-          return true;
-        }
-      } catch (e) {}
-      return false;
-    },
-
-    /** 原生「保存完成」回执入口（由 JsBridge 调回） */
-    onLogSaved: function (cbId, ok) {
-      try {
-        var m = window.Native._logSaved || {};
-        var cb = m[cbId];
-        delete m[cbId];
-        if (typeof cb === 'function') cb(!!ok);
-      } catch (e) {}
-    },
-
-    /**
-     * 兼容旧调用：既保存又分享（当前界面已不用）。
-     */
-    exportLog: function () {
-      try {
-        if (window.NativeBridge && typeof window.NativeBridge.exportLog === 'function') {
-          window.NativeBridge.exportLog();
-          return true;
-        }
-      } catch (e) {}
-      return false;
-    }
   };
   window.Native = Native;
 
@@ -1317,7 +1184,7 @@
     var headers = {
       'Accept': opts.accept || ACCEPT,
       'X-GitHub-Api-Version': X_VERSION,
-      'User-Agent': 'githup/1.0'
+      'User-Agent': 'GitLite/1.0'
     };
     if (Session.token && !opts.anonymous) headers['Authorization'] = 'Bearer ' + Session.token;
     if (opts.headers) for (var h in opts.headers) headers[h] = opts.headers[h];
@@ -1342,68 +1209,56 @@
     var ckey = method + ' ' + url + '|' + (Session.token ? Session.token.slice(-8) : 'anon');
     // 搜索路径没显式给 cache 时，套用默认的 5 分钟
     if (isGet && !opts.cache && isSearchPath(path)) opts.cache = SEARCH_CACHE_MS;
-    if (isGet && opts.cache && cache[ckey] && Date.now() - cache[ckey].t < (opts.cache || 30000)) {
-      return Promise.resolve(cache[ckey].v);
+    var hit = (isGet && opts.cache) ? cache[ckey] : null;
+    /* revalidate：缓存只当 ETag 载体，每次都要真问一次（拿到 304 就是免费）。
+       给「必须实时、但内容常常没变」的接口用，比如未读角标。 */
+    if (hit && !opts.revalidate && Date.now() - hit.t < (opts.cache || 30000)) {
+      return Promise.resolve(hit.v);
     }
     if (isGet && inflight[ckey] && opts.dedupe !== false) return inflight[ckey];
 
-    var p;
-    if (Native.has()) {
-      p = Native.http(method, url, body, headers).then(function (res) {
+    /* ── 条件请求（ETag / If-None-Match）─────────────────────────
+     *
+     * 以前只有「时间窗内命中就返回」这一层，窗口一过就是一次全额请求。
+     * 官方文档写得很明确：**条件请求拿到 304 不计入主配额**，而且响应体
+     * 是空的。所以只要缓存里存着上一次的 ETag，就算 TTL 已经过了，再问
+     * 一次也基本是免费的 —— 拿 304 就复用旧体并把时间戳续上。
+     *
+     * 这对「反复进出同一个仓库 / 同一个列表」是实打实的省额度：
+     * 以前每次进页面都扣一个配额点，现在只有内容真变了才扣。
+     */
+    if (isGet && hit && hit.etag) headers['If-None-Match'] = hit.etag;
+
+    var p = withRetry(function () { return transport(method, url, body, headers); }, method)
+      .then(function (res) {
         var data = parseJSON(res);
         if (res.status >= 400) throw makeError(res, data);
-        // 204/205/304 本来就无体；其余情况解不出内容按故障处理，别把 null 往下传
+        /* 304 Not Modified：无响应体，复用缓存里那份（顺带续期）。
+           没有缓存兜底时说明这个 304 不是我们发的，按错误处理。 */
+        if (res.status === 304) {
+          if (hit && hit.v) { hit.t = Date.now(); return hit.v; }
+          throw makeError(res, null);
+        }
+        // 204/205 本来就无体；其余情况解不出内容按故障处理，别把 null 往下传
         // （205 Reset Content：GitHub 单条「标已读」PATCH /notifications/threads/{id}
-        //  的成功返回码；「标 Done」的 DELETE 是 204。205 不进白名单的话，
-        //  标已读会被误抛「响应内容读取失败」——在静默 catch 下表现为「打开了还是未读」。）
-        if (data === null && res.status !== 204 && res.status !== 205 && res.status !== 304) throw emptyBodyError(res);
-        var out = { data: data, status: res.status, link: parseLink(res.headers.link || res.headers.Link), headers: res.headers };
-        if (isGet && opts.cache) cache[ckey] = { t: Date.now(), v: out };
+        //  的成功返回码；「标 Done」的 DELETE 是 204。）
+        // 例外：显式要了 raw / diff / html 这类非 JSON 媒体类型时，本就不该解成 JSON ——
+        // 正文在 res.body 里，交给 API.text() 原样带走。
+        var wantsText = /raw|diff|html|patch|text\//i.test(String(opts.accept || ''));
+        if (data === null && !wantsText && res.status !== 204 && res.status !== 205) throw emptyBodyError(res);
+        /* body 要留在返回值里：API.text()（raw 媒体类型取正文）读的就是它。
+           以前 out 里没有 body，text() 只能退回 res.data.raw —— 那条路永远走不到，
+           等于「纯文本接口」一直静默返回 null（只是之前没人用，才没暴露）。 */
+        var out = { data: data, status: res.status, body: res.body,
+                    link: parseLink(res.headers.link || res.headers.Link), headers: res.headers };
+        /* 缓存默认带上 body 供 304/命中复用；但超过 256KB 的正文不进内存缓存，
+           免得看一个大文件就把整份内容钉在内存里。 */
+        if (isGet && opts.cache && (!res.body || res.body.length < 262144)) {
+          var et = res.headers.etag || res.headers.ETag || (hit && hit.etag) || '';
+          cache[ckey] = { t: Date.now(), v: out, etag: et };
+        }
         return out;
       });
-    } else {
-      var init = { method: method, headers: headers, mode: 'cors', credentials: 'omit' };
-      if (body) init.body = body;
-      p = fetch(url, init).then(function (r) {
-        return r.text().then(function (txt) {
-          var res = { status: r.status, body: txt, headers: { link: r.headers.get('Link'), 'x-ratelimit-remaining': r.headers.get('X-RateLimit-Remaining') } };
-          var data = parseJSON(res);
-          if (r.status >= 400) throw makeError(res, data);
-          if (data === null && r.status !== 204 && r.status !== 205 && r.status !== 304) throw emptyBodyError(res);
-          var out = { data: data, status: r.status, link: parseLink(res.headers.link), headers: res.headers };
-          if (isGet && opts.cache) cache[ckey] = { t: Date.now(), v: out };
-          return out;
-        });
-      });
-    }
-    /*
-      请求失败统一采集。
-
-      ═══ 为什么插在这里 ═══
-
-      App 里几乎所有操作 —— 浏览仓库、拉 Issue、上传文件、看 Actions、
-      下载、翻译 —— 最后都要走这个 req()。以前只有个别分支手动上报
-      （翻译那块），其余请求失败了日志里什么都没有，用户反馈「上传失败」
-      我们却查不到当时的接口返回。
-
-      插在这唯一的出口：所有请求一旦失败，自动留一条，不用改任何调用方。
-
-      ═══ 三条规矩 ═══
-
-      1) **绝不吞错误**：用 then(null, fn) 旁路记录后再把原错误原样抛出，
-         调用方的 catch / 界面提示完全不受影响。写成 catch 就会吞。
-      2) **限流**：按「方法 + 路径骨架 + 状态码」去重，同一类只记一次；
-         整场会话最多 REQ_LOG_MAX 条。接口连环失败时能刷出上千行，
-         会把真正有价值的第一条淹没掉。
-      3) **不记正常业务分支**：404 在很多地方是「有没有这个东西」的
-         正常查询（检查文件是否存在），只在没有 silent 标记时记，
-         且措辞是「没找到」而不是「出错了」。
-    */
-    p = p.then(null, function (err) {
-      try { reportReqFail(method, path, err, opts); } catch (e) { }
-      throw err;
-    });
-
     if (isGet) {
       inflight[ckey] = p;
       var clear = function () { delete inflight[ckey]; };
@@ -1412,64 +1267,91 @@
     return p;
   }
 
-  /* ---------------- 请求失败上报 ---------------- */
+  /* ---------- 传输、重试与限流退避 ---------- */
 
-  var REQ_LOG_MAX = 50;          // 整场会话最多记多少条请求失败
-  var _reqLogged = Object.create(null);
-  var _reqCount = 0;
-
-  /** 把 /repos/foo/bar/issues/123 这种收敛成骨架，避免每个 id 各记一条 */
-  function pathSkeleton(p) {
-    try {
-      var s = String(p || '').split('?')[0];
-      var segs = s.split('/').filter(function (x) { return x !== ''; });
-      var out = [];
-      for (var i = 0; i < segs.length && i < 6; i++) {
-        var g = segs[i];
-        // 纯数字（id）、40 位 hex（commit sha）、UUID 都归为占位符
-        if (/^\d+$/.test(g) || /^[0-9a-f]{7,40}$/i.test(g)) g = '*';
-        out.push(g);
-      }
-      return out.join('/');
-    } catch (e) { return String(p || ''); }
+  function sleep(ms) {
+    return new Promise(function (r) { setTimeout(r, ms); });
   }
 
-  function reportReqFail(method, path, err, opts) {
-    if (opts && opts.noLog) return;
-    if (_reqCount >= REQ_LOG_MAX) return;
-    var status = err && (err.status || err.code) || 0;
-    var sig = method + ' ' + pathSkeleton(path) + ' ' + status;
-    if (_reqLogged[sig]) return;
-    _reqLogged[sig] = 1;
-    _reqCount++;
+  /** 单次传输：原生通道优先（无跨域、可带 UA/Accept），浏览器里降级 fetch。 */
+  function transport(method, url, body, headers) {
+    if (Native.has()) return Native.http(method, url, body, headers);
+    var init = { method: method, headers: headers, mode: 'cors', credentials: 'omit' };
+    if (body) init.body = body;
+    return fetch(url, init).then(function (r) {
+      return r.text().then(function (txt) {
+        var hs = {};
+        var link = r.headers.get('Link'); if (link) hs.link = link;
+        var rem = r.headers.get('X-RateLimit-Remaining'); if (rem !== null) hs['x-ratelimit-remaining'] = rem;
+        var reset = r.headers.get('X-RateLimit-Reset'); if (reset !== null) hs['x-ratelimit-reset'] = reset;
+        var ra = r.headers.get('Retry-After'); if (ra !== null) hs['retry-after'] = ra;
+        var et = r.headers.get('ETag'); if (et) hs.etag = et;
+        return { status: r.status, body: txt, headers: hs };
+      });
+    });
+  }
 
-    var what, why = '';
-    if (status === 401) {
-      what = window.I18n.t('登录状态失效（401）');
-      why = window.I18n.t('可能是令牌过期或被撤销，重新登录即可');
-    } else if (status === 403) {
-      what = window.I18n.t('没有权限或被限流（403）');
-      why = err && err.rateLimited ? window.I18n.t('接口调用次数已用完，等一会再试') : window.I18n.t('这个操作需要更高权限');
-    } else if (status === 404) {
-      what = window.I18n.t('没找到这个东西（404）');
-      why = String(path || '').split('?')[0];
-    } else if (status >= 500) {
-      what = window.I18n.t('服务器端出错（') + status + '）';
-      why = window.I18n.t('GitHub 那边的问题，稍后重试');
-    } else if (status === 0 || !status) {
-      what = window.I18n.t('网络连不上');
-      why = String((err && err.message) || window.I18n.t('请求没能发出去或没等到回应')).slice(0, 120);
-    } else {
-      what = window.I18n.t('请求失败（') + status + '）';
-      why = String((err && err.message) || '').slice(0, 120);
+  /**
+   * 该等多久再重试？返回毫秒，null 表示不该等（直接按错误抛出）。
+   *
+   *  · 429 / 403 且带 Retry-After → 按服务端说的秒数等，上限 60 秒。
+   *    GitHub 的二级限流（并发/搜索太密）就是这种形态，文档要求至少停 1 分钟。
+   *  · 403 + x-ratelimit-remaining: 0 → 主配额耗尽，只有 x-ratelimit-reset
+   *    距离现在足够近（≤30 秒）才值得等；否则等待就是几十秒白屏，直接报错更诚实。
+   */
+  function rateLimitWait(res) {
+    var h = res.headers || {};
+    var ra = parseInt(h['retry-after'] || h['Retry-After'] || '', 10);
+    if ((res.status === 429 || res.status === 403) && ra > 0) {
+      return Math.min(ra, 60) * 1000;
     }
-    try {
-      if (window.API && typeof window.API.logError === 'function') {
-        window.API.logError(window.I18n.t('请求：') + method + ' ' + String(path || '').split('?')[0],
-          what + (why ? '。' + why : ''));
+    if (res.status === 403) {
+      var remain = h['x-ratelimit-remaining'];
+      var reset = parseInt(h['x-ratelimit-reset'] || h['X-RateLimit-Reset'] || '', 10);
+      if ((remain === '0' || remain === 0) && reset) {
+        var diff = reset * 1000 - Date.now();
+        if (diff > 0 && diff <= 30000) return diff + 600;
       }
-    } catch (e) { }
+    }
+    return null;
   }
+
+  var RETRY_DELAYS = [700, 1800];      // 两次退避：0.7s / 1.8s
+
+  /**
+   * 重试包装。
+   *
+   * 只对 **GET** 做重试：写操作（POST/PATCH/PUT/DELETE）重放一次可能变成
+   * 「重复发评论」「重复提交合并」，宁可失败让用户自己再点一次。
+   * 触发的条件有两种：5xx（502/503/504，网关抖动）与原生通道超时。
+   */
+  function withRetry(send, method) {
+    var attempt = 0;
+    function run() {
+      return send().then(function (res) {
+        var retriable = method === 'GET' && (res.status === 502 || res.status === 503 || res.status === 504);
+        if (retriable && attempt < RETRY_DELAYS.length) {
+          var d = RETRY_DELAYS[attempt++];
+          return sleep(d).then(run);
+        }
+        var wait = rateLimitWait(res);
+        if (wait !== null && attempt < 2) {
+          attempt++;
+          return sleep(wait).then(run);
+        }
+        return res;
+      }, function (err) {
+        var timedOut = !!(err && /请求超时/.test(String(err.message || '')));
+        if (method === 'GET' && timedOut && attempt < RETRY_DELAYS.length) {
+          var d = RETRY_DELAYS[attempt++];
+          return sleep(d).then(run);
+        }
+        throw err;
+      });
+    }
+    return run();
+  }
+
 
   var API = {
     base: API_BASE,
@@ -1502,7 +1384,7 @@
         'Authorization': 'Bearer ' + Session.token,
         'Content-Type': 'application/json',
         'Accept': 'application/vnd.github+json',
-        'User-Agent': 'githup/1.0'
+        'User-Agent': 'GitLite/1.0'
       };
 
       /*
@@ -1642,7 +1524,7 @@
      * 拿输出的哈希对「设置 → 关于 → 源码指纹」里显示的那串，
      * 一致就说明手上的包确实来自这份源码。
      */
-    SRC_SHA256: '37ed00edf0ab6341594790e5ec9f2d5f92b7725c4a26fe15384a0f0fd4e3d274'
+    SRC_SHA256: '56daa860c5055c4aec2e9654e9801963fed5ed07b473fb54aea5f11c0e4c2e08'
   };
 
   window.API = API;

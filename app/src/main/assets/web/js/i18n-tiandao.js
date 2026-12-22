@@ -1,5 +1,5 @@
 /* ============================================================
- * i18n-tiandao.js — 天道仙文语言包（githup 专用）
+ * i18n-tiandao.js — 天道仙文语言包（GitLite 专用）
  *
  * 两层查词，缺一不可：
  *   第 1 层 I18N_WX_EXACT —— 整句精确匹配（按钮、标题、动词状态词）
@@ -107,7 +107,6 @@
     'settings.guideReset.no': '已返本元',
     'settings.startTab.home': '洞府',
     'settings.switchAccount': '换籍',
-    'settings.note.version': '次第首位若变，须纳新法方可续用；后两位之变，则可由道友自决。',
     'settings.appearance': '法相',
     'settings.guide.done': '已成',
     'settings.guide.todo': '未启',
@@ -122,7 +121,6 @@
     'me.notifications': '知会',
     'settings.lang.en': 'English',
     'settings.lang.zh': '凡言',
-    'settings.update': '查勘新法',
     'stats.followers': '慕道者',
     'stats.following': '所系',
     'common.confirm': '定夺',
@@ -139,7 +137,6 @@
     'common.delete': '焚毁',
     'lang.switched': '已转凡言',
     'settings.lang': '道语',
-    'settings.totp': '双重灵契',
     'common.close': '收卷',
     'common.retry': '复运',
     'me.avatarWeb': '须登仙网',
@@ -177,12 +174,11 @@
     ' 待处理</span>': ' 待了</span>',
     'GitHub 客户端': 'GitHub 问道录',
     '<br>给 <b>': '<br>予 <b>',
-    '关于 githup': '山门叙略',
+    '关于 GitLite': '山门叙略',
     '登录 GitHub': '入山门',
     '令牌无效或已过期': '玉符已朽，须重铸',
     'Star 分布': '结缘之布',
     '取消 Star': '断缘',
-    '您已是最新版本': '道友所持已是当世最新',
     '我的 Gist': '吾简',
     '我的 Star': '吾所结缘',
     '登录自己的令牌': '纳本命玉符',
@@ -200,7 +196,6 @@
     '重置新手引导': '重修入门引',
     'DeepL': 'DeepL',
     'iOS风格': '琉璃浮囊',
-    '两步验证器': '双重灵契',
     '发现新版本': '天降新法',
     '扫描二维码': '观纹',
     '按时间筛选': '以天时筛',
@@ -483,7 +478,6 @@
     'issue': '疑义',
     'watch': '注目',
     '与本机对账': '与本座核账',
-    '两步验证器': '双重灵契',
     '先随便看看': '姑且随意一观',
     '发起了赞助': '发起赞助',
     '多选批量删': '多选批量焚',
@@ -512,7 +506,6 @@
     '下面那排': '下方那排',
     '不想看了': '不欲再观',
     '不能为空': '不可为空',
-    '两步验证': '双重灵契',
     '个人主页': '吾之道场',
     '互动最多': '论道最盛',
     '会把整个': '会将整',
@@ -1183,17 +1176,17 @@
       n = wxTextTouched[i];
       o = wxOrig ? wxOrig.get(n) : n.__wxOrig;
       if (o !== undefined) { try { n.nodeValue = o; } catch (e) {
-    try{window.__diagJs&&window.__diagJs("i18n-tiandao.js",e)}catch(__diagIgnored){}} }
+    } }
       if (!wxOrig) { try { delete n.__wxOrig; } catch (e) {
-    try{window.__diagJs&&window.__diagJs("i18n-tiandao.js",e)}catch(__diagIgnored){}} }
+    } }
     }
     for (i = 0; i < wxPhTouched.length; i++) {
       n = wxPhTouched[i];
       o = wxOrig ? wxOrig.get(n) : n.__wxOrig;
       if (o !== undefined) { try { n.setAttribute('placeholder', o); } catch (e) {
-    try{window.__diagJs&&window.__diagJs("i18n-tiandao.js",e)}catch(__diagIgnored){}} }
+    } }
       if (!wxOrig) { try { delete n.__wxOrig; } catch (e) {
-    try{window.__diagJs&&window.__diagJs("i18n-tiandao.js",e)}catch(__diagIgnored){}} }
+    } }
     }
     wxTextTouched = []; wxPhTouched = [];
     if (wxOrig) wxOrig = new WeakMap();
@@ -1221,7 +1214,7 @@
     try {
       walker = document.createTreeWalker(scope, NodeFilter.SHOW_TEXT, null, false);
     } catch (e) {
-    try{window.__diagJs&&window.__diagJs("i18n-tiandao.js",e)}catch(__diagIgnored){} return 0; }
+     return 0; }
     while (walker.nextNode()) nodes.push(walker.currentNode);
     for (var i = 0; i < nodes.length; i++) {
       if (wxTextNode(nodes[i])) n++;
@@ -1241,7 +1234,7 @@
           if (np !== ph) { wxMarkPh(els[j], ph); els[j].setAttribute('placeholder', np); }
         }
       } catch (e) {
-    try{window.__diagJs&&window.__diagJs("i18n-tiandao.js",e)}catch(__diagIgnored){}}
+    }
     }
     return n;
   }
@@ -1274,7 +1267,7 @@
       }
       for (var k = 0; k < keep.length; k++) wxDom(keep[k]);
     } catch (e) {
-    try{window.__diagJs&&window.__diagJs("i18n-tiandao.js",e)}catch(__diagIgnored){}}
+    }
     wxBusy = false;
   }
   function wxInstall() {
@@ -1296,15 +1289,15 @@
     try {
       wxObs.observe(document.body, { childList: true, subtree: true });
     } catch (e) {
-    try{window.__diagJs&&window.__diagJs("i18n-tiandao.js",e)}catch(__diagIgnored){} wxObs = null; }
+     wxObs = null; }
   }
   function wxUninstall() {
     /* 先停观察器，再还原：顺序反了的话，还原动作本身会触发
        characterData，观察器当场又把中文仙化回去，等于没还原。 */
     if (wxObs) { try { wxObs.disconnect(); } catch (e) {
-    try{window.__diagJs&&window.__diagJs("i18n-tiandao.js",e)}catch(__diagIgnored){}} wxObs = null; }
+    } wxObs = null; }
     if (wxTimer !== null) { try { clearTimeout(wxTimer); } catch (e) {
-    try{window.__diagJs&&window.__diagJs("i18n-tiandao.js",e)}catch(__diagIgnored){}} wxTimer = null; }
+    } wxTimer = null; }
     wxPending = [];
     wxRestore();
   }

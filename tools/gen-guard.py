@@ -25,16 +25,16 @@ import subprocess
 import sys
 
 ROOT = sys.argv[1] if len(sys.argv) > 1 else '.'
-KS = os.path.join(ROOT, 'keystore', 'githup-release.jks')
+KS = os.path.join(ROOT, 'keystore', 'GitLite-release.jks')
 PASS_FILE = os.path.join(ROOT, 'keystore', 'pass.txt')
-ALIAS = 'githup'
+ALIAS = 'GitLite'
 
 PKG = 'com.hubmobile.app'
 APP_CLASS = 'com.hubmobile.app.App'
-LABEL = 'githup'
+LABEL = 'GitLite'
 
 # 链的种子：参与每一环 token 的计算（与 Java 端保持一致）
-SEED = 'githup-guard-chain-v1'
+SEED = 'GitLite-guard-chain-v1'
 
 
 def read_version(root):
@@ -156,8 +156,8 @@ final class GuardKeys {
 
     /** 官方下载地址（被认定篡改后，直接把用户送到这里） */
     static final String OFFICIAL_URL =
-            "https://github.com/Buwrt/githup/releases/download/__VER_TAG__/githup-v__VER__.apk";
-    static final String OFFICIAL_HOME = "https://github.com/Buwrt/githup";
+            "https://github.com/Buwrt/GitLite/releases/download/__VER_TAG__/GitLite-v__VER__.apk";
+    static final String OFFICIAL_HOME = "https://github.com/Buwrt/GitLite";
 }
 ''' % (fp, pub_b64, sig_b64, SEED,
        '\n'.join('        "%s",' % t for t in chain),
@@ -165,7 +165,7 @@ final class GuardKeys {
 
     # 官方下载地址跟着版本号走 —— 以前是手写死的，发版漏改就会把被拦下的
     # 用户送到上一个版本去。用占位符替换，版本号从 build.gradle 读出来的
-    # 那一刻起就是对的。文件名要带 v：CI 产出的附件是 githup-v1.2.19.apk，
+    # 那一刻起就是对的。文件名要带 v：CI 产出的附件是 GitLite-v1.2.19.apk，
     # 少了这个 v 会把被拦下的用户送到一个 404 的旧地址。
     java = java.replace('__VER_TAG__', 'v' + VERSION_NAME).replace('__VER__', VERSION_NAME)
 

@@ -15,7 +15,7 @@
 
     haptic: function () {
       try { window.NativeBridge.haptic(); } catch (e) {
-    try{window.__diagJs&&window.__diagJs("ui.js",e)}catch(__diagIgnored){}}
+    }
     },
 
     /**
@@ -36,14 +36,14 @@
       var start = function () {
         fired = false;
         timer = setTimeout(function () { fired = true; try { fn(); } catch (e) {
-    try{window.__diagJs&&window.__diagJs("ui.js",e)}catch(__diagIgnored){}} }, hold);
+    } }, hold);
       };
       var cancel = function () { if (timer) { clearTimeout(timer); timer = null; } };
       try {
         el.style.webkitUserSelect = 'none';
         el.style.userSelect = 'none';
       } catch (e) {
-    try{window.__diagJs&&window.__diagJs("ui.js",e)}catch(__diagIgnored){}}
+    }
       el.addEventListener('touchstart', start, { passive: true });
       el.addEventListener('touchmove', cancel, { passive: true });
       el.addEventListener('touchend', function (e) { cancel(); if (fired) e.preventDefault(); });
@@ -61,49 +61,7 @@
     /* ---------- 轻提示 ---------- */
     // 轻提示一律贴在底部正中间，两三秒自动消失；#toast-root 是 pointer-events:none，
     // 所以它冒出来的时候照常能点页面上的东西，不打断操作。
-    /**
-     * 统一出口的「出错提示」采集。
-     *
-     * 为什么放在 toast 里 —— 几乎所有功能出问题，最后都是以一句提示
-     * 告诉用户的（「上传失败」「加载超时」「翻译引擎全部不可用」…）。
-     * 与其在几十个分支里各插一行，不如在这个唯一的出口统一筛一遍：
-     * **只要用户看到了出错提示，日志里就有**。
-     *
-     * 三条规矩：
-     *   1) 用词保守 —— 宁可少记，也不能把「已改用某引擎」这种正常
-     *      降级当成错误记进去。
-     *   2) 同一句整场会话只记一次 —— 自动重试能把同一句刷上百遍，
-     *      淹没真正有价值的首条。
-     *   3) 绝不外抛 —— 采集代码自己崩了不能影响主流程。
-     */
-    logTrouble: function (msg) {
-      try {
-        if (!msg || typeof msg !== 'string') return false;
-        var TROUBLE_WORDS = [window.I18n.t('不可用'), window.I18n.t('失败'), window.I18n.t("出错"), window.I18n.t("错误"), window.I18n.t("卡住"), window.I18n.t("超时"),
-                             window.I18n.t("无法"), window.I18n.t("没能"), window.I18n.t("没成功"), window.I18n.t("异常"), window.I18n.t("中断"), window.I18n.t("拒绝"),
-                             window.I18n.t("不存在"), window.I18n.t("找不到"), window.I18n.t("已停止"), window.I18n.t("拦截"), window.I18n.t("阻止"),
-                             /* 补：这些说法不含上面任何一个词，以前全被漏掉 */
-                             window.I18n.t("连不上"), window.I18n.t("没反应"), window.I18n.t("被限制"), window.I18n.t("已过期"), window.I18n.t("不完整"),
-                             window.I18n.t("超时了"), window.I18n.t('已取消'), '403', '404', '500'];
-        var hit = false;
-        for (var i = 0; i < TROUBLE_WORDS.length; i++) {
-          if (msg.indexOf(TROUBLE_WORDS[i]) >= 0) { hit = true; break; }
-        }
-        if (!hit) return false;
-        if (_troubleSeen[msg]) return false;
-        _troubleSeen[msg] = 1;
-        if (window.API && typeof window.API.logError === 'function') {
-          window.API.logError(window.I18n.t("界面提示：") + msg);
-          return true;
-        }
-      } catch (e) {
-    try{window.__diagJs&&window.__diagJs("ui.js",e)}catch(__diagIgnored){} /* 采集失败绝不影响主流程 */ }
-      return false;
-    },
-
     toast: function (msg, ms) {
-      try { UI.logTrouble(msg); } catch (e) {
-    try{window.__diagJs&&window.__diagJs("ui.js",e)}catch(__diagIgnored){} }
       var root = document.getElementById('toast-root');
       var t = document.createElement('div');
       t.className = 'toast';
@@ -116,7 +74,7 @@
     },
 
     /**
-     * 带绿勾的轻提示，用于「您已是最新版本」这类确认反馈。
+     * 带绿勾的轻提示，用于「已保存」「已复制」这类确认反馈。
      * 行为跟 toast 完全一致（底部居中、自动消失、不挡操作），只是多一个对勾更醒目。
      */
     toastOk: function (msg, ms) {
@@ -145,7 +103,7 @@
       var done = function () { UI.toast(tip || window.I18n.t('已复制')); };
       if (window.NativeBridge && typeof window.NativeBridge.copy === 'function') {
         try { window.NativeBridge.copy(text); done(); return; } catch (e) {
-    try{window.__diagJs&&window.__diagJs("ui.js",e)}catch(__diagIgnored){}}
+    }
       }
       if (navigator.clipboard && navigator.clipboard.writeText) {
         navigator.clipboard.writeText(text).then(done, function () { UI.fallbackCopy(text, done); });
@@ -156,7 +114,7 @@
       ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
       document.body.appendChild(ta); ta.select();
       try { document.execCommand('copy'); done(); } catch (e) {
-    try{window.__diagJs&&window.__diagJs("ui.js",e)}catch(__diagIgnored){} UI.toast(window.I18n.t("复制失败")); }
+     UI.toast(window.I18n.t("复制失败")); }
       ta.remove();
     },
 
@@ -455,220 +413,16 @@
           window.GhTranslator.refresh(box);
         }
       } catch (e) {
-    try{window.__diagJs&&window.__diagJs("ui.js",e)}catch(__diagIgnored){} /* 不许挡住页面自己的渲染 */ }
+     /* 不许挡住页面自己的渲染 */ }
     },
 
     /** 当前是否有弹层打开（菜单 / 确认框 / 表单弹层等） */
     hasSheet: function () {
       var root = document.getElementById('sheet-root');
       return !!(root && root.classList.contains('show'));
-    },
-
-    /* ═══════════════ 下载限速的软提示 ═══════════════
-     *
-     * 「软」体现在三处，缺一个就不叫软提示了：
-     *   1. 不遮罩、不抢焦点 —— 下载照常在跑，页面照常能滑能点；
-     *   2. 到点自己走 —— 60 秒后自动收起，不需要用户做任何动作；
-     *   3. 随时能关 —— 右上角 ✕，点了立刻没。
-     *
-     * 文案上刻意不说狠话。限速是「慢」不是「断」，这次下载一定会下完，
-     * 所以话必须讲实：只说「这次会慢一些」，绝不说「下载失败 / 已暂停」。
-     * 用户一觉得被骗，点 Star 的意愿反而归零。
-     *
-     * @param {Object} [opt] { seconds 停留秒数（默认 60）,
-     *                         owner/repo 要点 Star 的仓库,
-     *                         onStar 点「去点 Star」后的回调 }
-     */
-    starBoost: function (opt) {
-      opt = opt || {};
-      var seconds = opt.seconds || 60;
-      var full = (opt.owner || 'Buwrt') + '/' + (opt.repo || 'githup');
-
-      /* 同一时刻只留一张：连着下好几个文件时不会叠成一摞 */
-      var existed = document.getElementById('boost-root');
-      if (existed) existed.remove();
-
-      var root = document.createElement('div');
-      root.id = 'boost-root';
-      root.className = 'boost-root';
-
-      var left = seconds;
-      root.innerHTML =
-        '<div class="boost-card" role="status">' +
-          '<button class="boost-x" aria-label="' + window.I18n.t("关闭") + '">' + window.icon('x', 16) + '</button>' +
-          '<div class="boost-head">' + window.icon('zap', 15) + '<span>这次下载限速中</span></div>' +
-          '<div class="boost-body">' +
-            window.I18n.t("这份文件正在以较慢的速度下载，<b>不会中断，也不会失败</b>，只是要多等一会儿。") +
-            window.I18n.t("<br>给 <b>") + U.esc(full) + window.I18n.t("</b> 点一个 Star，之后下载<b>任何文件</b>都是全速通道。") +
-          '</div>' +
-          '<div class="boost-foot">' +
-            '<span class="boost-tip">此提示 <b class="boost-sec">' + left + '</b> 秒后自动收起</span>' +
-            '<button class="btn sm primary boost-go">去点 Star</button>' +
-          '</div>' +
-          '<div class="boost-bar"><i></i></div>' +
-        '</div>';
-      document.body.appendChild(root);
-
-      var timer = null, tick = null;
-      function close() {
-        if (timer) clearTimeout(timer);
-        if (tick) clearInterval(tick);
-        var card = root.querySelector('.boost-card');
-        if (card) { card.style.transition = 'opacity .2s, transform .2s'; card.style.opacity = '0'; card.style.transform = 'translateY(8px)'; }
-        setTimeout(function () { root.remove(); }, 220);
-      }
-
-      /* ✕ 用 closest 找：手指点到的是 svg 里的 path，
-         裸 getAttribute('class') 会拿到 null，关不掉（这个坑踩过） */
-      var x = root.querySelector('.boost-x');
-      if (x) x.onclick = function (e) { e.stopPropagation(); close(); };
-
-      var go = root.querySelector('.boost-go');
-      if (go) go.onclick = function (e) {
-        e.stopPropagation();
-        if (opt.onStar) { opt.onStar(); }
-        else if (window.Router) { window.Router.go('/' + full); }
-        close();
-      };
-
-      var secEl = root.querySelector('.boost-sec');
-      var bar = root.querySelector('.boost-bar i');
-      tick = setInterval(function () {
-        left -= 1;
-        if (secEl) secEl.textContent = String(Math.max(left, 0));
-        if (bar) bar.style.width = Math.max(left, 0) / seconds * 100 + '%';
-        if (left <= 0) { clearInterval(tick); tick = null; close(); }
-      }, 1000);
-      timer = setTimeout(close, seconds * 1000 + 400);   // 兜底，防止 setInterval 被系统节流卡住
-
-      return close;
     }
   };
 
-  /* 出错提示去重表：同一句提示整场会话只记一次 */
-  var _troubleSeen = {};
-
   window.UI = UI;
 
-  /* ============================================================
-   * 全局错误采集 —— 给「下载错误日志」供料
-   *
-   * 页面脚本崩了、Promise 没人接、第三方库把错误吞进 console.error ——
-   * 这些平时只出现在控制台，用户在手机上根本看不到。
-   * 这里通通导去原生日志，用户点「下载错误日志」就能拿到。
-   *
-   * 三条铁律：
-   *   1) 绝不抛异常 —— 采集代码自己崩了会把主流程带下去，
-   *      每一步都包 try/catch，桥不可用就当没这回事。
-   *   2) 限流 —— 同一个错误签名最多记 3 次。循环里报错能瞬间刷出
-   *      上万行，撑爆日志还淹没真正有价值的首条。
-   *   3) 说人话 —— 记的是「页面脚本出错：xxx」这种，不是堆栈。
-   *      堆栈只留最上面一行当补充，普通用户看了不至于一头雾水。
-   * ============================================================ */
-  (function () {
-    'use strict';
-
-    var MAX_PER_SIG = 3;
-    var seen = {};
-
-    function report(what, why) {
-      try {
-        if (window.API && typeof window.API.logError === 'function') {
-          window.API.logError(what, why);
-        }
-      } catch (e) {
-    try{window.__diagJs&&window.__diagJs("ui.js",e)}catch(__diagIgnored){} /* 采集失败绝不外抛 */ }
-    }
-
-    /** 同一签名最多记 3 次 */
-    function allowed(sig) {
-      try {
-        var n = seen[sig] || 0;
-        if (n >= MAX_PER_SIG) return false;
-        seen[sig] = n + 1;
-        return true;
-      } catch (e) {
-    try{window.__diagJs&&window.__diagJs("ui.js",e)}catch(__diagIgnored){} return true; }
-    }
-
-    /** 从堆栈里取第一行有信息量的，当补充说明 */
-    function firstLine(stack) {
-      try {
-        if (!stack) return '';
-        var ls = String(stack).split('\n');
-        for (var i = 0; i < ls.length; i++) {
-          var t = ls[i].trim();
-          if (t) return t.length > 120 ? t.slice(0, 120) + '…' : t;
-        }
-      } catch (e) {
-    try{window.__diagJs&&window.__diagJs("ui.js",e)}catch(__diagIgnored){}}
-      return '';
-    }
-
-    /** 取文件名（去掉长路径） */
-    function shortFile(f) {
-      try {
-        if (!f) return '';
-        return String(f).split('?')[0].split('/').pop();
-      } catch (e) {
-    try{window.__diagJs&&window.__diagJs("ui.js",e)}catch(__diagIgnored){} return ''; }
-    }
-
-    /* 1) 未捕获异常 */
-    window.addEventListener('error', function (ev) {
-      try {
-        if (!ev) return;
-        var err = ev.error;
-        var text = (err && err.message) ? err.message : (ev.message || window.I18n.t('未知错误'));
-        var where = shortFile(ev.filename);
-        var sig = 'onerror|' + where + '|' + text;
-        if (!allowed(sig)) return;
-
-        var why = firstLine(err && err.stack ? err.stack : '');
-        if (where) why = window.I18n.t("位置 ") + where + (ev.lineno ? ':' + ev.lineno : '') +
-          (why ? '；' + why : '');
-        report(window.I18n.t("页面脚本出错：") + text, why);
-      } catch (e) {
-    try{window.__diagJs&&window.__diagJs("ui.js",e)}catch(__diagIgnored){}}
-    }, true);
-
-    /* 2) 未处理的 Promise 拒绝 */
-    window.addEventListener('unhandledrejection', function (ev) {
-      try {
-        if (!ev) return;
-        var r = ev.reason;
-        var text = (r && r.message) ? r.message : String(r);
-        var sig = 'unhandled|' + text;
-        if (!allowed(sig)) return;
-        report(window.I18n.t("有个操作没正常完成：") + text, firstLine(r && r.stack ? r.stack : ''));
-      } catch (e) {
-    try{window.__diagJs&&window.__diagJs("ui.js",e)}catch(__diagIgnored){}}
-    }, true);
-
-    /* 3) console.error —— 第三方库报错的主要出口，最容易漏采 */
-    try {
-      var origErr = (window.console && console.error) ? console.error.bind(console) : null;
-      if (origErr) {
-        console.error = function () {
-          try { origErr.apply(null, arguments); } catch (e) {
-    try{window.__diagJs&&window.__diagJs("ui.js",e)}catch(__diagIgnored){}}
-          try {
-            var parts = [];
-            for (var i = 0; i < arguments.length; i++) {
-              var a = arguments[i];
-              if (a instanceof Error) parts.push(a.message || a.name);
-              else if (typeof a === 'string') parts.push(a);
-              else { try { parts.push(JSON.stringify(a)); } catch (e2) { parts.push(String(a)); } }
-            }
-            var text = parts.join(' ').slice(0, 300);
-            var sig = 'console|' + text.slice(0, 160);
-            if (!allowed(sig)) return;
-            report(window.I18n.t("程序内部报错：") + text, '');
-          } catch (e) {
-    try{window.__diagJs&&window.__diagJs("ui.js",e)}catch(__diagIgnored){}}
-        };
-      }
-    } catch (e) {
-    try{window.__diagJs&&window.__diagJs("ui.js",e)}catch(__diagIgnored){}}
-  })();
 })();

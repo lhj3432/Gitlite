@@ -2,8 +2,8 @@
 # 一次性验证：YunX 的默认 GitHub 镜像前缀能不能真拿到 Release 附件
 import time, urllib.request, urllib.error, ssl
 
-TARGET = ("https://github.com/Buwrt/githup/releases/download/"
-          "v1.2.15/githup-v1.2.15.apk")
+TARGET = ("https://github.com/Buwrt/GitLite/releases/download/"
+          "v1.2.15/GitLite-v1.2.15.apk")
 CANDS = [
     ("cdn.gh-proxy.org (YunX 默认)", "https://cdn.gh-proxy.org/"),
     ("gh-proxy.com (现有加速1)",     "https://gh-proxy.com/"),
@@ -17,7 +17,7 @@ for label, prefix in CANDS:
     url = prefix + TARGET
     t0 = time.time()
     try:
-        req = urllib.request.Request(url, headers={"User-Agent": "githup"})
+        req = urllib.request.Request(url, headers={"User-Agent": "GitLite"})
         c = urllib.request.urlopen(req, timeout=40, context=ctx)
         code = c.getcode()
         ct = c.headers.get("Content-Type", "?")

@@ -1,4 +1,4 @@
-# githup 混淆规则
+# GitLite 混淆规则
 #
 # 目标：让反编译出来的代码难以阅读、难以二次修改，同时不破坏任何运行逻辑。
 #
@@ -9,7 +9,7 @@
 # @JavascriptInterface 标注的方法，名字是硬编码在网页 JS 里的字符串
 # （window.NativeBridge.appVersion() 等）。混淆了名字，前端就调不到，
 # 整个 App 直接瘫痪。所以整个类连名字带方法全部保留。
--keep class com.hubmobile.app.JsBridge { *; }
+-keep class com.githublite.app.JsBridge { *; }
 -keepclassmembers class * {
     @android.webkit.JavascriptInterface <methods>;
 }

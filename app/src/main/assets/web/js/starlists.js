@@ -84,7 +84,7 @@
       var v = window.Store.getJSON(mirrorKey(login), null);
       return (v && v.lists) ? v.lists : null;
     } catch (e) {
-    try{window.__diagJs&&window.__diagJs("starlists.js",e)}catch(__diagIgnored){} return null; }
+     return null; }
   }
   function saveMirror(login, lists) {
     try {
@@ -92,7 +92,7 @@
         lists: lists, at: new Date().toISOString()
       });
     } catch (e) {
-    try{window.__diagJs&&window.__diagJs("starlists.js",e)}catch(__diagIgnored){} }
+     }
   }
   function syncOn() {
     return !!(window.GqLists && typeof window.GqLists.enabled === 'function'
@@ -183,7 +183,7 @@
     migrateToGitHub: function (login) {
       var MK = 'starlists_migrated_v1_' + (login || me());
       try { if (window.Store.get(MK, '0') === '1') return Promise.resolve(0); } catch (e) {
-    try{window.__diagJs&&window.__diagJs("starlists.js",e)}catch(__diagIgnored){} }
+     }
       if (!syncOn() || !window.GqLists) return Promise.resolve(0);
 
       var local = load(login);
@@ -193,7 +193,7 @@
         /* 官网上已经有列表了 —— 说明是老用户，不搬，免得凭空多出一堆重名 */
         if (gls && gls.length) {
           try { window.Store.set(MK, '1'); } catch (e) {
-    try{window.__diagJs&&window.__diagJs("starlists.js",e)}catch(__diagIgnored){} }
+     }
           return 0;
         }
         var done = 0;
@@ -217,7 +217,7 @@
           /* 搬完了把标记打上，并让镜像立刻反映官网结果 */
           if (done) {
             try { window.Store.set(MK, '1'); } catch (e) {
-    try{window.__diagJs&&window.__diagJs("starlists.js",e)}catch(__diagIgnored){} }
+     }
             return window.GqLists.fetchAll(true).then(function (gls2) {
               saveMirror(login || me(), (gls2 || []).map(toLocal));
               return done;
@@ -431,7 +431,7 @@
         window.Store.setJSON(fk, favs);
       }
     } catch (e) {
-    try{window.__diagJs&&window.__diagJs("starlists.js",e)}catch(__diagIgnored){} }
+     }
   }
 
   /* ============ 新建 / 重命名弹层 ============ */
@@ -452,7 +452,7 @@
       onMount: function (body, close) {
         var input = document.getElementById('sl-name');
         if (isNew) setTimeout(function () { try { input.focus(); } catch (e) {
-    try{window.__diagJs&&window.__diagJs("starlists.js",e)}catch(__diagIgnored){}} }, 120);
+    } }, 120);
         var submit = function () {
           var name = input.value;
           /* 官网同步时 create/rename 返回 Promise（要等官网回 id），
