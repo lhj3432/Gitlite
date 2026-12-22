@@ -4001,7 +4001,8 @@ public class JsBridge {
      * 带签名的对象存储）就摘掉 —— 这是唯一能同时照顾「私有仓库要令牌」和
      * 「签名地址不能带令牌」的走法，和 Actions 日志用的是同一套判断。
      */
-    private long streamAssetTo(String urlStr, java.util.Map<String, String> headers, File out)
+    private long streamAssetTo(String urlStr, java.util.Map<String, String> headers, File out,
+                               StreamTask st)
             throws Exception {
         String current = urlStr;
         java.util.Map<String, String> h = new java.util.HashMap<>(headers);
@@ -4039,16 +4040,30 @@ public class JsBridge {
                 throw new java.io.IOException(msg);
             }
             long total = 0;
+            if (st != null) {
+                /* 有 Content-Length 才能算百分比；没有就报 -1，前端显示不确定态 */
+                long len = -1;
+                try { len = c.getContentLengthLong(); } catch (Throwable ignored) { }
+                if (len > 0) st.total = len;
+            }
+            long lastTick = 0;
             try (java.io.InputStream in = c.getInputStream();
                  java.io.OutputStream fos = new java.io.FileOutputStream(out)) {
                 byte[] buf = new byte[64 * 1024];
                 int n;
                 while ((n = in.read(buf)) > 0) {
+                    if (st != null && st.canceled) throw new java.io.IOException("已取消");
                     fos.write(buf, 0, n);
                     total += n;
                     if (total > 2L * 1024 * 1024 * 1024) throw new java.io.IOException("文件超过 2GB");
+                    if (st != null) {
+                        long now = System.currentTimeMillis();
+                        /* 节流：每 200ms 刷一次就够前端 800ms 的轮询看，写太密没意义 */
+                        if (now - lastTick > 200) { st.done = total; lastTick = now; }
+                    }
                 }
                 fos.flush();
+                if (st != null) st.done = total;
             } finally {
                 try { c.disconnect(); } catch (Throwable ignored) { }
             }
@@ -4111,9 +4126,15 @@ public class JsBridge {
         }
         File tmp = new File(activity.getCacheDir(),
                 "asset-" + System.currentTimeMillis() + "-" + safeName(name));
+        /* 登记成「进行中」任务：下载管理页靠它显示进度条和取消按钮。
+           没有这一步，页面上什么都看不到 —— 用户在等一个看不见的下载。 */
+        final StreamTask st = new StreamTask(streamSeq.getAndDecrement(), name, category);
+        st.total = -1;
+        streamTasks.put(st.id, st);
         String reason = "";
         String usedChannel = "";
         for (String cand : cands) {
+            if (st.canceled) break;
             java.util.Map<String, String> h = headersFrom(headersJson);
             /* 镜像与签名地址一律不带凭据（见 buildRequest 的同一段说明） */
             if (isSignedAssetHost(cand)
@@ -4121,12 +4142,17 @@ public class JsBridge {
                 h.remove("Authorization");
                 h.remove("Cookie");
             }
+            st.channel = DownloadChannels.DIRECT.equals(DownloadChannels.channelKey(cand))
+                    ? "直连" : DownloadChannels.channelKey(cand);
+            st.done = 0;
+            st.total = -1;
             long n;
             try {
-                n = streamAssetTo(cand, h, tmp);
+                n = streamAssetTo(cand, h, tmp, st);
             } catch (Throwable t) {
                 reason = t.getMessage() == null ? "连不上" : t.getMessage();
                 usedChannel = DownloadChannels.channelKey(cand);
+                st.done = 0;
                 continue;
             }
             if (n <= 0) { reason = "内容是空的"; continue; }
@@ -4210,11 +4236,22 @@ public class JsBridge {
                         + "/" + fSaved, Toast.LENGTH_SHORT).show();
             });
             try { tmp.delete(); } catch (Throwable ignored) { }
+            /* 收尾：从「进行中」表里撤掉。前端下一个 800ms 轮询就看不到它了，
+               历史里已经有一条完成记录，不会出现「凭空消失」。 */
+            st.running = false;
+            streamTasks.remove(st.id);
             return true;
         }
         try { tmp.delete(); } catch (Throwable ignored) { }
+        st.running = false;
+        streamTasks.remove(st.id);
+        if (st.canceled) {
+            toast("已取消下载 " + name);
+            return true;
+        }
         Diag.e(Diag.DL, "自动流式下载未成功，改走系统下载器",
                 "文件名：" + name + "；最后一条通道：" + usedChannel + "；原因：" + reason, null);
+        /* 交给 DownloadManager 兜底：它会自己登记任务，进行中状态照样能显示 */
         return false;
     }
 
@@ -4382,6 +4419,49 @@ public class JsBridge {
      *
      * 用负数 id 和 DownloadManager 的 id 隔开，两边的 key 永不会撞。
      */
+    /* ═══════════════════════════════════════════════════════════════
+     * 自己写的流式下载（Release 附件 / 源码包 / 构建产物）
+     *
+     * 这些任务**不经过 DownloadManager**，所以它那边一张表里根本没有它们。
+     * 之前只顾着「下完写一条历史」，结果用户在下载管理页看不到任何进行中的
+     * 条目：点了下载，列表空着，过一会儿文件忽然冒出来 —— 看起来像没反应。
+     *
+     * 这里补一张自己的表，由 downloadStatus() 一起报给前端（前端每 800ms
+     * 轮询一次，进度条、右上角角标都靠它）。
+     *
+     * id 用 -2_000_000 起往下递减，和限速任务的 -1、-2… 明确隔开：两张表
+     * 的 key 永不冲突，取消时也一眼能分清是谁的 id。
+     * ═══════════════════════════════════════════════════════════════ */
+    private final java.util.Map<Long, StreamTask> streamTasks =
+            new java.util.concurrent.ConcurrentHashMap<>();
+    private final java.util.concurrent.atomic.AtomicLong streamSeq =
+            new java.util.concurrent.atomic.AtomicLong(-2_000_000L);
+
+    /** 一个流式下载任务的实时状态。下载线程写、UI 线程读，字段全部 volatile */
+    private static final class StreamTask {
+        final long id;
+        final String filename;
+        final String category;
+        final long startedAt = System.currentTimeMillis();
+        volatile long done = 0;
+        volatile long total = -1;
+        volatile String channel = "";
+        volatile boolean running = true;
+        volatile boolean canceled = false;
+
+        StreamTask(long id, String filename, String category) {
+            this.id = id;
+            this.filename = filename;
+            this.category = category == null ? "" : category;
+        }
+
+        long speed() {
+            long ms = System.currentTimeMillis() - startedAt;
+            if (ms < 500 || done <= 0) return 0;
+            return done * 1000L / ms;
+        }
+    }
+
     private final java.util.Map<Long, TlTask> throttledTasks =
             new java.util.concurrent.ConcurrentHashMap<>();
     private final java.util.concurrent.atomic.AtomicLong throttledSeq =
@@ -5652,6 +5732,26 @@ public class JsBridge {
                 o.put("sofar", t.done);
                 o.put("total", t.total);
                 o.put("speed", t.bps);
+                arr.put(o);
+            }
+
+            /* ── 自己写的流式下载（Release 附件 / 源码包 / 构建产物）──
+             *
+             * 它们不在 DownloadManager 里，不补这一段，下载管理页就是空的：
+             * 用户点了下载，列表里什么都没有，直到下完才「忽然」冒出一条历史。
+             * 这正是「列表不显示正在下载的项目」的直接原因。
+             */
+            for (Map.Entry<Long, StreamTask> e : streamTasks.entrySet()) {
+                StreamTask t = e.getValue();
+                if (!t.running) continue;
+                JSONObject o = new JSONObject();
+                o.put("id", e.getKey());
+                o.put("name", t.filename);
+                o.put("ch", (t.channel == null || t.channel.isEmpty()) ? "直连" : t.channel);
+                o.put("status", 1);
+                o.put("sofar", t.done);
+                o.put("total", t.total);
+                o.put("speed", t.speed());
                 arr.put(o);
             }
 
@@ -7352,6 +7452,16 @@ public class JsBridge {
                    之前这里写的是 id <= 0 直接 return，会把限速任务的取消整个吞掉：
                    用户点「取消」，进度条照转，因为压根没人理他。 */
                 if (id < 0) {
+                    /* 流式下载的 id 在 -2_000_000 以下（见 streamSeq）。它也不在
+                       DownloadManager 里，得自己打断下载线程的写入循环。 */
+                    StreamTask st = streamTasks.remove(id);
+                    if (st != null) {
+                        st.canceled = true;
+                        st.running = false;
+                        Toast.makeText(activity, "已取消下载 " + st.filename,
+                                Toast.LENGTH_SHORT).show();
+                        return;
+                    }
                     TlTask t = throttledTasks.remove(id);
                     if (t != null) {
                         t.running = false;
@@ -8139,6 +8249,12 @@ public class JsBridge {
      */
     private void startDirectFileFetch(String url, String name, String headersJson,
                                       String category) {
+        /* 同样登记进「进行中」：这条路径虽小（≤8MB 的仓库文件），但一次抓取
+           也要一两秒。不登记的话，下载管理页在这段时间里同样是空的 ——
+           「点了没反应」的另一半就是这个。 */
+        final StreamTask st = new StreamTask(streamSeq.getAndDecrement(), name, category);
+        st.channel = "直取";
+        streamTasks.put(st.id, st);
         pool.execute(() -> {
             boolean ok = false;
             long bytes = 0;
@@ -8197,6 +8313,10 @@ public class JsBridge {
                 reason = t.getMessage() == null ? "取不到" : t.getMessage();
             }
 
+            st.done = bytes;
+            if (bytes > 0) st.total = bytes;
+            st.running = false;
+            streamTasks.remove(st.id);
             final boolean fOk = ok;
             final long fBytes = bytes;
             final String fSaved = saved;

@@ -61,6 +61,7 @@
 - 多通道并发下载 + 自动测速选最快通道
 - **通道管理**：新增、修改、删除、排序，全部通道都能改
 - 断点续传、失败自动换通道、下载进度通知
+- **下载管理页实时显示进行中的任务**：进度百分比、当前通道、可取消（含 App 自取的 Release 附件）
 - **Release 附件 / 源码包 / 构建产物由 App 自己流式下载**：不依赖系统下载器
   （部分 ROM 会静默拒绝），中间跳到 GitHub 的签名地址时自动摘掉令牌，
   下载文件头不对（代理回的错误页）会换下一条通道。
@@ -144,14 +145,14 @@ keytool -genkeypair -keystore keystore/gitlite-release.jks -storetype PKCS12 \
 
 ## 五、校验
 
-本版发布包（`GitLite-1.2.21-arm64-v8a.apk`，1 219 245 字节）：
+本版发布包（`GitLite-1.2.21-arm64-v8a.apk`，1 220 053 字节）：
 
 | 项目 | 值 |
 | --- | --- |
-| APK SHA-256 | `edf42d680fb8fdea620ef6533afc5593e4a06099508cebfff06bb009eb8d7aa8` |
+| APK SHA-256 | `319c9b09c9611793a9a9d9ee398a200dc2ce49d84b3d1b893fda9c7fd2951979` |
 | 签名证书 SHA-256 | `d824a1d40864aafc7e423cc074de6be584b4ac92b19420996403847d4981dd88` |
 | 签名 Subject | `CN=GitLite, OU=Self Build, O=GitLite, L=Beijing, ST=Beijing, C=CN` |
-| 包内源码指纹 SRC_SHA256 | `7295822952e00ce182ddeb7ea7cf8a7022360c46f0b54db00cc6d26dde04bb15` |
+| 包内源码指纹 SRC_SHA256 | `fb95b46bc00132cecb409215eb564e0ab83fd294e273c91e261b40bb9b3766e3` |
 
 自检：
 
