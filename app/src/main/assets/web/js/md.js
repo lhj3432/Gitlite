@@ -868,11 +868,10 @@
       if (/^https?:\/\//i.test(href)) {
         e.preventDefault();
         var hit = (window.GhLink && window.GhLink.parse) ? window.GhLink.parse(href) : null;
-        if (hit && hit.kind === 'download' && window.Native && window.Native.download) {
-          // 按来源页分子目录：议题里点的进 GitLite/议题，Release 说明里点的进 GitLite/release
+        if (hit && hit.kind === 'download' && window.Native && window.Native.downloadFile) {
+          // 来源分类由页面提供（议题 / Release 说明），归档用；落盘仍在同一个目录
           var cat = (window.Attach && Attach.currentCategory) ? Attach.currentCategory() : '';
-          var ok = window.Native.download(hit.url, hit.name, window.Native.authHeaders(), cat);
-          window.UI.toast(ok ? window.tf('开始下载 {name}', { name: hit.name }) : window.I18n.t("无法开始下载"));
+          window.Native.downloadFile(hit.url, hit.name, { headers: window.Native.authHeaders(), category: cat });
           return;
         }
         var u = (hit && hit.kind === 'external') ? hit.url : href;

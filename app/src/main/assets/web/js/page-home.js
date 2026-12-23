@@ -1637,9 +1637,8 @@
            限制，下完了还得去浏览器里翻；原生这条是 App 自己的下载管理，
            发布详情页那份 APK 也是这么下的，行为必须一致。
            认证头照带上 —— 私有仓库的附件、API 给出的直链都需要它。 */
-        if (hit.kind === 'download' && window.Native && window.Native.download) {
-          var ok = window.Native.download(hit.url, hit.name, window.Native.authHeaders());
-          UI.toast(ok ? window.tf('开始下载 {name}', { name: hit.name }) : window.I18n.t("无法开始下载"));
+        if (hit.kind === 'download' && window.Native && window.Native.downloadFile) {
+          window.Native.downloadFile(hit.url, hit.name, { headers: window.Native.authHeaders() });
         }
       }
 

@@ -1160,13 +1160,11 @@
     }
     var url = headers ? apiUrl : rawUrl;
 
-    if (window.Native && typeof window.Native.download === 'function') {
-      /* 不传 category：仓库文件就落在 Download/GitLite/ 根下，
-         以前传的是 'file'，会在下载目录里平白多出一层 file/ 子文件夹。 */
-      if (window.Native.download(url, name, headers)) {
-        UI.toast(window.tf('开始下载 {name}', { name: name }));
-        return;
-      }
+    /* 不传 category：仓库文件就落在 Download/GitLite/ 根下，
+       以前传的是 'file'，会在下载目录里平白多出一层 file/ 子文件夹。 */
+    if (window.Native && typeof window.Native.downloadFile === 'function' &&
+        window.Native.downloadFile(url, name, { headers: headers })) {
+      return;
     }
     /* 没有原生下载能力时（网页里调试、或桥上缺方法）退回浏览器打开 raw 地址 */
     if (window.NativeBridge && typeof window.NativeBridge.openExternal === 'function') {
@@ -1883,9 +1881,13 @@
     /* 下载原始文件 */
     function doDownload() {
       var url = 'https://raw.githubusercontent.com/' + repo.full_name + '/' + encodeURIComponent(ref) + '/' + encodePath(path);
-      if (window.NativeBridge && NativeBridge.download) {
-        NativeBridge.download(url, name);
+      /* 走统一下载入口：这里以前直接调桥方法，点完菜单什么提示都没有，
+         用户不知道到底下没下。 */
+      if (window.Native && window.Native.downloadFile) {
+        window.Native.downloadFile(url, name);
+        return;
       }
+      if (window.NativeBridge && NativeBridge.openExternal) NativeBridge.openExternal(url);
       else window.open(url, '_blank');
     }
     /* 分享这个文件的网页地址 */

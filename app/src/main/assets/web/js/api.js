@@ -601,7 +601,9 @@
         return true;
       } catch (e) {
         try { NB.downloadWithHeaders(url, name, hj); return true; } catch (e2) { /* 继续往下报错 */ }
-        try { window.UI.toast('下载失败：' + (e && e.message ? e.message : e)); } catch (e3) { }
+        /* 不再自己弹提示：错误信息留给 downloadFile 统一报一次，
+           否则「下载失败：…」和「无法开始下载」会一前一后叠着出现。 */
+        this._lastErr = (e && e.message) ? String(e.message) : String(e || '');
         return false;
       }
     },
@@ -628,6 +630,47 @@
      * 低版本原生没有该方法时，退回普通下载，不会点不出反应。
      * @param category 下载分类子目录
      */
+    /**
+     * 下载文件 —— 全应用唯一的下载入口。
+     *
+     * 为什么要有这一层：首页/搜索命中、Markdown 里的附件、构建产物、仓库文件、
+     * 关于页的新版本，五处各自写了一段「先试 Native.download，失败退桥方法，
+     * 再弹一句提示」。提示文案、降级顺序、异常兜底各写一遍，改一处漏四处。
+     * 现在这些差异全收在这里，调用方只关心「下没下起来」。
+     *
+     * @param {string} url
+     * @param {string} name      落盘文件名
+     * @param {object} [opts]    headers / category / silent（自己弹提示就设 true）
+     * @returns {boolean} 是否已交给原生下载
+     */
+    downloadFile: function (url, name, opts) {
+      opts = opts || {};
+      var ok = false;
+      try {
+        var args = [url, name, opts.headers || null];
+        if (opts.category) args.push(opts.category);
+        ok = !!this.download.apply(this, args);
+      } catch (e) { ok = false; }
+      if (!ok) {
+        /* 桥上缺 downloadWithHeaders 时退到最朴素的那个下载方法 */
+        try {
+          var NB = window.NativeBridge;
+          if (NB && typeof NB.download === 'function') { NB.download(url, name); ok = true; }
+        } catch (e2) { ok = false; }
+      }
+      if (!opts.silent) {
+        var fail = opts.failText || window.I18n.t('无法开始下载');
+        if (!ok && !opts.failText && this._lastErr) {
+          /* 原生桥报的具体原因（例如缺方法）比一句「无法开始下载」有用得多 */
+          fail = window.I18n.t('下载失败：') + this._lastErr;
+        }
+        try {
+          window.UI.toast(ok ? window.tf('开始下载 {name}', { name: name }) : fail);
+        } catch (e3) { }
+      }
+      return ok;
+    },
+
     installApk: function (url, filename, headers, category) {
       var NB = window.NativeBridge;
       if (!(NB && typeof NB.installApk === 'function')) {
@@ -1709,7 +1752,7 @@
      * 拿输出的哈希对「设置 → 关于 → 源码指纹」里显示的那串，
      * 一致就说明手上的包确实来自这份源码。
      */
-    SRC_SHA256: '9623597672cb2674e904e8574e95749a80f8642227d8d9c6fce01b245de98825'
+    SRC_SHA256: 'f76ee6772dd1ac93d9ed91c91dc6290e48afc912a7b4ca17f3a565c1bea1189c'
   };
 
   window.API = API;
@@ -1777,6 +1820,18 @@
       return (i === 0 ? n : n.toFixed(1)) + ' ' + u[i];
     },
     /** 标签文字颜色自适应 */
+    /* 只读的「标签 …… 取值」行（.set-row.static.kv）。
+       设置页、关于页、配额页到处都有这种两列行，以前每处自己拼字符串 +
+       自己写 style="margin-left:auto"，右边一长就把文字挤断行。
+       统一用这枚，宽度/省略号规则由 CSS 那一条 .set-row.kv 管。
+       opts.html 为真时 v 当 HTML 用（放图标、按钮）。 */
+    kv: function (k, v, opts) {
+      opts = opts || {};
+      var cls = 'set-row static kv' + (opts.cls ? ' ' + opts.cls : '');
+      return Util.h`<div class="${cls}"><span class="k">${k}</span>
+        <span class="v">${opts.html ? Util.raw(v) : v}</span></div>`;
+    },
+
     labelStyle: function (color) {
       color = (color || 'ededed').replace('#', '');
       var r = parseInt(color.substring(0, 2), 16) || 0;

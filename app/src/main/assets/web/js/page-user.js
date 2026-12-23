@@ -2390,14 +2390,9 @@ var ed = UI.$('#edit', host);
           else window.open(url, '_blank');
           return;
         }
-        var name = 'GitLite-' + ver + '-arm64-v8a.apk';
-        var ok = window.Native && window.Native.download
-          ? window.Native.download(url, name, null)
-          : false;
-        if (!ok) {
-          try { window.NativeBridge.download(url, name); ok = true; } catch (e) {}
-        }
-        UI.toast(ok ? window.tf('开始下载 {name}', { name: name }) : t('下载失败，检查网络或存储权限'));
+        /* 下载走统一入口：成功/失败的提示、桥上降级都在 api.js 里 */
+        window.Native.downloadFile(url, 'GitLite-' + ver + '-arm64-v8a.apk',
+          { failText: t('下载失败，检查网络或存储权限') });
       };
       var row = document.getElementById('about-dl');
       if (row) {
@@ -2444,8 +2439,8 @@ var ed = UI.$('#edit', host);
           ? (apk.browser_download_url || ('https://github.com/' + REPO_SLUG + '/releases/download/' + tag + '/' + apk.name))
           : (rel.html_url || ('https://github.com/' + REPO_SLUG + '/releases/latest'));
         UI.toast(window.tf('发现新版本 {ver}', { ver: ver }));
-        show(U.h`<div class="set-row static"><span class="k">${t('最新版本')}</span>
-          <span class="v">v${ver}</span></div>` + rowLink(isApk ? t("下载最新版") : t("打开发布页"), url, isApk, ver));
+        show(U.kv(t('最新版本'), 'v' + ver) +
+          rowLink(isApk ? t("下载最新版") : t("打开发布页"), url, isApk, ver));
         bindDownload(url, isApk, ver);
       })
       .catch(function () {
@@ -2478,40 +2473,33 @@ var ed = UI.$('#edit', host);
      错误日志入口和一整段说明文字 —— 全部去掉，现在只有应用名、版本号与仓库地址；
      包名这行按后续要求也去掉了（版本检测那一段另算）。 */
   function about() {
-    var row = function (k, v) {
-      return '<div class="set-row">' +
-        '<span class="k">' + U.esc(k) + '</span>' +
-        '<span class="muted tiny" style="margin-left:auto">' + U.esc(v) + '</span></div>';
-    };
+    /* 行模板统一用 U.kv（.set-row.static.kv）：以前这里自己拼「k +
+       margin-left:auto 的 v」，既不遵守省略规则，也和设置页同类行不一样。 */
     var REPO = 'https://github.com/lhj3432/Gitlite';
     UI.sheet({
       title: window.I18n.t("关于 GitLite"),
-      body:
-        '<div class="center" style="padding:14px 0 8px">' +
-        '<div style="display:flex;justify-content:center;color:var(--fg)">' + window.icon('mark-github', 52) + '</div>' +
-        '<div style="font-size:20px;font-weight:600;margin-top:12px">GitLite</div>' +
-        '<div class="muted tiny" style="margin-top:4px">v' + U.esc(appVer()) + '</div>' +
-        '</div>' +
-        '<div class="section"></div>' +
-        '<div class="set-group">' +
-        row(window.I18n.t("版本号"), 'v' + appVer()) +
-        '</div>' +
-        /* 仓库地址：点一下进浏览器看源码与发布页。
-           正文只留版本信息这条底线不变 —— 这里给的是「这软件在哪儿」，
-           不放开源协议、反馈群、赞赏码那一套。 */
-        /* 版本检测（按用户要求改回「安静」）：
-           面板打开时照旧去问一次最新发布，但**默认什么都不显示** ——
-           已是最新版就没有任何多出来的行，更不会出现「正在检测…」这种
-           占位字。只有真检出比本地新的版本，才连同分隔线一起显形。 */
-        '<div class="section" id="about-check-sec" hidden></div>' +
-        '<div class="set-group" id="about-check" hidden></div>' +
-        '<div class="set-group" style="margin-top:10px">' +
-        '<button class="set-row" id="about-repo">' +
-        '<span class="ico">' + window.icon('mark-github', 16) + '</span>' +
-        '<span class="k">' + window.I18n.t("仓库地址") + '</span>' +
-        '<span class="v" title="' + REPO + '">' + REPO.replace('https://github.com/', '') + '</span>' +
-        '</button>' +
-        '</div>',
+      /* 整块走同一个模板：标题区、键值组、检测区、仓库链接。
+         以前是七八段字符串相加，每个区块各自写 style，改个间距要找三处。 */
+      body: U.h`<div class="center" style="padding:14px 0 8px">
+          <div style="display:flex;justify-content:center;color:var(--fg)">${U.raw(window.icon('mark-github', 52))}</div>
+          <div style="font-size:20px;font-weight:600;margin-top:12px">GitLite</div>
+          <div class="muted tiny" style="margin-top:4px">v${appVer()}</div>
+        </div>
+        <div class="section"></div>
+        <div class="set-group">
+          <div class="set-row static kv"><span class="k">${window.I18n.t("版本号")}</span>
+            <span class="v">v${appVer()}</span></div>
+        </div>
+        <!-- 版本检测：默认不占位，检出比本地新的版本才显形（见 aboutCheckLatest） -->
+        <div class="section" id="about-check-sec" hidden></div>
+        <div class="set-group" id="about-check" hidden></div>
+        <div class="set-group" style="margin-top:10px">
+          <button class="set-row" id="about-repo">
+            <span class="ico">${U.raw(window.icon('mark-github', 16))}</span>
+            <span class="k">${window.I18n.t("仓库地址")}</span>
+            <span class="v" title="${REPO}">${REPO.replace('https://github.com/', '')}</span>
+          </button>
+        </div>`,
       onMount: function () {
         aboutCheckLatest();
         var b = document.getElementById('about-repo');

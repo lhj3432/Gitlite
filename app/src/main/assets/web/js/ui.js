@@ -61,37 +61,46 @@
     /* ---------- 轻提示 ---------- */
     // 轻提示一律贴在底部正中间，两三秒自动消失；#toast-root 是 pointer-events:none，
     // 所以它冒出来的时候照常能点页面上的东西，不打断操作。
-    toast: function (msg, ms) {
+    /* ---------- 提示：全应用唯一的出口 ----------
+       toast(msg)                          普通提示，2.4 秒
+       toast(msg, 3000)                    老写法：第二个参数是毫秒
+       toast(msg, {ms, kind, dedupe})      kind:'ok' 带绿勾；dedupe: 同文案该毫秒内只弹一次
+       以前 toast / toastOk / 翻译层自己包的节流是三份几乎一样的代码，
+       各自管 DOM、各自 setTimeout；现在只有这一份，参数决定差异。 */
+    _toastSeen: Object.create(null),
+    toast: function (msg, opts) {
+      if (typeof opts === 'number') opts = { ms: opts };
+      opts = opts || {};
+      msg = String(msg == null ? '' : msg);
+      if (!msg) return;
+      if (opts.dedupe) {
+        var now = Date.now();
+        if (now - (UI._toastSeen[msg] || 0) < opts.dedupe) return;
+        /* 顺手清账：键是文案，条数本来就有上限，超过 60 条直接重置，
+           不让这张表随着「翻译了 N 段」这种带数字的文案一直长下去。 */
+        if (Object.keys(UI._toastSeen).length > 60) UI._toastSeen = Object.create(null);
+        UI._toastSeen[msg] = now;
+      }
       var root = document.getElementById('toast-root');
+      if (!root) return;
       var t = document.createElement('div');
-      t.className = 'toast';
-      t.textContent = msg;
-      root.appendChild(t);
-      setTimeout(function () {
-        t.style.transition = 'opacity .2s'; t.style.opacity = '0';
-        setTimeout(function () { t.remove(); }, 220);
-      }, ms || 2400);
-    },
-
-    /**
-     * 带绿勾的轻提示，用于「已保存」「已复制」这类确认反馈。
-     * 行为跟 toast 完全一致（底部居中、自动消失、不挡操作），只是多一个对勾更醒目。
-     */
-    toastOk: function (msg, ms) {
-      var root = document.getElementById('toast-root');
-      var t = document.createElement('div');
-      t.className = 'toast toast-ok';
-      var ic = document.createElement('span');
-      ic.className = 'toast-ico';
-      ic.innerHTML = window.icon('check-circle-fill', 16);
-      t.appendChild(ic);
+      t.className = 'toast' + (opts.kind === 'ok' ? ' toast-ok' : '');
+      if (opts.kind === 'ok') {
+        var ic = document.createElement('span');
+        ic.className = 'toast-ico';
+        ic.innerHTML = window.icon('check-circle-fill', 16);
+        t.appendChild(ic);
+      }
       t.appendChild(document.createTextNode(msg));
       root.appendChild(t);
       setTimeout(function () {
         t.style.transition = 'opacity .2s'; t.style.opacity = '0';
         setTimeout(function () { t.remove(); }, 220);
-      }, ms || 2600);
+      }, opts.ms || (opts.kind === 'ok' ? 2600 : 2400));
     },
+
+    /** 兼容旧调用：带对勾的确认提示（已「已保存 / 已复制」这类） */
+    toastOk: function (msg, ms) { UI.toast(msg, { ms: ms || 2600, kind: 'ok' }); },
 
     /* ---------- 加载指示 ---------- */
     loading: function (on) {

@@ -88,10 +88,11 @@
         UIi.toast('下载器不可用（原生桥未就绪）');
         return true;
       }
-      if (Ni.download(url, name, Ni.authHeaders ? Ni.authHeaders() : null, 'release')) {
-        UIi.toast(window.I18n.t('开始下载 ') + name);
-        return true;
-      }
+      /* 统一入口负责「下起来没有」和提示文案；category 只有发布附件才带 */
+      if (Ni.downloadFile(url, name, {
+        headers: Ni.authHeaders ? Ni.authHeaders() : null,
+        category: 'release'
+      })) return true;
       UIi.toast('下载器不可用，已改为在浏览器打开');
       if (Ni.openExternal) Ni.openExternal(url);
       else window.open(url, '_blank');
@@ -2125,8 +2126,8 @@
             UI.toast(window.I18n.t('开始下载，完成后会自动解压安装'));
           }
         } else {
-          window.Native.download(url, name, window.Native.authHeaders());
-          UI.toast(window.I18n.t('开始下载 ') + name);
+          /* 提示由 downloadFile 统一给，这里不再自己拼一句 */
+          window.Native.downloadFile(url, name, { headers: window.Native.authHeaders() });
         }
       };
     });

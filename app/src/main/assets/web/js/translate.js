@@ -224,14 +224,11 @@
     return out.length > cap;
   }
 
-  // 同一条提示 3 秒内只弹一次：自动补翻、页面定时刷新相对时间这些路径
-  // 可能短时间内反复走到同一个提示，不节流的话会叠着弹个没完。
-  var _lastToast = '', _lastToastAt = 0;
+  /* 提示统一走 UI.toast，节流用它的 dedupe 选项（同一条 3 秒内只弹一次）。
+     这里不再自己记时间戳 —— 以前自动补翻、列表刷新这类高频路径各有各的
+     去重逻辑，同一句话还可能在两个地方各弹一遍。 */
   function toast(msg) {
-    var now = Date.now();
-    if (msg === _lastToast && now - _lastToastAt < 3000) return;
-    _lastToast = msg; _lastToastAt = now;
-    if (window.UI && window.UI.toast) window.UI.toast(msg);
+    if (window.UI && window.UI.toast) window.UI.toast(msg, { dedupe: 3000 });
     else console.log('[translate] ' + msg);
   }
 
