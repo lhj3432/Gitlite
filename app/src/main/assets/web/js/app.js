@@ -1615,6 +1615,14 @@
       var tk1 = repoTabKey(location.hash), tk2 = repoTabKey(path);
       if (tk1 && tk2 && tk1 === tk2) isLateral = true;
     }
+    /* 同一个标签子视图里换筛选项（热门仓库的「今日/本周/本月」、语言 chips）：
+       页没变、只是数据换了，跟搜索页换关键词一个性质，不该在历史里压一层。
+       判据是「tag 子视图 key 相同」，`?tab=trending&range=weekly` 与
+       `?tab=trending&range=daily&lang=Go` 同 key，而 `tab=lists` 不同。 */
+    if (!isLateral) {
+      var sk1 = tabSubKey(location.hash || '#/'), sk2 = tabSubKey(path);
+      if (sk1 && sk1 === sk2) isLateral = true;
+    }
     if (isLateral) {
       if (window.history && history.replaceState) {
         history.replaceState({ ghRoute: true, depth: routeDepth, lateral: true }, '', base + target);
@@ -1826,6 +1834,18 @@
     if (q < 0) return false;
     if (TAB_ROOTS.indexOf(raw.slice(0, q)) < 0) return false;
     return /(^|&)tab=/.test(raw.slice(q + 1));
+  }
+
+  /* 标签子视图的 key：`/explore|trending`。不是子视图就返回空串。
+     用来判断「还是同一页，只是筛选项变了」—— 这种跳转走 replace。 */
+  function tabSubKey(path) {
+    var raw = (path || '').replace(/^#/, '');
+    if (!isTabSubView(raw)) return '';
+    var q = raw.slice(raw.indexOf('?') + 1).split('&'), tab = '';
+    for (var i = 0; i < q.length; i++) {
+      if (q[i].indexOf('tab=') === 0) { tab = q[i].slice(4); break; }
+    }
+    return raw.slice(0, raw.indexOf('?')) + '|' + tab;
   }
 
   function isTabPath(hash) {

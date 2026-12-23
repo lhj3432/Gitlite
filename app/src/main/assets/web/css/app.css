@@ -1354,6 +1354,19 @@ html[data-theme="dark"] .toast { background: #30363d; }
 .load-more .btn { min-width: 160px; }
 .load-more .done { font-size: calc(12px * var(--ui-scale, 1)); color: var(--fg-muted); }
 
+/*
+  流式加载的尾行：列表还没取完时挂在底部，最后一页到了就把它摘掉。
+  故意做得很轻 —— 一行小灰字，不是骨架条，也不占高度换行；
+  用户往下滚的时候看到它就知道「还有，正在取」。
+  通知、仓库列表、我的议题、精选列表、活动流都用这一枚。
+*/
+.stream-foot {
+  padding: 14px 12px 20px;
+  text-align: center;
+  font-size: calc(12px * var(--ui-scale, 1));
+  color: var(--fg-muted);
+}
+
 /* ============ 平板 / 大屏适配（≥720px）============ */
 /*
   手机上通栏流式布局没问题；但平板上直接拉伸会出现 20+ 词的超长行、

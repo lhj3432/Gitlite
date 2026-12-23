@@ -173,23 +173,41 @@ var ed = UI.$('#edit', host);
     }
   }
 
+  /*
+    概览页：最近更新的仓库 + 近期动态。
+
+    以前是 Promise.all 两段等齐再画 —— 动态那半边慢一点，仓库列表也得陪着等。
+    现在两段各画各的：仓库先到先出，动态到了再补到下面。
+  */
   function overview(u, box) {
     var login = u.login;
-    Promise.all([
-      window.API.get('/users/' + login + '/repos', { sort: 'updated', per_page: 6 }, { cache: 60000 }).catch(function () { return { data: [] }; }),
-      window.API.get('/users/' + login + '/events/public', { per_page: 15 }, { cache: 60000 }).catch(function () { return { data: [] }; })
-    ]).then(function (rs) {
-      var repos = rs[0].data || [], evs = rs[1].data || [];
-      box.innerHTML =
-        (repos.length ? '<div class="section-title">' + window.icon('repo', 14) + ' 最近更新的仓库' +
+    box.innerHTML = '<div id="ovrepos">' + UI.skeleton(2) + '</div><div id="ovevs"></div>';
+
+    window.API.get('/users/' + login + '/repos', { sort: 'updated', per_page: 6 }, { cache: 60000 })
+      .catch(function () { return { data: [] }; })
+      .then(function (r) {
+        var repos = (r && r.data) || [];
+        var slot = UI.$('#ovrepos', box);
+        if (!slot) return;
+        if (!repos.length) { slot.innerHTML = ''; return; }
+        slot.innerHTML = '<div class="section-title">' + window.icon('repo', 14) + ' 最近更新的仓库' +
           '<button class="btn sm" style="margin-left:auto" data-tab="repos">全部</button></div>' +
-          '<div class="list">' + repos.map(window.repoRow).join('') + '</div>' : '') +
-        (evs.length ? '<div class="section-title">' + window.icon('rss', 14) + ' 近期动态</div>' +
-          '<div class="list">' + evs.slice(0, 8).map(window.renderEvent).join('') + '</div>' : '');
-      window.bindRepoCards(box); window.bindHashLinks(box);
-      var all = UI.$('[data-tab]', box);
-      if (all) all.onclick = function () { window.Router.go('/' + login + '?tab=repos'); };
-    }).catch(function (e) { box.innerHTML = UI.errorBox(e); });
+          '<div class="list">' + repos.map(window.repoRow).join('') + '</div>';
+        window.bindRepoCards(slot);
+        var all = UI.$('[data-tab]', slot);
+        if (all) all.onclick = function () { window.Router.go('/' + login + '?tab=repos'); };
+      });
+
+    window.API.get('/users/' + login + '/events/public', { per_page: 15 }, { cache: 60000 })
+      .catch(function () { return { data: [] }; })
+      .then(function (r) {
+        var evs = (r && r.data) || [];
+        var slot = UI.$('#ovevs', box);
+        if (!slot || !evs.length) return;
+        slot.innerHTML = '<div class="section-title">' + window.icon('rss', 14) + ' 近期动态</div>' +
+          '<div class="list">' + evs.slice(0, 8).map(window.renderEvent).join('') + '</div>';
+        window.bindHashLinks(slot);
+      });
   }
 
   function repoList(ep, params, box, login, withFilter) {
@@ -215,7 +233,7 @@ var ed = UI.$('#edit', host);
      */
     function apiSortFor(k) { return k === 'updated' ? 'pushed' : k; }
 
-    function paint(list, q, pending) {
+    function paint(list, q, pending, more) {
       var b = UI.$('#rl', box); if (!b) return;
       /* 发布时间要挨个仓库去问，几十个请求下来要几秒。先按兜底顺序画出来，
          别让人盯着一片空白等 —— 时间补齐后再排一次、重画一次。 */
@@ -235,6 +253,11 @@ var ed = UI.$('#edit', host);
             '<div class="d">创建第一个仓库，开始托管你的代码。</div>' +
             '<button class="btn primary mt12" id="newrepo2">' + window.icon('plus', 14) + ' 新建仓库</button></div>')
           : UI.empty('repo', window.I18n.t("没有仓库"), '')));
+      /* 流式尾行：还有下一页没回来就挂一行「正在读取…」，回来即摘掉。
+         不想让它混进列表里被当成一条仓库，所以放在 .list 之外。 */
+      if (more) {
+        b.insertAdjacentHTML('beforeend', '<div class="stream-foot">' + window.I18n.t('正在读取…') + '</div>');
+      }
       /* 这一块是原地重画的，不走 Router —— 不打招呼的话翻译要等
        * MutationObserver 那一拍才发现列表换了（详见 ui.js 的 noticeRefresh）。 */
       if (window.UI) UI.noticeRefresh(b);
@@ -242,6 +265,14 @@ var ed = UI.$('#edit', host);
       bindNewRepo(box);
     }
 
+    /*
+      仓库列表的取数：**流式 + 翻页**。
+
+      以前是「一次 per_page=100、等齐再画」：仓库超过 100 个的人永远只看得到
+      前 100 个，而且首屏要等整包回来。现在一页 100 条、最多 5 页，
+      来一页画一页，底部挂「正在读取…」直到最后一页。
+    */
+    var reqSeq = 0;
     var load = function (sort, q) {
       if (sort) curSort = sort;
       var p = Object.assign({}, params);
@@ -250,16 +281,34 @@ var ed = UI.$('#edit', host);
          于是「最近更新」会变成「最久没动的排最前」——看着就是排序坏了。
          除了按名称（正序才符合直觉）之外一律要降序。 */
       p.direction = curSort === 'full_name' ? 'asc' : 'desc';
-      return window.API.get(ep, p, { cache: 60000 }).then(function (r) {
-        var list = r.data || [];
-        if (q) list = list.filter(function (x) { return (x.full_name || '').toLowerCase().indexOf(q.toLowerCase()) >= 0 || (x.description || '').toLowerCase().indexOf(q.toLowerCase()) >= 0; });
-        paint(list, q, curSort === 'updated');
+      var low = (q || '').toLowerCase();
+      function keep(all) {
+        if (!low) return all.slice();
+        return all.filter(function (x) {
+          return (x.full_name || '').toLowerCase().indexOf(low) >= 0 ||
+            (x.description || '').toLowerCase().indexOf(low) >= 0;
+        });
+      }
+      var mine = ++reqSeq;   // 换排序 / 打字都会重新发，旧请求回来不再画
+      return window.API.paged(ep, p, 5, { cache: 60000 }, function (all, done) {
+        if (mine !== reqSeq) return;
+        if (!document.body.contains(box)) return;
+        paint(keep(all), q, false, !done);
+      }).then(function (r) {
+        if (mine !== reqSeq) return;
+        var list = keep((r && r.data) || []);
+        /* 先按兜底顺序画出来，别让人盯着一片空白等发布时间问完 */
+        paint(list, q, curSort === 'updated' && !!list.length, false);
         if (curSort !== 'updated' || !list.length) return;
         return fetchReleaseTimes(list.map(function (x) { return x.full_name; }), function (times) {
+          if (mine !== reqSeq) return;
           relTimes = times;
           list.sort(function (a, b) { return relSortTime(b, times) - relSortTime(a, times); });
-          paint(list, q, false);
+          paint(list, q, false, false);
         });
+      }).catch(function (e) {
+        if (mine !== reqSeq) return;
+        var b3 = UI.$('#rl', box); if (b3) b3.innerHTML = UI.errorBox(e);
       });
     };
     UI.$$('#rseg button', box).forEach(function (b2) {

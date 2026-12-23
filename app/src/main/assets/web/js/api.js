@@ -712,7 +712,7 @@
      * 读不到具体值时宁可返回空串，也不要编一个 0.0.0 —— 假版本号会显示在
      * 「设置 / 关于」里，让人以为装了别的版本。
      */
-    APP_VERSION: '1.2.41',
+    APP_VERSION: '1.2.42',
     appVersion: function () {
       try {
         if (window.NativeBridge && typeof window.NativeBridge.appVersion === 'function') {
@@ -1441,19 +1441,52 @@
       });
     },
 
-    /** 自动翻页拉取，返回合并后的数组 */
-    paged: function (path, params, maxPages, opts) {
+    /**
+     * 自动翻页拉取，返回合并后的数组。
+     *
+     * 第 5 个参数 `onPage` 是**流式上屏**用的：每拿到一页就调一次
+     * `onPage(到目前为止的全部条目, 是否已经是最后一页)`。
+     *
+     * 为什么要这个：以前所有「多页列表」都是「等全部页回来再一次性画」，
+     * 100 条一页、来回三四趟，首屏就要等好几秒 —— 期间界面只有骨架屏。
+     * 现在统一成「来一页画一页」，用户第一页就能读，后面的慢慢补。
+     * 回调里抛错不影响请求链（某一页画崩了不该把整次加载带死）。
+     */
+    paged: function (path, params, maxPages, opts, onPage) {
       maxPages = maxPages || 1;
       params = Object.assign({}, params, { per_page: params && params.per_page || 30 });
       var all = [], last = null, page = 1;
+      var perPage = params.per_page || 30;
       function next() {
         return req('GET', path, Object.assign({ params: Object.assign({}, params, { page: page }) }, opts))
           .then(function (res) {
             var d = res.data;
-            if (Array.isArray(d)) all = all.concat(d); else { all.push(d); return { data: all, done: true, link: res.link }; }
+            /*
+              三种响应形态，以前只认第一种：
+                1) 普通列表接口 → 本身就是数组（/notifications、/user/repos…）
+                2) 搜索接口 → `{total_count, incomplete_results, items:[…]}`
+                   （/search/issues、/search/repositories…）
+                3) 单对象 → 原样收进结果、不再翻页
+              第 2 种以前掉进第 3 支：整个 `{items}` 被当成「一条」塞进结果，
+              调用方拿到的「列表」里就只有一个没有 full_name / number 的包装对象
+              —— 界面上表现为一行 `data-go="//issues/undefined"`。
+            */
+            var isSearch = !!(d && !Array.isArray(d) && Array.isArray(d.items));
+            if (Array.isArray(d)) all = all.concat(d);
+            else if (isSearch) all = all.concat(d.items);
+            else { all.push(d); return { data: all, done: true, link: res.link }; }
             last = res;
-            if (res.link && res.link.next && page < maxPages) { page++; return next(); }
-            return { data: all, done: !res.link || !res.link.next, link: res.link };
+            /* 搜索接口不一定给 Link 头，但 total_count 足以判断还有没有下一页 */
+            var more = !!(res.link && res.link.next);
+            if (!more && isSearch && typeof d.total_count === 'number') {
+              more = page * perPage < d.total_count && all.length < d.total_count;
+            }
+            more = more && page < maxPages;
+            if (onPage) {
+              try { onPage(all.slice(), !more); } catch (e) { }
+            }
+            if (more) { page++; return next(); }
+            return { data: all, done: !more, link: res.link };
           });
       }
       return next();
@@ -1531,7 +1564,7 @@
      * 拿输出的哈希对「设置 → 关于 → 源码指纹」里显示的那串，
      * 一致就说明手上的包确实来自这份源码。
      */
-    SRC_SHA256: '6debef5c9b1626e34a8efc1a6bab5d7299fa05b45dd6fc07dd383c61108ed708'
+    SRC_SHA256: '299f1d156bf3d70cb629a2a91ba0e35901bffbe0d2ad46b2a8285ad8e6d06bc9'
   };
 
   window.API = API;

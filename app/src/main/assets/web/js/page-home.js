@@ -298,41 +298,17 @@
       // （这是全 App 的制度，见 Router.render 里 viewEpoch 的注释）。
       var epoch = window.Router.viewEpoch;
       // 登录态：只展示「我的仓库」，不出现关注动态、不出现热门仓库
-      return Promise.all([
-        window.API.get('/user', null, { cache: 60000 }),
-        /*
-          per_page 以前是 30。仓库数超过 30 时首页就只显示前 30 个，
-          而「我的仓库」这一节没有任何「还有更多」的提示 ——
-          用户数着数着发现少了，只会以为 App 漏了仓库。
+      /*
+        这里以前是 `Promise.all([/user, /search/issues])` —— 两个请求都回来
+        才画第一笔。慢网下用户盯着骨架屏好几秒，只因为「待处理议题」那一节
+        还没到；而资料卡（头像、名字、快捷入口）其实第一个请求回来就能画。
 
-          GitHub 单页上限是 100，直接按上限取。再多的话靠「全部」
-          （/login?tab=repos，那页是完整分页列表）兜住。
-        */
-        /* 阶段 AJ4 原为「只按 pushed_at」，阶段 AJ16 改成取两者较新者。
-           GitHub 实测（2026-11-19，PUT/DELETE /user/starred 前后对比）：
-             · star / unstar / 改描述 / 改设置 → updated_at 立刻刷成当前时间
-             · 同一操作 pushed_at 一动不动（FolkPatch 仍是 11-18 22:58:16）
-             · git push → pushed_at 变，updated_at 不一定变
-           只显示 pushed_at 会丢掉「刚 Star 过」，只显示 updated_at 又会
-           丢掉「刚推完代码」。取 max 两边都保住：排序用的那串 =
-           卡片上写字的那串 = repoActivity(r)。 */
-        /* 待处理议题：**必须和「我的议题」面板同一份查询**。
-           以前这里走 `/issues?filter=assigned`（只算指派给我的），
-           而「我的议题 → 待处理」走 search 的 `is:issue involves:@me is:open`
-           （指派 + 我提的 + @我 + 我评论过的），两边数字和条目对不上，
-           用户点「全部」过去发现列表变了 —— 现在统一用后者，首页取前 8 条。
-           search 的 q 与 mineView() 里那份保持字面一致，改一处要同时改另一处。 */
-        window.API.get('/search/issues',
-          { q: 'is:issue involves:@me is:open archived:false', per_page: 20, sort: 'updated' },
-          { cache: 60000 })
-          .catch(function () { return { data: { items: [] } }; })
-      ]).then(function (rs) {
+        改成两段：/user 一到就把整页骨架铺出来（议题那一节放占位），
+        议题自己再流式补进来 —— 见 homeIssues()。
+      */
+      return window.API.get('/user', null, { cache: 60000 }).then(function (ru) {
         if (epoch !== window.Router.viewEpoch) return;
-        var me = rs[0] && rs[0].data;
-        /* fork 来的仓库也照常列（repoRow 会挂「Fork」chip）。
-           以前这里有一句 .filter(!r.fork)，导致刚 fork 完的仓库在首页消失，
-           用户以为 fork 丢了 —— 别再把它加回来。 */
-        var issues = (rs[1] && rs[1].data && rs[1].data.items) || [];
+        var me = ru && ru.data;
         /* 首页那批仓库是用户自己从 Star 列表里挑的，存的是仓库快照，
            所以这一页一次仓库请求都不用发（见 pickRepos 上的注释）。 */
         var picks = homePicks();
@@ -387,12 +363,11 @@
               '<button class="btn primary block" id="pickrepo2">' + window.icon('star', 14) + ' ' +
               window.I18n.t("从 Star 列表挑选") + '</button></div>') +
           '<div class="section-title">' + window.icon('issue-opened', 14) + ' ' + window.I18n.t("待处理议题") +
-          (issues.length ? '<span class="chip" style="padding:0 6px;margin-left:6px">' + issues.length + '</span>' : '') +
+          '<span class="chip" id="hcnt" style="padding:0 6px;margin-left:6px" hidden></span>' +
           '<span style="margin-left:auto"><button class="btn sm" data-go="/issues/mine">全部</button></span></div>' +
-          (issues.length
-            ? '<div class="list">' + issues.slice(0, 8).map(issueRow).join('') + '</div>'
-            : UI.empty('check', window.I18n.t("没有待处理的议题"),
-                window.I18n.t("指派给你、还没关闭的议题会出现在这里"))) +
+          /* 议题这一节先占位，数据由 homeIssues() 流式补进来 —— 不让它挡住
+             上面那张资料卡（以前 Promise.all 就是这么把它拖慢的）。 */
+          '<div id="hissues">' + UI.skeleton(2) + '</div>' +
           '</div>';
         UI.$('#tome', host).onclick = function () { window.Router.go('/' + me.login); };
         ['#pickrepo', '#pickrepo2'].forEach(function (sel) {
@@ -407,6 +382,8 @@
            兜底 —— 于是「刚进首页，仓库简介还是英文」。这一声招呼让缓存里的
            中文立刻回来，新段也马上进常规流程。 */
         touchTran(host);
+        /* 资料卡已经出来了，议题另外补 —— 不挡首屏 */
+        homeIssues(host, epoch);
       }).catch(function (e) {
         if (epoch !== window.Router.viewEpoch) return;
         host.innerHTML = UI.errorBox(e);
@@ -414,6 +391,49 @@
     }
   };
 
+  /*
+    首页「待处理议题」的流式加载。
+
+    和「我的议题 → 待处理」用**同一份查询**（is:issue involves:@me is:open），
+    所以两边永远是同一个集合、同一个数字；首页只取前 8 条展示。
+
+    流式：一页 20 条、最多两页。第一页回来先画 8 条，第二页到了只更新计数
+    （列表永远只显示前 8 条，多出来的是给「全部」那一页用的口径）。
+  */
+  function homeIssues(host, epoch) {
+    var slot = UI.$('#hissues', host);
+    if (!slot) return;
+    var painted = false;
+    window.API.paged('/search/issues',
+      { q: 'is:issue involves:@me is:open archived:false', per_page: 20, sort: 'updated' },
+      2, { cache: 60000 },
+      function (all, done) {
+        if (epoch !== window.Router.viewEpoch) return;
+        if (!document.body.contains(slot)) return;
+        /* 首页只展示前 8 条，计数写真实的累计条数（和「我的议题 → 待处理」同口径） */
+        var list = (all || []).slice(0, 8);
+        var cnt = UI.$('#hcnt', host);
+        if (cnt) {
+          if (all && all.length) { cnt.textContent = all.length; cnt.hidden = false; }
+          else if (done) { cnt.hidden = true; }
+        }
+        if (!list.length) {
+          if (!done) return;   // 这一页还没内容，等下一页
+          slot.innerHTML = UI.empty('check', window.I18n.t("没有待处理的议题"),
+            window.I18n.t("指派给你、还没关闭的议题会出现在这里"));
+          return;
+        }
+        painted = true;
+        slot.innerHTML = '<div class="list">' + list.map(issueRow).join('') + '</div>' +
+          (done ? '' : '<div class="stream-foot">' + window.I18n.t('正在读取…') + '</div>');
+        touchTran(slot);
+      }).catch(function (e) {
+        /* 已经画出内容就别用错误框顶掉；真的一片空白时才报 */
+        if (!painted && document.body.contains(slot) && epoch === window.Router.viewEpoch) {
+          slot.innerHTML = UI.errorBox(e);
+        }
+      });
+  }
 
   /* ================= 首页：挑仓库 + 待处理议题 ================= */
   /*
@@ -871,44 +891,134 @@
       // 已读 / 全部都需要向服务端要全量数据，再由前端筛选；只看未读则用默认接口
       var params = { per_page: 50 };
       if (mode !== 'unread') params.all = 'true';
-      return window.API.get('/notifications', params).then(function (r) {
-        var list = r.data || [];
+
+      /*
+        流式上屏：一页 50 条，最多 4 页（200 条）。
+
+        以前这里是**一次请求 + 等齐再画**，两个毛病：
+          1) 只有一页 50 条，通知多的人永远看不到第 51 条起的东西，
+             还没有任何「还有更多」的提示；
+          2) 请求没回来的这段时间整块是骨架屏，网慢的时候什么也读不到。
+        现在每回来一页就往下接一段，底部挂一行「正在读取…」，
+        最后一页到了再把这行摘掉 —— 与探索页活动流是同一套做法。
+      */
+      var box = UI.$('#nlist', host);
+      if (!box) return;
+
+      var seenIds = {};      // 去重：翻页时若服务端有新消息插进来，同一 id 不重复画
+      var painted = false;   // 第一屏是否已经画出来（决定用列表还是空态）
+
+      function rowHtml(n) {
+        var type = (n.subject && n.subject.type) || 'Issue';
+        var ico = type === 'PullRequest' ? 'git-pull-request' : type === 'Release' ? 'tag' : type === 'Commit' ? 'git-commit' : 'issue-opened';
+        return '<button class="notif' + (n.unread ? ' unread' : '') + '" data-id="' + U.esc(n.id) + '" data-url="' + U.esc(n.subject && n.subject.url || '') +
+          '" data-latest="' + U.esc(n.subject && n.subject.latest_comment_url || '') + '">' +
+          '<span class="notif-pick" aria-hidden="true"></span>' +
+          '<span class="notif-ico">' + window.icon(ico, 18) + '</span>' +
+          '<span class="row-main"><span class="notif-title">' + U.esc(n.subject && n.subject.title || '(无标题)') + '</span>' +
+          '<span class="notif-desc">' + U.esc(n.repository && n.repository.full_name || '') + ' · ' + U.esc(type) + '</span>' +
+          '<span class="notif-desc">' + U.timeAgo(n.updated_at) + '</span></span></button>';
+      }
+
+      function paint(all, done) {
         /* Done 线程在 all=true 里照样回来（REST 不过滤、无字段可区分），
            用本机「已清除」清单挡掉；未读（含 Done 后复活的）一律放行。 */
         var dones = notifDoneSet();
-        list = list.filter(function (n) { return n.unread || !dones[String(n.id)]; });
-        if (mode === 'read') list = list.filter(function (n) { return !n.unread; });
-        else if (mode === 'unread') list = list.filter(function (n) { return n.unread; });
-        var box = UI.$('#nlist', host);
-        if (!box) return;
+        var incoming = (all || []).filter(function (n) {
+          if (!n || seenIds[String(n.id)]) return false;
+          if (!n.unread && dones[String(n.id)]) return false;
+          if (mode === 'read') return !n.unread;
+          if (mode === 'unread') return n.unread;
+          return true;
+        });
+        incoming.forEach(function (n) { seenIds[String(n.id)] = 1; });
+
         /* 「仅发布」这一档已移除（见 page-repo.js 的 watchModeFrom 注释），
            通知列表不再按仓库做前端过滤：服务端给什么就显示什么，
            少消息和多消息的锅都不背。 */
-        if (!list.length) {
-          box.innerHTML = (mode === 'read'
-            ? UI.empty('check', window.I18n.t('没有已读通知'), window.I18n.t("读过的通知会归档到这里"))
-            : UI.empty('bell', window.I18n.t("没有通知"), window.I18n.t("有新消息时会显示在这里")));
-          return;
+        if (!painted) {
+          if (!incoming.length) {
+            if (!done) return;   // 这一页全被过滤掉了，等下一页
+            box.innerHTML = (mode === 'read'
+              ? UI.empty('check', window.I18n.t('没有已读通知'), window.I18n.t("读过的通知会归档到这里"))
+              : UI.empty('bell', window.I18n.t("没有通知"), window.I18n.t("有新消息时会显示在这里")));
+            painted = true;
+            return;
+          }
+          box.innerHTML = '<div class="list" id="nrows"></div>' +
+            '<div class="stream-foot" id="nfoot">' + window.I18n.t('正在读取…') + '</div>' +
+            '<div class="sel-bar" id="nselbar" hidden>' +
+            '<button class="sel-btn" data-act="all" id="nselall">全选</button>' +
+            '<span class="sel-count" id="nselcount">已选 0 条</span>' +
+            '<button class="sel-btn danger" data-act="del">' + window.icon('trash', 15) + ' 删除</button>' +
+            '<button class="sel-btn" data-act="exit">完成</button>' +
+            '</div>';
+          painted = true;
+          /* 选择栏只存在一次，绑定也就只做一次 */
+          UI.$$('#nselbar .sel-btn', box).forEach(function (b) {
+            b.onclick = function () {
+              var act = b.getAttribute('data-act');
+              if (act === 'all') {
+                var rows = UI.$$('.notif', box);
+                var allOn = rows.length > 0 && notifSelCount() === rows.length;
+                if (allOn) {
+                  notifSel.ids = {};
+                } else {
+                  rows.forEach(function (n) { notifSel.ids[n.getAttribute('data-id')] = true; });
+                }
+              } else if (act === 'exit') {
+                notifSel = { on: false, ids: {} };
+              } else if (act === 'del') {
+                removeSelected();
+              }
+              sync();
+            };
+          });
         }
-        box.innerHTML = '<div class="list">' + list.map(function (n) {
-          var type = (n.subject && n.subject.type) || 'Issue';
-          var ico = type === 'PullRequest' ? 'git-pull-request' : type === 'Release' ? 'tag' : type === 'Commit' ? 'git-commit' : 'issue-opened';
-          return '<button class="notif' + (n.unread ? ' unread' : '') + '" data-id="' + U.esc(n.id) + '" data-url="' + U.esc(n.subject && n.subject.url || '') +
-            '" data-latest="' + U.esc(n.subject && n.subject.latest_comment_url || '') + '">' +
-            '<span class="notif-pick" aria-hidden="true"></span>' +
-            '<span class="notif-ico">' + window.icon(ico, 18) + '</span>' +
-            '<span class="row-main"><span class="notif-title">' + U.esc(n.subject && n.subject.title || '(无标题)') + '</span>' +
-            '<span class="notif-desc">' + U.esc(n.repository && n.repository.full_name || '') + ' · ' + U.esc(type) + '</span>' +
-            '<span class="notif-desc">' + U.timeAgo(n.updated_at) + '</span></span></button>';
-        }).join('') + '</div>' +
-          '<div class="sel-bar" id="nselbar" hidden>' +
-          '<button class="sel-btn" data-act="all" id="nselall">全选</button>' +
-          '<span class="sel-count" id="nselcount">已选 0 条</span>' +
-          '<button class="sel-btn danger" data-act="del">' + window.icon('trash', 15) + ' 删除</button>' +
-          '<button class="sel-btn" data-act="exit">完成</button>' +
-          '</div>';
+
+        var rows = UI.$('#nrows', box);
+        if (rows && incoming.length) rows.insertAdjacentHTML('beforeend', incoming.map(rowHtml).join(''));
+
+        /* 只给新节点挂事件：已经绑过的行带 data-bound 标记，跳过 */
+        UI.$$('.notif', box).forEach(function (btn) {
+          if (!btn.getAttribute('data-bound')) bindRow(btn);
+        });
+
+        var foot = UI.$('#nfoot', box);
+        if (foot && done) foot.remove();
+
         // 通知标题是英文原文，这一句让译过的一先还原、新的跟着补翻
-        touchTran(box);
+        if (incoming.length) touchTran(box);
+        sync();
+      }
+
+      return window.API.paged('/notifications', params, 4, null, function (all, done) {
+        if (!document.body.contains(box)) return;   // 页面已经被换掉，整份丢弃
+        paint(all, done);
+      }).catch(function (e) {
+        /* 已经画出来的内容不要被一条错误信息顶掉；只有一片空白时才报错 */
+        if (!painted) { box.innerHTML = UI.errorBox(e); return; }
+        UI.toast(window.I18n.t('读取通知失败：') + e.message);
+      });
+
+      function bindRow(btn) {
+        btn.setAttribute('data-bound', '1');
+        var id = btn.getAttribute('data-id');
+        var suppress = false;   // 长按抬起时会补一次 click，要挡掉
+        bindLongPress(btn, function () {
+          suppress = true;
+          UI.haptic();
+          notifSel.on = true;
+          notifSel.ids[id] = !notifSel.ids[id];
+          sync();
+        });
+        btn.onclick = function () {
+          if (suppress) { suppress = false; return; }
+          if (notifSel.on) { notifSel.ids[id] = !notifSel.ids[id]; sync(); return; }
+          openNotification(btn.getAttribute('data-url'), id);
+        };
+      }
+
 
         /** 勾选状态同步到界面：显示/隐藏操作栏、打勾、更新计数 */
         function sync() {
@@ -991,45 +1101,6 @@
           });
         }
 
-        UI.$$('.notif', box).forEach(function (btn) {
-          var id = btn.getAttribute('data-id');
-          var suppress = false;   // 长按抬起时会补一次 click，要挡掉
-          bindLongPress(btn, function () {
-            suppress = true;
-            UI.haptic();
-            notifSel.on = true;
-            notifSel.ids[id] = !notifSel.ids[id];
-            sync();
-          });
-          btn.onclick = function () {
-            if (suppress) { suppress = false; return; }
-            if (notifSel.on) { notifSel.ids[id] = !notifSel.ids[id]; sync(); return; }
-            openNotification(btn.getAttribute('data-url'), id);
-          };
-        });
-
-        UI.$$('#nselbar .sel-btn', box).forEach(function (b) {
-          b.onclick = function () {
-            var act = b.getAttribute('data-act');
-            if (act === 'all') {
-              var rows = UI.$$('.notif', box);
-              var all = rows.length > 0 && notifSelCount() === rows.length;
-              if (all) {
-                notifSel.ids = {};
-              } else {
-                rows.forEach(function (n) { notifSel.ids[n.getAttribute('data-id')] = true; });
-              }
-            } else if (act === 'exit') {
-              notifSel = { on: false, ids: {} };
-            } else if (act === 'del') {
-              removeSelected();
-            }
-            sync();
-          };
-        });
-
-        sync();
-      }).catch(function (e) { UI.$('#nlist', host).innerHTML = UI.errorBox(e); });
     }
   };
 
@@ -2603,11 +2674,37 @@
         }).join('') + '</div>' +
         '<div id="eres">' + UI.skeleton(4) + '</div>';
 
+      /*
+        「今日 / 本周 / 本月」和语言 chips 换的只是这一页的取数参数，
+        页面本身没变 —— 所以**不再走路由**，就地重画。
+
+        为什么彻底不当路由跳转处理：这页的跳转以前只写 `?range=&lang=`，
+        少了 `tab=trending` 就被 P.explore 当成探索页根视图，点一下
+        「本周」整页退回探索页（上游源码就是这样）。上一版把参数补上了，
+        但依赖链还在：任何一次路由往返只要丢了 tab（子视图 key 判定、lateral
+        替换、WebView 的 replaceState 异常降级……），用户看到的就是同一件事
+        —— 「点哪个按钮都回探索页」。
+
+        现在把这条依赖整个拆掉：
+          1. 只改数据参数，直接调 exploreTrending 重画这一块容器；
+          2. 地址栏用 replaceState 静默同步（不触发 Router.render，不堆历史），
+             失败也无所谓 —— 界面对不对不再取决于 URL。
+      */
+      function applyQuick(nextRange, nextLang) {
+        var path = '/explore?tab=trending&range=' + nextRange + '&lang=' + encodeURIComponent(nextLang);
+        try {
+          if (window.history && history.replaceState) {
+            history.replaceState({ ghRoute: true, depth: 0, lateral: true },
+              '', location.pathname + location.search + '#' + path);
+          }
+        } catch (e) { /* 地址栏同步失败不影响重画 */ }
+        exploreTrending({ query: { tab: 'trending', range: nextRange, lang: nextLang } }, host);
+      }
       UI.$$('#eseg button', host).forEach(function (b) {
-        b.onclick = function () { window.Router.go('/explore?range=' + b.getAttribute('data-v') + '&lang=' + encodeURIComponent(lang)); };
+        b.onclick = function () { applyQuick(b.getAttribute('data-v'), lang); };
       });
       UI.$$('#langs .chip', host).forEach(function (c) {
-        c.onclick = function () { window.Router.go('/explore?range=' + range + '&lang=' + encodeURIComponent(c.getAttribute('data-l'))); };
+        c.onclick = function () { applyQuick(range, c.getAttribute('data-l') || ''); };
       });
 
       var box = UI.$('#eres', host);
@@ -2694,16 +2791,28 @@
     host.innerHTML = '<div class="page"><div class="section-title">' + window.icon('book', 14) + ' ' +
       U.esc(meta.name) + '</div><div class="muted tiny" style="padding:0 16px 10px">' + U.esc(meta.desc) + '</div>' +
       '<div id="elr">' + UI.skeleton(4) + '</div></div>';
-    window.API.get('/search/repositories', { q: meta.q, sort: 'stars', order: 'desc', per_page: 30 }, { cache: 900000 })
-      .then(function (r) {
-        var box = UI.$('#elr', host); if (!box) return;
-        var items = ((r.data && r.data.items) || []);
-        box.innerHTML = items.length
-          ? '<div class="list">' + items.map(function (x) { return window.repoRow(x, '', {}); }).join('') + '</div>'
-          : UI.empty('book', window.I18n.t("这个列表暂时是空的"), window.I18n.t("稍后再来看看"));
+    /* 一页 30 条、最多 3 页，来一页画一页（和通知页、活动流同一套流式做法） */
+    var box = UI.$('#elr', host);
+    if (!box) return;
+    var seen = {}, painted = false;
+    window.API.paged('/search/repositories',
+      { q: meta.q, sort: 'stars', order: 'desc', per_page: 30 }, 3, { cache: 900000 },
+      function (all, done) {
+        if (!document.body.contains(box)) return;
+        var items = ((all || [])).filter(function (x) { return x && !seen[x.full_name]; });
+        items.forEach(function (x) { seen[x.full_name] = 1; });
+        if (!items.length) {
+          if (!done) return;
+          box.innerHTML = UI.empty('book', window.I18n.t("这个列表暂时是空的"), window.I18n.t("稍后再来看看"));
+          return;
+        }
+        painted = true;
+        box.innerHTML = '<div class="list">' + items.map(function (x) { return window.repoRow(x, '', {}); }).join('') + '</div>' +
+          (done ? '' : '<div class="stream-foot">' + window.I18n.t('正在读取…') + '</div>');
+        window.bindRepoCards(box);
         touchTran(box);
       }).catch(function (e) {
-        var box = UI.$('#elr', host); if (box) box.innerHTML = UI.errorBox(e);
+        if (box && !painted) box.innerHTML = UI.errorBox(e);
       });
   }
 
@@ -2950,6 +3059,10 @@
     title: window.I18n.t("探索"),
     render: function (ctx, host) {
       var tab = ctx.query.tab || '';
+      /* 兜底：`?range=` / `?lang=` 只有热门仓库这一个页面在用。任何来源
+         （旧书签、外部深链、某次跳转把 tab 弄丢）只要带着这两个参数之一
+         进来，就按热门仓库渲染，别再掉回探索页根视图。 */
+      if (!tab && (ctx.query.range || ctx.query.lang)) tab = 'trending';
       if (tab === 'trending') return exploreTrending(ctx, host);
       if (tab === 'lists') return exploreLists(host);
       if (tab === 'list') return exploreListRepos(ctx, host);
@@ -2971,23 +3084,56 @@
           b.onclick = function () { window.Router.go((kind === 'pr' ? '/pulls/mine' : '/issues/mine') + '?state=' + b.getAttribute('data-v')); };
         });
         var q = 'is:' + (kind === 'pr' ? 'pr' : 'issue') + ' involves:@me' + (state !== 'all' ? ' is:' + state : '') + ' archived:false';
-        return window.API.get('/search/issues', { q: q, per_page: 50, sort: 'updated' }).then(function (r) {
-          var box = UI.$('#mlist', host); if (!box) return;
-          var items = (r.data && r.data.items) || [];
-          if (!items.length) { box.innerHTML = UI.empty('check', window.I18n.t("没有相关内容"), ''); return; }
-          box.innerHTML = '<div class="list">' + items.map(function (i) {
-            var repo = (i.repository_url || '').replace('https://api.github.com/repos/', '');
-            var isPR = !!i.pull_request;
-            return '<button class="list-row" data-go="/' + U.esc(repo) + '/' + (isPR ? 'pull/' : 'issues/') + i.number + '">' +
-              '<span style="margin-top:2px;color:' + (i.state === 'open' ? 'var(--success)' : 'var(--done)') + '">' +
-              window.icon(isPR ? 'git-pull-request' : (i.state === 'open' ? 'issue-opened' : 'issue-closed'), 16) + '</span>' +
-              '<span class="row-main"><span class="row-title tr-body">' + U.esc(i.title) + '</span>' +
-              '<span class="row-desc">' + U.esc(repo) + ' #' + i.number + ' · ' + U.timeAgo(i.updated_at) + '</span>' +
-              (i.comments ? '<span class="row-meta"><span>' + window.icon('comment', 12) + i.comments + '</span></span>' : '') + '</span></button>';
-          }).join('') + '</div>';
+        /*
+          流式上屏：一页 50 条、最多两页。以前是「一次 50 条、等齐再画」，
+          第 51 条起永远看不到，首屏还要等整包。
+        */
+        var box = UI.$('#mlist', host);
+        if (!box) return;
+        var seen = {}, painted = false;
+
+        function rowHtml(i) {
+          var repo = (i.repository_url || '').replace('https://api.github.com/repos/', '');
+          var isPR = !!i.pull_request;
+          return '<button class="list-row" data-go="/' + U.esc(repo) + '/' + (isPR ? 'pull/' : 'issues/') + i.number + '">' +
+            '<span style="margin-top:2px;color:' + (i.state === 'open' ? 'var(--success)' : 'var(--done)') + '">' +
+            window.icon(isPR ? 'git-pull-request' : (i.state === 'open' ? 'issue-opened' : 'issue-closed'), 16) + '</span>' +
+            '<span class="row-main"><span class="row-title tr-body">' + U.esc(i.title) + '</span>' +
+            '<span class="row-desc">' + U.esc(repo) + ' #' + i.number + ' · ' + U.timeAgo(i.updated_at) + '</span>' +
+            (i.comments ? '<span class="row-meta"><span>' + window.icon('comment', 12) + i.comments + '</span></span>' : '') + '</span></button>';
+        }
+
+        function paint(r, done) {
+          var items = (r && r.items) || [];
+          items = items.filter(function (i) { return i && !seen[i.id]; });
+          items.forEach(function (i) { seen[i.id] = 1; });
+          if (!painted) {
+            if (!items.length) {
+              if (!done) return;
+              box.innerHTML = UI.empty('check', window.I18n.t("没有相关内容"), '');
+              painted = true;
+              return;
+            }
+            box.innerHTML = '<div class="list" id="mrows"></div>' +
+              '<div class="stream-foot" id="mfoot">' + window.I18n.t('正在读取…') + '</div>';
+            painted = true;
+          }
+          var rows = UI.$('#mrows', box);
+          if (rows && items.length) rows.insertAdjacentHTML('beforeend', items.map(rowHtml).join(''));
+          var foot = UI.$('#mfoot', box);
+          if (foot && done) foot.remove();
           bindRepoCards(box);
-          touchTran(box);
-        }).catch(function (e) { UI.$('#mlist', host).innerHTML = UI.errorBox(e); });
+          if (items.length) touchTran(box);
+        }
+
+        return window.API.paged('/search/issues', { q: q, per_page: 50, sort: 'updated' }, 2, null,
+          function (all, done) {
+            if (!document.body.contains(box)) return;
+            paint({ items: all }, done);
+          }).catch(function (e) {
+            if (!painted) box.innerHTML = UI.errorBox(e);
+            else UI.toast(window.I18n.t('读取失败：') + e.message);
+          });
       }
     };
   }
