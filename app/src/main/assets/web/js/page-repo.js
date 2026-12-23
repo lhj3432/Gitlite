@@ -384,16 +384,50 @@
     }
   }
 
+  /**
+   * Star 按钮＝收藏按钮。
+   *
+   * 点下去分两条路：
+   *  - 还没 Star：先 Star，成功了直接把「收藏夹」面板弹出来 —— 网页版和
+   *    官方客户端里 Star 之后就问「要放进哪个列表」，这里一步到位，
+   *    省掉「先 Star、再去更多菜单里找加入列表」；
+   *  - 已经 Star：取消 Star，并把它从所有列表和收藏名单里摘掉。只取消
+   *    Star 却留在列表里，会留下「列表里躺着一个仓库、点进去显示未 Star」
+   *    的怪状态 —— 收藏夹和 Star 在用户眼里是同一件事。
+   */
   function toggleStar(repo, host) {
     if (!window.Session.isLogin) return UI.toast(window.I18n.t('请先登录'));
-    var next = !state.starred;
-    var call = next ? window.API.put('/user/starred/' + repo.full_name, {}) : window.API.del('/user/starred/' + repo.full_name);
-    call.then(function () {
-      state.starred = next; paintFlags(host);
-      repo.stargazers_count += next ? 1 : -1;
+    var full = repo.full_name;
+    if (!state.starred) {
+      window.API.put('/user/starred/' + full, {}).then(function () {
+        state.starred = true; paintFlags(host);
+        repo.stargazers_count = (repo.stargazers_count || 0) + 1;
+        touchRepoActivity(repo, host);
+        UI.toast(window.I18n.t('已 Star'));
+        /* 星标之后紧接着问「放进哪个收藏夹」，勾选本身就是「加入收藏夹」，
+           所以这一声提示只说 Star，别抢在用户勾选之前宣布结果 */
+        if (window.StarLists && window.StarLists.picker) window.StarLists.picker(repo);
+      }).catch(function (e) { UI.toast(window.I18n.t('操作失败：') + e.message); });
+      return;
+    }
+    window.API.del('/user/starred/' + full).then(function () {
+      state.starred = false; paintFlags(host);
+      repo.stargazers_count = Math.max(0, (repo.stargazers_count || 0) - 1);
+      /* 顺手从收藏夹摘干净；摘到东西就说清楚，别让人以为只是取消了 Star */
+      var removed = 0;
+      try { if (window.StarLists && window.StarLists.purge) removed = window.StarLists.purge(full); } catch (e) { }
       touchRepoActivity(repo, host);
-      UI.toast(next ? window.I18n.t('已 Star') : window.I18n.t("已取消 Star"));
-    }).catch(function (e) { UI.toast(window.I18n.t('操作失败：') + e.message); });
+      UI.toast(removed
+        ? window.I18n.t('已取消 Star，并从收藏夹移除')
+        : window.I18n.t('已取消 Star'));
+    }).catch(function (e) {
+      /* 本来就没 Star 过（404）也算取消成功 */
+      if (e && (e.status === 404 || e.notFound)) {
+        state.starred = false; paintFlags(host);
+        UI.toast(window.I18n.t('已取消 Star')); return;
+      }
+      UI.toast(window.I18n.t('操作失败：') + e.message);
+    });
   }
   /**
    * 关注菜单 —— 对齐网页版 Watch 按钮的下拉菜单。
@@ -711,7 +745,7 @@
       { icon: 'tag', label: window.I18n.t('标签'), key: 'tags' },
       { icon: 'milestone', label: window.I18n.t('里程碑'), key: 'milestones' },
       { icon: 'people', label: window.I18n.t('协作者'), key: 'collaborators' },
-      { icon: 'star', label: window.I18n.t('加入列表'), key: 'starlists' },
+      { icon: 'star', label: window.I18n.t('加入收藏夹'), key: 'starlists' },
       { icon: 'gear', label: window.I18n.t("仓库设置"), key: 'settings' },
       '-',
       { icon: 'link-external', label: window.I18n.t('在浏览器打开'), key: 'web' },

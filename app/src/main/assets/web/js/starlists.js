@@ -2,11 +2,11 @@
  * starlists.js — 星标列表（本机分类，交互照抄官方客户端的 Lists）
  *
  * 官方 App 的「Lists」（星标列表）至今没有公开 API —— REST 里翻得到
- * /user/starred，翻不到任何 list 端点。所以这层做成本机功能，并且**住在
- * 收藏夹里面**：收藏夹是抽屉，列表是抽屉里的隔层 ——
- *  · 单击「收藏」= 放进抽屉（fav_stars，老习惯原样保留）；
- *  · 长按仓库勾进某个列表 = 放进隔层，同时自动进抽屉（addRepo 联动）；
- *  · 数据存 Store（localStorage），key 按登录名隔离，跟收藏夹一个待遇；
+ * /user/starred，翻不到任何 list 端点。所以这层做成本机功能，并且**就是
+ * 收藏夹本身**：一个仓库「在收藏夹里」＝它在某个列表里，没有第二套账 ——
+ *  · 仓库页点 Star 时自动弹出列表面板，勾一个就归进去了；
+ *  · 取消 Star 会把仓库从所有列表里摘掉（见 purge），不留半截状态；
+ *  · 数据存 Store（localStorage），key 按登录名隔离；
  *  · 仓库快照在「加入列表」那一刻顺手存下（full_name / 描述 / 星数 /
  *    语言 / 更新时间），列表页先画快照再悄悄刷新，断网也不至于白屏；
  *  · 只存展示字段，绝不碰令牌 —— 令牌只进原生加密存储，这是 api.js 的铁律。
@@ -331,58 +331,56 @@
       return false;
     },
 
-    /** 加入仓库。列表/仓库不存在或已加入时返回 false。 */
+    /** 加入仓库。列表/仓库不存在或已加入时返回 false。
+     *
+     * 同步开着时列表是**官网镜像**：改镜像 + 异步推官网。
+     * 但镜像里没有这个 id 的情况真实存在 —— 同步从没成功过（断网 / 令牌
+     * 缺 scope）、或者列表是刚在本机建的。那时不能直接返回 false：
+     * 面板上明明列着这个列表，点勾却什么也没发生，就是「假按钮」。
+     * 所以镜像里找不到就退回本机那份来处理。 */
     addRepo: function (id, repo, login) {
-      if (syncOn()) {
-        if (!repo || !repo.full_name || !window.GqLists) return false;
-        var m = loadMirror(login) || [], l = null;
-        for (var i = 0; i < m.length; i++) if (m[i].id === id) l = m[i];
-        if (!l) return false;
-        l.repos = l.repos || {};
-        if (l.repos[repo.full_name]) return false;
-        l.repos[repo.full_name] = snap(repo);
+      if (!repo || !repo.full_name) return false;
+      var m = (syncOn() && window.GqLists) ? (loadMirror(login) || []) : null;
+      var lm = m ? find(m, id) : null;
+      if (lm) {
+        lm.repos = lm.repos || {};
+        if (lm.repos[repo.full_name]) return false;
+        lm.repos[repo.full_name] = snap(repo);
         saveMirror(login || me(), m);
-        favLink(repo, login);
         /* 异步推官网。失败就回滚镜像 —— 宁可界面回到原样，也不能让人
            以为加成功了其实官网没加。 */
         window.GqLists.toggleRepoInList(repo.full_name, id, true)
           .then(function () {
-            /* 推完了再拉一次：官网才是权威，本地镜像只是缓存。
-               不回拉的话，官网那边的真实状态（可能因为并发、权限、
-               或者仓库已被删除而不一致）我们永远看不到。 */
+            /* 推完了再拉一次：官网才是权威，本地镜像只是缓存。 */
             if (window.GqLists.invalidate) window.GqLists.invalidate();
             SL.autoSync(null, true);
           })
           .catch(function (e) {
-            var m2 = loadMirror(login) || [], l2 = null;
-            for (var j = 0; j < m2.length; j++) if (m2[j].id === id) l2 = m2[j];
+            var m2 = loadMirror(login) || [], l2 = find(m2, id);
             if (l2 && l2.repos) {
               delete l2.repos[repo.full_name];
               saveMirror(login || me(), m2);
             }
-            failTip(e, window.I18n.t('加入列表'));
+            failTip(e, window.I18n.t('加入收藏夹'));
           });
         return true;
       }
       var lists = load(login), l = find(lists, id);
-      if (!l || !repo || !repo.full_name) return false;
+      if (!l) return false;
       l.repos = l.repos || {};
       if (l.repos[repo.full_name]) return false;
       l.repos[repo.full_name] = snap(repo);
       save(login || me(), lists);
-      /* 单击「收藏」的老习惯不被打断：不管从哪条路把仓库归进列表，
-         「全部收藏」里都看得到它。反方向不联动：从隔层移出不动抽屉。 */
-      favLink(repo, login);
       return true;
     },
 
+    /** 移出仓库。列表/仓库不存在时返回 false。回退规则同 addRepo。 */
     removeRepo: function (id, fullName, login) {
-      if (syncOn()) {
-        if (!window.GqLists) return false;
-        var m = loadMirror(login) || [], l = null;
-        for (var i = 0; i < m.length; i++) if (m[i].id === id) l = m[i];
-        if (!l || !l.repos || !l.repos[fullName]) return false;
-        delete l.repos[fullName];
+      var m = (syncOn() && window.GqLists) ? (loadMirror(login) || []) : null;
+      var lm = m ? find(m, id) : null;
+      if (lm) {
+        if (!lm.repos || !lm.repos[fullName]) return false;
+        delete lm.repos[fullName];
         saveMirror(login || me(), m);
         window.GqLists.toggleRepoInList(fullName, id, false)
           .then(function () {
@@ -390,8 +388,7 @@
             SL.autoSync(null, true);
           })
           .catch(function (e) {
-            var m2 = loadMirror(login) || [], l2 = null;
-            for (var j = 0; j < m2.length; j++) if (m2[j].id === id) l2 = m2[j];
+            var m2 = loadMirror(login) || [], l2 = find(m2, id);
             if (l2) {
               l2.repos = l2.repos || {};
               /* 回滚要有东西放回去，这里只放一个最小快照 */
@@ -399,7 +396,7 @@
                 { full_name: fullName, description: '', stargazers_count: 0 };
               saveMirror(login || me(), m2);
             }
-            failTip(e, window.I18n.t("移出列表"));
+            failTip(e, window.I18n.t("移出收藏夹"));
           });
         return true;
       }
@@ -408,6 +405,30 @@
       delete l.repos[fullName];
       save(login || me(), lists);
       return true;
+    },
+
+    /**
+     * 从「收藏夹」彻底摘掉一个仓库：所有列表（顺带清掉老版本留下的
+     * fav_stars 名单，那个概念已经废弃）。
+     *
+     * 取消 Star 时用。只取消 Star 却把它留在列表里，会出现「列表里躺着一个
+     * 仓库，点进去显示未 Star」的怪状态 —— 收藏夹和 Star 在用户眼里是
+     * 同一件事，两条腿得一起动。
+     * 返回摘掉的列表数（0 表示它本来就不在收藏夹里）。
+     */
+    purge: function (fullName, login) {
+      if (!fullName) return 0;
+      var n = 0;
+      SL.all().forEach(function (l) {
+        if (l.repos && l.repos[fullName]) { if (SL.removeRepo(l.id, fullName, login)) n++; }
+      });
+      try {
+        var fk = 'fav_stars_' + (login || me());
+        var favs = window.Store.getJSON(fk, []) || [];
+        var i = favs.indexOf(fullName);
+        if (i >= 0) { favs.splice(i, 1); window.Store.setJSON(fk, favs); }
+      } catch (e) { }
+      return n;
     },
 
     /** 刷新快照：列表详情页后台逐仓 /repos/<full_name> 后调用 */
@@ -419,20 +440,6 @@
       return true;
     }
   };
-
-  /* 联动：进隔层的仓库自动也进抽屉（fav_stars） */
-  function favLink(repo, login) {
-    try {
-      var fk = 'fav_stars_' + (login || me());
-      var favs = window.Store.getJSON(fk, []) || [];
-      if (Object.prototype.toString.call(favs) === '[object Array]' &&
-          favs.indexOf(repo.full_name) < 0) {
-        favs.push(repo.full_name);
-        window.Store.setJSON(fk, favs);
-      }
-    } catch (e) {
-     }
-  }
 
   /* ============ 新建 / 重命名弹层 ============ */
   /**
@@ -510,7 +517,7 @@
     }
 
     UI.sheet({
-      title: window.I18n.t("加入列表：") + full,
+      title: window.I18n.t("加入收藏夹：") + full,
       body: bodyHtml(),
       onMount: function (bodyEl, close) {
         var wrap = function () { bodyEl.innerHTML = bodyHtml(); bind(); };
@@ -525,10 +532,10 @@
               btn.onclick = function () {
                 if (SL.listsOf(full).indexOf(lid) >= 0) {
                   SL.removeRepo(lid, full);
-                  UI.toast(window.I18n.t("已移出列表"));
+                  UI.toast(window.I18n.t("已移出收藏夹"));
                 } else {
                   SL.addRepo(lid, repo);
-                  UI.toast(window.I18n.t("已加入列表"));
+                  UI.toast(window.I18n.t("已加入收藏夹"));
                 }
                 if (onDone) onDone();
                 wrap();   // 重画勾选态与计数，弹层不关（官方就是勾完还开着）

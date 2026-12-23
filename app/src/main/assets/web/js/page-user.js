@@ -439,8 +439,6 @@ var ed = UI.$('#edit', host);
    *  - 收藏夹是本地的（Store），不占用 GitHub 的 list，也不发请求。
    */
   function starList(login, box) {
-    var FAV_KEY = 'fav_stars_' + login;
-    var favs = window.Store.getJSON(FAV_KEY, []) || [];
     /* 默认落在「最近更新」：来这一页的人是想看「我关注的那些东西哪个出新版本了」，
        不是想回忆自己最早 star 了谁。 */
     var sortKey = 'updated';
@@ -472,7 +470,33 @@ var ed = UI.$('#edit', host);
         '<input id="sf" placeholder="' + window.I18n.t("筛选 Star 的仓库…") + '"></div></div>' +
       '<div id="sl">' + UI.skeleton(4) + '</div>';
 
-    function isFav(name) { return favs.indexOf(name) >= 0; }
+    /**
+     * 一个仓库算不算「已收藏」：收藏名单里有它，或者它在任意一个列表里。
+     *
+     * 以前只查收藏名单（fav_stars），于是从官网同步下来的列表、或者通过
+     * 「加入列表」刚加进去的仓库，在收藏夹里显示成「收藏」—— 明明就在
+     * 收藏夹里躺着，按钮却让人再去收藏一次。列表成员就是收藏，没别的定义。
+     *
+     * 列表成员摊平成一张表，每行都去 Store 里 find 一遍太浪费（一屏 100 行）。
+     */
+    var memberSet = null;
+    function refreshMembers() {
+      var set = {};
+      try {
+        (window.StarLists ? window.StarLists.all() : []).forEach(function (l) {
+          Object.keys(l.repos || {}).forEach(function (k) { set[k] = 1; });
+        });
+      } catch (e) { }
+      memberSet = set;
+    }
+    function inList(name) {
+      if (!memberSet) refreshMembers();
+      return !!memberSet[name];
+    }
+    /* 收藏 = 在某个 star 列表里。本地那份 fav_stars 名单已经废弃：
+       它和列表是同一件事的两套账，最容易出现「按钮说已收藏、列表里没有」
+       或反过来。现在只有一份事实 —— 列表成员。 */
+    function isFav(name) { return inList(name); }
 
     /**
      * 一条 Star 的两个附加件。
@@ -485,7 +509,6 @@ var ed = UI.$('#edit', host);
      * 收藏按钮去行尾的 .row-side：竖着居中、不占整行，和其他列表长得一致。
      */
     function rowParts(r) {
-      var fav = isFav(r.full_name);
       var st = relSortTime(r, relTimes);
       var byUpdate = sortKey === 'updated';
       return {
@@ -496,16 +519,18 @@ var ed = UI.$('#edit', host);
         meta: (r.starred_at
           ? '<span>' + window.icon('star', 12) + window.I18n.t("Star 于 ") + U.timeAgo(r.starred_at) + '</span>'
           : '') + (byUpdate ? relMetaHtml(r, relTimes, st) : ''),
-        side: '<button class="btn sm" data-fav="' + U.esc(r.full_name) + '">' +
-          window.icon(fav ? 'star-fill' : 'star', 12) + (fav ? window.I18n.t("已收藏") : window.I18n.t("收藏")) + '</button>'
+        /* 行尾不再挂「收藏 / 已收藏」：收藏状态就是 star 状态，
+           列表里每个仓库本来就都 star 过，再标一遍是废话，
+           还和「点一下」的动作混在一起（想取消只能回仓库页）。 */
+        side: ''
       };
     }
 
     /** 长按条目 → 「加入列表」勾选层（官方客户端的同款手势）。
      *  点击仍走 data-go 全局委托打开仓库页，两边不打架；
      *  550ms 比默认的 500ms 稍长一点，快滚列表不容易误弹。
-     *  onDone 里必须重读 favs：勾进列表 = 自动收藏（starlists.js 联动），
-     *  闭包里的 favs 不跟上，星标按钮就会撒谎。 */
+     *  onDone 里重排一次：勾进 / 勾出列表会直接改变「收藏夹」的成员，
+     *  列表不刷新就还挂着旧内容。 */
     function bindRowLongPress(list) {
       if (!window.StarLists) return;
       var b = UI.$('#sl', box); if (!b) return;
@@ -514,10 +539,7 @@ var ed = UI.$('#edit', host);
         var r = null;
         for (var i = 0; i < list.length; i++) if (list[i].full_name === full) { r = list[i]; break; }
         if (r) UI.bindLongPress(el, function () {
-          window.StarLists.picker(r, function () {
-            favs = window.Store.getJSON(FAV_KEY, []) || [];
-            apply();
-          }, 550);
+          window.StarLists.picker(r, function () { apply(); }, 550);
         });
       });
     }
@@ -527,7 +549,7 @@ var ed = UI.$('#edit', host);
       if (!list.length) {
         b.innerHTML = UI.empty('star',
           onlyFav ? window.I18n.t("收藏夹还是空的") : window.I18n.t("还没有 Star 的仓库"),
-          onlyFav ? window.I18n.t("回到「全部」，点条目上的「收藏」即可加进来；长按仓库还能给它分个类") : window.I18n.t("Star 过的仓库会出现在这里"));
+          onlyFav ? window.I18n.t("仓库页点 Star 时会自动弹出列表面板；长按条目也能勾进来") : window.I18n.t("Star 过的仓库会出现在这里"));
         return;
       }
       b.innerHTML = '<div class="list">' + list.map(function (r) {
@@ -551,7 +573,7 @@ var ed = UI.$('#edit', host);
       }
       if (!snaps.length) {
         b.innerHTML = UI.empty('star', window.I18n.t("这个隔层还是空的"),
-          window.I18n.t("切回「全部收藏」，长按一个仓库勾进来即可"));
+          window.I18n.t("再点一下上面高亮的列表名回到全部收藏，长按仓库即可勾进来"));
         return;
       }
       b.innerHTML = '<div class="list">' + snaps.map(function (r) {
@@ -608,8 +630,10 @@ var ed = UI.$('#edit', host);
       if (onlyFav && !wasFav) { wasFav = true; pullFromGitHub(true); }
       if (!onlyFav) wasFav = false;
       var lists = window.StarLists.all();
-      var html = '<button class="chip' + (curList === '' ? ' active' : '') + '" data-c="">全部收藏</button>';
-      html += lists.map(function (l) {
+      /* 不再放「全部收藏」这枚 chip：切到「收藏夹」本身就是看全部，
+         再挂一个同名按钮，既占位置又和新加的列表名挤在一起。
+         要回到全部，点一下当前高亮的那个列表名即可（见下面的 bind）。 */
+      var html = lists.map(function (l) {
         var n = l.repos ? Object.keys(l.repos).length : 0;
         return '<button class="chip' + (curList === l.id ? ' active' : '') + '" data-c="' + U.esc(l.id) + '">' +
           U.esc(l.name) + ' ' + n + '</button>';
@@ -641,8 +665,12 @@ var ed = UI.$('#edit', host);
           return;
         }
         var cid = c.getAttribute('data-c') || '';
-        c.onclick = function () { curList = cid; renderChips(); apply(); };
-        if (!cid) return;   // 「全部收藏」没有编辑菜单
+        c.onclick = function () {
+          /* 再点一次已选中的列表 = 回到全部收藏（没有「全部收藏」chip 之后，
+           * 这是唯一的回头路，得让它好使） */
+          curList = (curList === cid) ? '' : cid;
+          renderChips(); apply();
+        };
         UI.bindLongPress(c, function () {
           var l = null, all = window.StarLists.all();
           for (var i = 0; i < all.length; i++) if (all[i].id === cid) { l = all[i]; break; }
@@ -671,6 +699,7 @@ var ed = UI.$('#edit', host);
 
     /** 收藏夹 / 隔层 / 关键词筛选，改完重排一次即可，不用再打接口 */
     function apply() {
+      refreshMembers();   // 列表成员变了（加入 / 移除 / 官网同步），收藏判定跟着走
       renderChips();   // 每次重排都顺手刷 chips（显隐 / active / 计数最容易过期）
       if (onlyFav && curList) { renderListSnap(); return; }
       var list = raw.slice().sort(cmp());
@@ -823,23 +852,10 @@ var ed = UI.$('#edit', host);
         UI.$$('#fseg button', box).forEach(function (x) { x.classList.remove('active'); });
         btn.classList.add('active');
         onlyFav = btn.getAttribute('data-v') === 'fav';
+        /* 重按「收藏夹」= 从某个隔层回到全部收藏 */
+        if (onlyFav) curList = '';
         if (raw.length) apply(); else load();
       };
-    });
-
-    // 收藏按钮在 data-go 的行内，先拦下来，否则会被全局委托当成「进入仓库」
-    box.addEventListener('click', function (e) {
-      var t = e.target;
-      var hit = t && t.closest ? t.closest('[data-fav]') : null;
-      if (!hit) return;
-      e.stopPropagation();
-      e.preventDefault();
-      var name = hit.getAttribute('data-fav');
-      var i = favs.indexOf(name);
-      if (i >= 0) { favs.splice(i, 1); UI.toast(window.I18n.t("已移出收藏夹")); }
-      else { favs.push(name); UI.toast(window.I18n.t("已加入收藏夹")); }
-      window.Store.setJSON(FAV_KEY, favs);
-      apply();
     });
 
     var sf = UI.$('#sf', box);
