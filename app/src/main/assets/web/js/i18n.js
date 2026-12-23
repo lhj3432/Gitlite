@@ -334,8 +334,25 @@
     setLang(now === 'en' ? 'zh' : 'en');
   }
 
+  /**
+   * tf('保存失败：{msg}', {msg: e.message}) —— 带占位符的整句翻译。
+   *
+   * 为什么需要：以前大量文案是「t('保存失败：') + e.message」这样拼出来的，
+   * 英文界面只能翻到前半句，后半句（尤其是带变量的部分）永远是中文，
+   * 或者语序完全不对（英文里 "failed: xxx" 和 "xxx failed" 是两回事）。
+   * 只要整句进字典、变量走占位符，翻译才是完整的。
+   */
+  function tf(key, vars) {
+    var s = t(key);
+    if (!vars) return s;
+    return String(s).replace(/\{(\w+)\}/g, function (m, k) {
+      return Object.prototype.hasOwnProperty.call(vars, k) ? String(vars[k]) : m;
+    });
+  }
+
   window.I18n = {
     t: t,
+    tf: tf,
     lang: lang,
     pref: pref,
     setLang: setLang,
@@ -346,6 +363,7 @@
   };
   /* 快捷方式：业务代码里写 t('key') 比 I18n.t 短，也更像别的项目的习惯 */
   window.t = t;
+  window.tf = tf;
 
   /* 原来这里挂着一个 bootWx()：启动时若语言是「天道仙文」就补装它的
      DOM 兜底层。仙文已整条移除，这段自检也一并删掉 —— 少一个

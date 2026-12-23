@@ -712,7 +712,7 @@
      * 读不到具体值时宁可返回空串，也不要编一个 0.0.0 —— 假版本号会显示在
      * 「设置 / 关于」里，让人以为装了别的版本。
      */
-    APP_VERSION: '1.2.46',
+    APP_VERSION: '',   // 以前这里写死一个版本号，每版都要跟着改；现在只作原生读数失败时的空值兜底
     appVersion: function () {
       try {
         if (window.NativeBridge && typeof window.NativeBridge.appVersion === 'function') {
@@ -1172,6 +1172,16 @@
   }
 
   var cache = Object.create(null);
+  /* 内存缓存上限：以前只增不减，逛得越多内存越大（Star 几千个、议题翻几十页
+     之后能攒到几 MB）。按「条数 + 最久未用」淘汰，够用且不引入额外统计。 */
+  var CACHE_MAX = 120;
+  function cachePut(k, rec) {
+    cache[k] = rec;
+    var keys = Object.keys(cache);
+    if (keys.length <= CACHE_MAX) return;
+    keys.sort(function (a, b) { return (cache[a] && cache[a].t || 0) - (cache[b] && cache[b].t || 0); });
+    for (var i = 0, n = keys.length - CACHE_MAX; i < n; i++) delete cache[keys[i]];
+  }
   var inflight = Object.create(null);
 
   /* 搜索接口的响应缓存时间。
@@ -1268,7 +1278,7 @@
          免得看一个大文件就把整份内容钉在内存里。 */
       if (isGet && opts.cache && (!res.body || res.body.length < 262144)) {
         var et = res.headers.etag || res.headers.ETag || (hit && hit.etag) || '';
-        cache[ckey] = { t: Date.now(), v: out, etag: et };
+        cachePut(ckey, { t: Date.now(), v: out, etag: et });
       }
       return out;
     }
@@ -1689,13 +1699,37 @@
      * 拿输出的哈希对「设置 → 关于 → 源码指纹」里显示的那串，
      * 一致就说明手上的包确实来自这份源码。
      */
-    SRC_SHA256: '9e0df11f9dd88e4cc680389c583499507203a1e0713dd0afa3861c167fbabc9c'
+    SRC_SHA256: '1b8f02eb4ac69bc9a05dd6a69e5661d9a39e900a425a5fa1b49767b591d3a51a'
   };
 
   window.API = API;
 
   /* ---------- 通用小工具（供全局使用） ---------- */
   window.Util = {
+    /**
+     * h`…`：默认转义的 HTML 模板。
+     *
+     * 项目里三百多处 HTML 是靠字符串拼的，每一处都得记得 U.esc()，
+     * 迟早漏一个。这个标签模板把「默认安全」变成默认行为：
+     *   h`<div class="k">${name}</div>`          —— ${} 自动转义
+     *   h`<div>${raw(html)}</div>`               —— 明确声明这是可信 HTML
+     * 只接受字符串/数字；null/undefined 变成空串，免得界面出现 "undefined"。
+     */
+    h: function (strings) {
+      var out = '';
+      for (var i = 0; i < strings.length; i++) {
+        out += strings[i];
+        if (i + 1 < arguments.length) {
+          var v = arguments[i + 1];
+          if (v && v.__raw === true) out += String(v.v == null ? '' : v.v);
+          else if (v === null || v === undefined) out += '';
+          else out += window.Util.esc(v);
+        }
+      }
+      return out;
+    },
+    /** 把一段「本来就安全」的 HTML 交给 h`` 原样插入 */
+    raw: function (html) { return { __raw: true, v: html }; },
     esc: function (s) {
       return String(s === undefined || s === null ? '' : s)
         .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')

@@ -1495,7 +1495,7 @@
       /* 文件多时逐个删要一会儿，先说清楚，别让人以为卡死了 */
       var tip = window.I18n.t("将删除「") + name + window.I18n.t("」下的 ") + files.length + window.I18n.t(' 个文件') +
         (files.length > 20 ? window.I18n.t("（文件较多，需要一点时间）") : '') + window.I18n.t("。不可撤销。");
-      return UI.confirm(window.I18n.t("删除文件夹"), tip, window.I18n.t('删除 ') + files.length + window.I18n.t(' 个文件'), true)
+      return UI.confirm(window.I18n.t("删除文件夹"), tip, window.tf('删除 {n} 个文件', { n: files.length }), true)
         .then(function (ok) {
           if (!ok) return;
           UI.loading(true);
@@ -1506,7 +1506,8 @@
           }).then(function (r) {
             UI.loading(false);
             var done = r.done.length, failed = r.failed.length;
-            UI.toast(failed ? (window.I18n.t("已删 ") + done + window.I18n.t(" 个，") + failed + window.I18n.t(" 个失败")) : (window.I18n.t('已删除 ') + done + window.I18n.t(' 个文件')));
+            UI.toast(failed ? window.tf('已删 {ok} 个，{bad} 个失败', { ok: done, bad: failed })
+              : window.tf('已删除 {n} 个文件', { n: done }));
             if (!failed && el && el.parentNode) el.parentNode.removeChild(el);
           });
         });
@@ -4954,7 +4955,6 @@
             window.I18n.t("（比 ") + U.bytes(bytes) + window.I18n.t(" 多约 33%），单请求提交。") +
             window.I18n.t("下载走系统服务（多线程），上传受限于此，会慢一些。");
         }
-        function hideWhy() { if (whyWrap) whyWrap.hidden = true; }
 
         /* 进度条：finished/total 明确给出；百分比按文件个数算。
            不按字节算是因为拿不到每个文件的实时传输字节数，
@@ -5293,7 +5293,7 @@
               /* 说清楚实际传了几个 —— 跳过的是仓库里已有且内容没变的，
                  那不是漏传，是本来就不用传 */
               var real = items.length - skipped;
-              UI.toast(window.I18n.t('已上传 ') + real + window.I18n.t(' 个文件') +
+              UI.toast(window.tf('已上传 {n} 个文件', { n: real }) +
                 (skipped > 0 ? '（' + skipped + window.I18n.t(" 个与仓库一致，已跳过）") : '') +
                 (tooBig.length ? '（' + tooBig.length + window.I18n.t(" 个超限文件已跳过）") : ''));
               try { window.App.cacheDel('repo_' + repo.full_name); } catch (e) {
@@ -5777,10 +5777,10 @@
     if (isNaN(d)) return '';
     var days = Math.round((d - Date.now()) / 86400000);
     var over = m.state === 'open' && days < 0;
-    var txt = over ? window.I18n.t("已逾期 ") + Math.abs(days) + window.I18n.t(' 天')
+    var txt = over ? window.tf('已逾期 {n} 天', { n: Math.abs(days) })
       : days === 0 ? window.I18n.t("今天到期")
         : days < 0 ? U.timeAgo(m.due_on)
-          : window.I18n.t("还剩 ") + days + window.I18n.t(' 天');
+          : window.tf('还剩 {n} 天', { n: days });
     return '<span class="' + (over ? 'due-over' : '') + '">' + window.icon('calendar', 12) +
       U.esc(m.due_on) + ' · ' + U.esc(txt) + '</span>';
   }

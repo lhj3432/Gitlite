@@ -343,7 +343,7 @@ var ed = UI.$('#edit', host);
      拉全部，这里也相应放宽 —— 否则后几十条 times 里没键、只能退回 pushed_at，
      跟前一批用的不是同一把尺子，排出来就是两截拼起来的。 */
   var REL_MAX = 200;
-  var REL_CONC = 8;               // 并发上限，别把接口打爆
+  var REL_BATCH = 40;             // 一条 GraphQL 里塞多少个仓库
 
   var REL_CACHE_KEY = 'reltimes_v1';
 
@@ -389,22 +389,60 @@ var ed = UI.$('#edit', host);
     if (!missing.length) { if (onDone) onDone(times); return Promise.resolve(times); }
 
     var todo = missing.slice(0, REL_MAX);
-    var i = 0;
-    function next() {
-      if (i >= todo.length) return Promise.resolve();
-      var f = todo[i++];
-      return fetchReleaseTime(f).then(function (t) {
-        times[f] = t;
-        cache[f] = { t: t, at: Date.now() };
-      }).then(next);
-    }
-    var runners = [];
-    for (var k = 0; k < REL_CONC; k++) runners.push(next());
-    return Promise.all(runners).then(function () {
+    /* 一次 GraphQL 拿一批，而不是每个仓库各发一次 REST。
+       以前 100 个 Star 就是 100 次 /releases/latest，限流额度全喂给这一列了。
+       用 latestRelease 字段：官方就是按「最新正式版」算的，和以前的端点同口径。 */
+    return fetchReleaseTimesBatched(todo).then(function (got) {
+      Object.keys(got).forEach(function (f) {
+        times[f] = got[f];
+        cache[f] = { t: got[f], at: Date.now() };
+      });
       saveRelCache(cache);
       if (onDone) onDone(times);
       return times;
     });
+  }
+
+  /**
+   * 批量取「最新正式版时间」：一条 GraphQL 查询用别名塞进 REL_BATCH 个仓库。
+   * GraphQL 不可用（老令牌 / 接口变动）就退回逐仓库 REST，宁可慢也别留空。
+   * @returns {Promise<Object>} { full_name: ms|null }
+   */
+  function fetchReleaseTimesBatched(fulls) {
+    var out = {};
+    var chunks = [];
+    for (var i = 0; i < fulls.length; i += REL_BATCH) chunks.push(fulls.slice(i, i + REL_BATCH));
+
+    return chunks.reduce(function (chain, chunk) {
+      return chain.then(function () {
+        var parts = [];
+        chunk.forEach(function (f, idx) {
+          var sp = String(f || '').split('/');
+          if (sp.length !== 2 || !sp[0] || !sp[1]) return;
+          /* owner/name 只允许字母数字与 . _ -，直接内联是安全的；稳妥起见仍转义引号 */
+          var o = sp[0].replace(/["\\]/g, '');
+          var n = sp[1].replace(/["\\]/g, '');
+          parts.push('r' + idx + ':repository(owner:"' + o + '",name:"' + n + '")' +
+            '{nameWithOwner latestRelease{publishedAt createdAt}}');
+        });
+        if (!parts.length) return Promise.resolve();
+
+        return window.API.graphql('query{' + parts.join(' ') + '}').then(function (d) {
+          chunk.forEach(function (f, idx) {
+            var node = d && d['r' + idx];
+            var rel = node && node.latestRelease;
+            out[f] = rel ? (Date.parse(rel.publishedAt || rel.createdAt || '') || null) : null;
+          });
+        }).catch(function () {
+          /* 退路：逐仓库 REST（串行，量不大时够用） */
+          return chunk.reduce(function (c2, f) {
+            return c2.then(function () {
+              return fetchReleaseTime(f).then(function (t) { out[f] = t; });
+            });
+          }, Promise.resolve());
+        });
+      });
+    }, Promise.resolve()).then(function () { return out; });
   }
 
   function saveRelCache(c) {
@@ -2254,7 +2292,6 @@ var ed = UI.$('#edit', host);
   }
 
   /** 保留旧名，内部几处调用仍指同一个东西 */
-  function certShort() { return certSha(); }
 
   /* 原来这里有一组作者信息（QQ 群、项目主页、问题反馈、TIPS 链接）以及
      配套的 openLink / copyText 两个小工具。「关于」页按前面的要求精简成
@@ -2288,18 +2325,23 @@ var ed = UI.$('#edit', host);
 
     function paint(html) { box.innerHTML = html; }
 
+    /* 一行「按钮 + 复制」：
+       地址不再明文铺在面板上（一长串 releases/download/... 既难读、又把面板撑得很高），
+       要地址的人点右边的复制按钮，复制到剪贴板里看。 */
     function rowLink(text, url, isApk, ver) {
-      return '<div class="set-row" id="about-dl">' +
-        '<span class="ico">' + window.icon('download', 16) + '</span>' +
-        '<span class="k">' + U.esc(text) +
-        '<span class="set-sub" style="word-break:break-all">' + U.esc(url) + '</span></span>' +
-        '<span class="ico" id="about-copy" style="padding:0 4px" title="' + t("复制链接") + '">' +
-        window.icon('copy', 16) + '</span>' +
-        '</div>';
+      return U.h`<div class="set-row" id="about-dl">
+        <button class="btn primary" id="about-dlbtn" style="flex:1;min-height:38px">
+          ${U.raw(window.icon('download', 16))}<span style="margin-left:6px">${text}</span>
+        </button>
+        <span class="ico" id="about-copy" role="button" aria-label="${t('复制链接')}"
+          style="padding:8px;cursor:pointer" title="${t('复制链接')}">
+          ${U.raw(window.icon('copy', 16))}
+        </span>
+      </div>`;
     }
 
     function bindDownload(url, isApk, ver) {
-      var dl = document.getElementById('about-dl');
+      var dl = document.getElementById('about-dlbtn');
       var cp = document.getElementById('about-copy');
       var copyLink = function () {
         try {
@@ -2333,16 +2375,20 @@ var ed = UI.$('#edit', host);
         }
         UI.toast(ok ? t('已开始下载') : t('下载失败'));
       };
-      /* 长按也能复制：和仓库页「复制克隆地址」一个手感 */
-      dl.oncontextmenu = function (ev) {
-        ev.preventDefault();
-        copyLink();
-        return false;
-      };
+      /* 长按也能复制：和仓库页「复制克隆地址」一个手感。
+         挂在整行上而不是按钮上 —— 按钮要留给「点一下就下载」。 */
+      var row = document.getElementById('about-dl');
+      if (row) {
+        row.oncontextmenu = function (ev) {
+          ev.preventDefault();
+          copyLink();
+          return false;
+        };
+      }
     }
 
-    paint('<div class="set-row static"><span class="k">' + t("最新版本") + '</span>' +
-      '<span class="v" id="about-latest">' + t("正在检测…") + '</span></div>');
+    paint(U.h`<div class="set-row static"><span class="k">${t('最新版本')}</span>
+      <span class="v" id="about-latest">${t('正在检测…')}</span></div>`);
 
     window.API.get('/repos/' + REPO_SLUG + '/releases/latest', null, { anonymous: true, cache: 60000 })
       .then(function (r) {
@@ -2367,28 +2413,30 @@ var ed = UI.$('#edit', host);
           : (rel.html_url || ('https://github.com/' + REPO_SLUG + '/releases/latest'));
 
         if (ver === local) {
-          paint('<div class="set-row static"><span class="k">' + t("最新版本") + '</span>' +
-            '<span class="v">v' + U.esc(ver) + '</span></div>' +
-            '<div class="set-row static"><span class="k" style="color:var(--success,#3fb950)">' +
-            t("已是最新版") + '</span></div>');
+          paint(U.h`<div class="set-row static"><span class="k">${t('最新版本')}</span>
+            <span class="v">v${ver}</span></div>
+            <div class="set-row static"><span class="k" style="color:var(--success,#3fb950)">
+            ${t('已是最新版')}</span></div>`);
           return;
         }
         /* 版本不一致 —— 按需求直接给下载链接；本地比发布版还新时多写一句，
            免得「开发版比线上新」被读成「有新版可用」。 */
         var cmp = verCmp(local, ver);
         /* 只报线上那一版；本地版本号上面「版本号」一行已经有了，不再重复 */
-        var head = '<div class="set-row static"><span class="k">' + t("最新版本") + '</span>' +
-          '<span class="v">v' + U.esc(ver) + '</span></div>';
+        var head = U.h`<div class="set-row static"><span class="k">${t('最新版本')}</span>
+          <span class="v">v${ver}</span></div>`;
         paint(head + rowLink(isApk ? t("下载最新版") : t("打开发布页"), url, isApk, ver) +
-          (cmp > 0 ? '<div class="set-row static"><span class="k set-sub" style="color:var(--fg-muted)">' +
-            t("本地版本高于该发布版") + '</span></div>' : ''));
+          (cmp > 0 ? U.h`<div class="set-row static"><span class="k set-sub"
+            style="color:var(--fg-muted)">${t('本地版本高于该发布版')}</span></div>` : ''));
         bindDownload(url, isApk, ver);
       })
-      .catch(function () {
-        paint('<div class="set-row static"><span class="k">' + t("最新版本") + '</span>' +
-          '<span class="v">' + t("检测失败") + '</span></div>' +
-          '<button class="set-row" id="about-retry"><span class="ico">' + window.icon('sync', 16) + '</span>' +
-          '<span class="k">' + t("点此重试") + '</span></button>');
+      .catch(function (e) {
+        paint(U.h`<div class="set-row static"><span class="k">${t('最新版本')}</span>
+          <span class="v">${t('检测失败')}</span></div>
+          <button class="set-row" id="about-retry">
+            <span class="ico">${U.raw(window.icon('sync', 16))}</span>
+            <span class="k">${t('点此重试')}</span>
+          </button>`);
         var rb = document.getElementById('about-retry');
         if (rb) rb.onclick = function () { aboutCheckLatest(); };
       });

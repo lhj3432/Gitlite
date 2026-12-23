@@ -2048,10 +2048,26 @@
       }
       Router.render();
       App.refreshBadge();
-      /* 按用户要求删除：本版不再有新手引导（启动自动播放已去掉）。 */
-      setInterval(function () { App.refreshBadge(); }, 120000);
-      /* 右上角下载入口的角标：2 秒一刷（没入口时函数自己立刻返回，不打扰） */
-      setInterval(function () { App.refreshDownloadBadge(); }, 2000);
+      /* 未读角标：页面在后台时不刷 —— 看不见的东西没必要每两分钟问一次原生 */
+      setInterval(function () {
+        if (document.hidden) return;
+        App.refreshBadge();
+      }, 120000);
+      /*
+        下载角标：以前固定 2 秒一次，不管有没有任务都在调原生。
+        改成自适应：有下载在跑就 2 秒，没有就 15 秒；页面在后台直接跳过。
+        离开下载页时 dlBtn 为 null，函数自己立刻返回，也不会白跑。
+        用 setTimeout 自排而不是 setInterval，是为了让下一次间隔能跟着状态变。
+      */
+      (function badgeLoop() {
+        var active = false;
+        try {
+          var list = JSON.parse(window.NativeBridge.downloadStatus() || '[]') || [];
+          active = list.some(function (t) { return t.status !== 8 && t.status !== 16; });
+        } catch (e) {}
+        if (!document.hidden) App.refreshDownloadBadge();
+        setTimeout(badgeLoop, active ? 2000 : 15000);
+      })();
 
       /* 按用户要求，本版删除了应用自身的更新检测（启动检查 / 回到前台复查 /
          设置里的「检查更新」都一并去掉）。App 不会再向任何更新源发起请求，

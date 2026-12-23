@@ -643,7 +643,7 @@
       var parts = [];
       if (nImg) parts.push(nImg + window.I18n.t(" 张图片"));
       if (nVid) parts.push(nVid + window.I18n.t(" 个视频"));
-      if (nFile) parts.push(nFile + window.I18n.t(' 个文件'));
+      if (nFile) parts.push(window.tf('{n} 个文件', { n: nFile }));
       showAttachState(ta, arr);
       UI.toast(window.I18n.t('已上传到 GitHub · ') +
         (parts.join('、') || window.I18n.t('附件')) +

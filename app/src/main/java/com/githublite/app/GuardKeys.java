@@ -1,6 +1,8 @@
 package com.githublite.app;
 
-/* 自动生成，不要手改。由 tools/gen-guard.py 用官方私钥生成。 */
+/* 证书指纹 / 公钥 / 链签名由 tools/gen-guard.py 一次性生成，之后不再重跑；
+   版本号与官方地址改成从 BuildConfig 推出来 —— 每版只改 version.lock 与 build.gradle，
+   不再有「改了 build.gradle、忘了改这里」导致启动被自校验拦下的可能。 */
 final class GuardKeys {
     private GuardKeys() { }
 
@@ -28,11 +30,12 @@ final class GuardKeys {
     static final String PKG = "com.githublite.app";
     static final String APP_CLASS = "com.githublite.app.App";
     static final String LABEL = "GitLite";
-    static final String VERSION_NAME = "1.2.46";
-    static final int VERSION_CODE = 1002046;
+    static final String VERSION_NAME = BuildConfig.VERSION_NAME;
+    static final int VERSION_CODE = BuildConfig.VERSION_CODE;
 
     /** 官方下载地址（被认定篡改后，直接把用户送到这里） */
     static final String OFFICIAL_URL =
-            "https://github.com/lhj3432/Gitlite/releases/download/v1.2.46/GitLite-1.2.46-arm64-v8a.apk";
+            "https://github.com/lhj3432/Gitlite/releases/download/v" + VERSION_NAME
+                    + "/GitLite-" + VERSION_NAME + "-arm64-v8a.apk";
     static final String OFFICIAL_HOME = "https://github.com/lhj3432/Gitlite";
 }

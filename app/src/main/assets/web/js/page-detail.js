@@ -26,10 +26,6 @@
 
      入账用的是**实际安装的 APK 的包名**（原生 getPackageArchiveInfo 读的），
      不是文件名猜的。所以「装 a 就绑 a」是硬的。 */
-  function parseRepo(s) {
-    var m = /^([^/\s]+)\/([^/\s]+)$/.exec(String(s || '').trim());
-    return m ? { owner: m[1], repo: m[2] } : null;
-  }
 
   /* 下载 Release 里的 .apk 并拉起系统安装器。
      按用户要求应用库已删除，这里不再记录「这个包来自哪个仓库」，
@@ -863,7 +859,7 @@
     var old = idx >= 0 ? list[idx].body : '';
     var root = document.getElementById('sheet-root');
     UI.sheet({
-      title: window.I18n.t("评论 ") + path + window.I18n.t(" 第 ") + line + window.I18n.t(' 行'),
+      title: window.tf('评论 {path} 第 {n} 行', { path: path, n: line }),
       body: '<div class="mono tiny" style="padding:6px 8px;background:var(--diff-hunk-bg);border-radius:6px;white-space:pre-wrap;word-break:break-all">' +
         U.esc(text) + '</div>' +
         '<div class="field"><textarea class="textarea" id="ic" style="min-height:110px" placeholder="' + window.I18n.t("写下你的意见") + '">' + U.esc(old) + '</textarea></div>' +
@@ -1852,7 +1848,7 @@
               if (ln.text.toLowerCase().indexOf(low) >= 0) hits.push({ gi: gi, ln: ln });
             });
           });
-          metaBox.textContent = window.I18n.t('命中 ') + hits.length + window.I18n.t(' 行');
+          metaBox.textContent = window.tf('命中 {n} 行', { n: hits.length });
           if (!hits.length) {
             out.innerHTML = '<div class="lg2-empty">' +
               window.I18n.t('没有匹配「') + U.esc(q) + window.I18n.t('」的行') + '</div>';

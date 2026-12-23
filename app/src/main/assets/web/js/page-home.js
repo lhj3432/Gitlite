@@ -870,7 +870,7 @@
               window.App.refreshBadge();
               window.Router.reload();
               UI.toast(failed
-                ? (window.I18n.t('已清除 ') + (reads.length - failed) + window.I18n.t(' 条，') + failed + window.I18n.t(' 条失败'))
+                ? window.tf('已清除 {ok} 条，{bad} 条失败', { ok: reads.length - failed, bad: failed })
                 : (window.I18n.t('已清除 ') + reads.length + window.I18n.t(' 条已读通知')));
             });
           }).catch(function (e) { UI.loading(false); UI.toast(window.I18n.t('操作失败：') + e.message); });
@@ -1065,7 +1065,7 @@
         function removeSelected() {
           var ids = Object.keys(notifSel.ids).filter(function (k) { return notifSel.ids[k]; });
           if (!ids.length) return UI.toast(window.I18n.t("还没有勾选通知"));
-          UI.confirm(window.I18n.t('删除 ') + ids.length + window.I18n.t(' 条通知'),
+          UI.confirm(window.tf('删除 {n} 条通知', { n: ids.length }),
             '会把这些通知标记为「已完成」（Done）—— 从通知收件箱里彻底消失，' +
             '下次打开不会再出现（和网页版点 Done 效果相同）。',
             window.I18n.t('删除'), true).then(function (ok) {
@@ -1096,7 +1096,8 @@
                 sync();
               }
               window.App.refreshBadge();
-              UI.toast(failed ? (window.I18n.t('已移除 ') + (ids.length - failed) + window.I18n.t(' 条，') + failed + window.I18n.t(' 条失败')) : (window.I18n.t('已移除 ') + ids.length + window.I18n.t(' 条通知')));
+              UI.toast(failed ? window.tf('已移除 {ok} 条，{bad} 条失败', { ok: ids.length - failed, bad: failed })
+                : window.tf('已移除 {n} 条通知', { n: ids.length }));
             });
           });
         }
@@ -1329,10 +1330,6 @@
       String(d.getDate()).padStart(2, '0');
     return 'pushed:>=' + iso;
   }
-  function pushRangeLabel(rel) {
-    var it = PUSH_RANGES.filter(function (x) { return x.key === rel; })[0];
-    return it ? it.label : rel;
-  }
 
   /**
    * 把筛选条件拼进查询串。
@@ -1373,9 +1370,6 @@
       pushed: query.f_pushed || '', license: query.f_license || '', archived: query.f_archived || '',
       sort: query.sort || ''
     };
-  }
-  function searchStateQs(q, type) {
-    return { q: q, type: type };
   }
 
   /* 各搜索类型认哪些限定符 / 排序。
@@ -1423,7 +1417,6 @@
    *
    * 换词导致的过期由 loadSeq 兜着，这里只管「页面是不是被换走了」。 */
   var renderSeq = null;
-  function searchKey(t, q) { return t + '::' + q; }
   /** GitHub 搜索最多返回 1000 条，翻页翻不过去 */
   function searchCap(total) { return Math.max(0, Math.min(total || 0, 1000)); }
 

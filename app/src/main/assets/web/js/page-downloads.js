@@ -20,8 +20,8 @@
     P.downloads = {
       title: window.I18n.t('下载管理'),
       render: function (ctx, host) {
-        host.innerHTML = '<div class="dl-empty">' + window.icon('download', 40) +
-          window.I18n.t("<p>当前环境没有原生下载能力</p></div>");
+        host.innerHTML = U.h`<div class="dl-empty">${U.raw(window.icon('download', 40))}
+          <p>${window.I18n.t('当前环境没有原生下载能力')}</p></div>`;
       }
     };
     return;
@@ -40,9 +40,15 @@
     只提醒一次（原生侧有 10 分钟静默），点「不再提示」后永久不再问。
   */
   var adviceOn = false;
+  /* 「不再提示」以前靠原生 dismissSlowAdvice 记着；该原生方法随死代码清理被删，
+     现在改成写设置项，重启后依然生效（原生侧只负责判定「慢」，不再管记忆）。 */
+  var adviceMuted = false;
+  try { adviceMuted = !!(NB.getPref && String(NB.getPref('dl_advice_off') || '') === '1'); } catch (e) {
+ }
 
   window.DlAdvice = {
     show: function () {
+      if (adviceMuted) return;
       adviceOn = true;
       try {
         UI.toast(window.I18n.t("下载偏慢，可以去「下载通道」挑一条更快的"));
@@ -55,22 +61,27 @@
       } catch (e) {
      }
     },
-    banner: function () { return adviceOn ? adviceHtml() : ''; }
+    banner: function () { return (adviceOn && !adviceMuted) ? adviceHtml() : ''; }
   };
 
+  /* 这里以前把 `</span>` 写进了翻译键（t("面板里能看到每条的实时速度。</span>")）：
+     英文包里没有那个闭合标签，版面就塌了。模板用 h`` 之后标签在代码里、
+     文案只放文案，这类错法从结构上就不成立了。 */
   function adviceHtml() {
-    return '<div class="list dl-advice" id="dl-advice">' +
-      '<div class="dl-advice-in">' +
-      '<span class="dl-advice-ico">' + window.icon('alert', 16) + '</span>' +
-      '<span class="row-main">' +
-      '<span class="row-title">下载偏慢</span>' +
-      '<span class="row-desc">软件已自动换过几次通道。可以自己挑一条 —— ' +
-      window.I18n.t("面板里能看到每条的实时速度。</span>") +
-      '</span></div>' +
-      '<div class="dl-advice-acts">' +
-      '<button class="dl-advice-btn primary" id="dl-advice-go">去挑选</button>' +
-      '<button class="dl-advice-btn" id="dl-advice-off">不再提示</button>' +
-      '</div></div>';
+    var T = window.I18n.t;
+    return U.h`<div class="list dl-advice" id="dl-advice">
+      <div class="dl-advice-in">
+        <span class="dl-advice-ico">${U.raw(window.icon('alert', 16))}</span>
+        <span class="row-main">
+          <span class="row-title">${T('下载偏慢')}</span>
+          <span class="row-desc">${T('软件已自动换过几次通道。可以自己挑一条 —— 面板里能看到每条的实时速度。')}</span>
+        </span>
+      </div>
+      <div class="dl-advice-acts">
+        <button class="dl-advice-btn primary" id="dl-advice-go">${T('去挑选')}</button>
+        <button class="dl-advice-btn" id="dl-advice-off">${T('不再提示')}</button>
+      </div>
+    </div>`;
   }
 
   function insertAdvice(box) {
@@ -90,8 +101,9 @@
     }
     if (off) {
       off.onclick = function () {
-        try { NB.dismissSlowAdvice && NB.dismissSlowAdvice(); } catch (e) {
+        try { NB.setPref && NB.setPref('dl_advice_off', '1'); } catch (e) {
      }
+        adviceMuted = true;
         adviceOn = false;
         var el = document.getElementById('dl-advice');
         if (el && el.parentNode) el.parentNode.removeChild(el);
@@ -110,10 +122,10 @@
     var today = new Date();
     var sameDay = d.getFullYear() === today.getFullYear() &&
       d.getMonth() === today.getMonth() && d.getDate() === today.getDate();
-    if (sameDay) return window.I18n.t("今天 ") + hm;
+    if (sameDay) return window.tf('今天 {t}', { t: hm });
     var y = new Date(today.getTime() - 86400000);
     if (d.getFullYear() === y.getFullYear() && d.getMonth() === y.getMonth() && d.getDate() === y.getDate())
-      return window.I18n.t("昨天 ") + hm;
+      return window.tf('昨天 {t}', { t: hm });
     return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' +
       String(d.getDate()).padStart(2, '0') + ' ' + hm;
   }
@@ -135,17 +147,15 @@
     var failed = t.status === STATUS_FAILED;
     if (paused) desc += window.I18n.t(" · 等待网络");
     if (failed) desc += window.I18n.t(" · 失败");
-    return '<div class="list-row dl-row-in" data-id="' + t.id + '">' +
-      '<span class="dlh-ico run">' + window.icon('download', 15) + '</span>' +
-      '<span class="row-main">' +
-      '<span class="row-title mono tiny">' + U.esc(t.name || '下载中') + '</span>' +
-      '<span class="row-desc">' + U.esc(desc) + '</span>' +
-      '<div class="dlh-track"><div class="dlh-fill' + (pct == null ? ' indeterminate' : '') +
-      '" style="width:' + (pct == null ? 30 : pct) + '%"></div></div>' +
-      '</span>' +
-      '<span class="row-acts"><span class="row-act" data-cancel="' + t.id + '" title="取消下载">' +
-      window.icon('x', 16) + '</span></span>' +
-      '</div>';
+    return U.h`<div class="list-row dl-row-in" data-id="${t.id}">
+      <span class="dlh-ico run">${U.raw(window.icon('download', 15))}</span>
+      <span class="row-main">
+        <span class="row-title mono tiny">${t.name || window.I18n.t('下载中')}</span>
+        <span class="row-desc">${desc}</span>
+        <div class="dlh-track"><div class="dlh-fill${pct == null ? ' indeterminate' : ''}" style="width:${pct == null ? 30 : pct}%"></div></div>
+      </span>
+      <span class="row-acts"><span class="row-act" data-cancel="${t.id}" title="${window.I18n.t('取消下载')}">${U.raw(window.icon('x', 16))}</span></span>
+    </div>`;
   }
 
   function renderActive(list) {
@@ -159,7 +169,7 @@
     }
     sec.hidden = false;
     var label = sec.querySelector('.dl-count');
-    if (label) label.textContent = '（' + list.length + '）';
+    if (label) label.textContent = '(' + list.length + ')';
     box.innerHTML = list.map(activeRow).join('');
     UI.$$('[data-cancel]', box).forEach(function (b) {
       b.onclick = function (ev) {
@@ -190,33 +200,24 @@
       老记录没有这个字段（空串），原生层会退回原来的按名定位。
     */
     var uri = U.esc(r.uri || '');
-    /* 子目录（release / 议题 / file）：文件按来源分目录存放。
-     * 原生层兜底定位（uri 查不到时按名找）要靠它，不带就只去根目录找。 */
+    /* sub 是老版本留下的来源标记，现在子目录早已压平，只作历史记录归档用，
+     * 不再影响落盘位置；留着是为了旧记录还能照原样显示/重试。 */
     var sub = U.esc(r.sub || '');
-    var acts = '';
-    if (ok) {
-      acts += '<span class="row-act" data-open="' + name + '" data-id="' + dlId +
-        '" data-uri="' + uri + '" data-sub="' + sub + '" title="打开">打开</span>';
-    } else {
-      acts += '<span class="row-act" data-retry="' + name + '" title="重新下载">重试</span>';
-    }
-    acts += '<span class="row-act danger" data-del="' + name + '" data-id="' + dlId +
-      '" data-uri="' + uri + '" data-sub="' + sub + '" title="删除">' +
-      window.icon('trash', 15) + '</span>';
-    /* 重试需要原始地址，放在 data 里 */
-    return '<div class="list-row" data-rec>' +
-      '<span class="dlh-ico ' + (ok ? 'ok' : 'bad') + '">' +
-      window.icon(ok ? 'check' : 'x', 15) + '</span>' +
-      '<span class="row-main">' +
-      '<span class="row-title mono tiny">' + name + '</span>' +
-      '<span class="row-desc">' + U.esc(bits.join(' · ')) + '</span>' +
-      '</span>' +
-      '<span class="row-acts">' + acts + '</span>' +
-      '<span class="dl-meta" hidden>' + U.esc(JSON.stringify({
-        action: 'retry', name: r.name, url: r.url || '',
-        install: !!r.install, sha: r.sha || ''
-      })) + '</span>' +
-      '</div>';
+    var T = window.I18n.t;
+    var acts = ok
+      ? U.h`<span class="row-act" data-open="${r.name || ''}" data-id="${dlId}" data-uri="${r.uri || ''}" data-sub="${r.sub || ''}" title="${T('打开')}">${T('打开')}</span>`
+      : U.h`<span class="row-act" data-retry="${r.name || ''}" title="${T('重新下载')}">${T('重试')}</span>`;
+    acts += U.h`<span class="row-act danger" data-del="${r.name || ''}" data-id="${dlId}" data-uri="${r.uri || ''}" data-sub="${r.sub || ''}" title="${T('删除')}">${U.raw(window.icon('trash', 15))}</span>`;
+    /* 重试需要原始地址，放在 data 里（JSON 整体转义进隐藏节点） */
+    return U.h`<div class="list-row" data-rec>
+      <span class="dlh-ico ${ok ? 'ok' : 'bad'}">${U.raw(window.icon(ok ? 'check' : 'x', 15))}</span>
+      <span class="row-main">
+        <span class="row-title mono tiny">${r.name || ''}</span>
+        <span class="row-desc">${bits.join(' · ')}</span>
+      </span>
+      <span class="row-acts">${U.raw(acts)}</span>
+      <span class="dl-meta" hidden>${JSON.stringify({ action: 'retry', name: r.name, url: r.url || '', install: !!r.install, sha: r.sha || '' })}</span>
+    </div>`;
   }
 
   function bindHistory(host) {
@@ -234,7 +235,7 @@
         ev.stopPropagation();
         var name = b.getAttribute('data-del');
         var id = Number(b.getAttribute('data-id') || 0);
-        UI.confirm(window.I18n.t("删除下载记录"), window.I18n.t("把「") + name + window.I18n.t("」的文件和记录一起删掉？")).then(function (yes) {
+        UI.confirm(window.I18n.t("删除下载记录"), window.tf('把「{name}」的文件和记录一起删掉？', { name: name })).then(function (yes) {
           if (!yes) return;
           act({
             action: 'delete', name: name, dlId: id,
@@ -261,7 +262,7 @@
      }
         if (!payload.url) { UI.toast(window.I18n.t("这条记录太老了，重试不了")); return; }
         act(payload);
-        UI.toast(window.I18n.t("开始重新下载 ") + name);
+        UI.toast(window.tf('开始重新下载 {name}', { name: name }));
         setTimeout(refreshHistory, 300);
       };
     });
@@ -282,7 +283,7 @@
     }
     sec.hidden = false;
     var label = sec.querySelector('.dl-count');
-    if (label) label.textContent = '（' + list.length + '）';
+    if (label) label.textContent = '(' + list.length + ')';
     box.innerHTML = list.map(histRow).join('');
     bindHistory(box);
   }
@@ -352,29 +353,20 @@
   P.downloads = {
     title: window.I18n.t('下载管理'),
     render: function (ctx, host) {
-      host.innerHTML =
-        '<div class="dl-page" id="dl-page">' +
-        '<div class="section-title" id="dl-active-sec" hidden>' + window.icon('download', 14) +
-        ' 进行中<span class="dl-count dl-sub"></span></div>' +
-        '<div class="list" id="dl-active"></div>' +
-        '<div class="section-title" id="dl-hist-sec" hidden>' + window.icon('clock', 14) +
-        ' 历史记录<span class="dl-count dl-sub"></span>' +
-        '<button class="dl-clear" id="dl-clear">清空记录</button></div>' +
-        '<div class="list" id="dl-history"></div>' +
-        /*
-          ═══ 「下载通道」这一行已经搬走（用户要求）═══
-
-          原来这里常驻一行入口，占掉下载管理页最上面一块。现在它在
-          「通道管理」面板里、紧挨着「测速样本地址」—— 入口和清单在一起，
-          页面只留真正每天要看的东西：正在下载、历史记录。
-          右上角那枚脉冲图标照旧直接进通道管理。
-        */
-        /* 说明文案（本轮改）：以前这里写「Release 在 release/、仓库文件在 file/、
-           议题附件在 议题/」—— 上一版已把子目录全部压平，那段话变成假信息了。
-           现在只说两件事：都进设置里的那个目录、走加速通道会自动换。 */
-        '<div class="dl-note">' + window.I18n.t("下载的文件都保存到设置里的下载目录（默认 Download/GitLite/），不再按来源分子文件夹。") +
-        window.I18n.t("公开资源走加速通道，太慢或失败会自动换通道重试。</div>") +
-        '</div>';
+      var T = window.I18n.t;
+      /* 旧代码里 `</div>` 也曾被写进翻译键，和上面建议条是同一个毛病。 */
+      host.innerHTML = U.h`<div class="dl-page" id="dl-page">
+        <div class="section-title" id="dl-active-sec" hidden>${U.raw(window.icon('download', 14))}
+          ${T('进行中')}<span class="dl-count dl-sub"></span></div>
+        <div class="list" id="dl-active"></div>
+        <div class="section-title" id="dl-hist-sec" hidden>${U.raw(window.icon('clock', 14))}
+          ${T('历史记录')}<span class="dl-count dl-sub"></span>
+          <button class="dl-clear" id="dl-clear">${T('清空记录')}</button></div>
+        <div class="list" id="dl-history"></div>
+        <!-- 「下载通道」这一行已经搬走：入口与清单都在通道管理面板里；
+             右上角那枚脉冲图标照旧直接进通道管理。 -->
+        <div class="dl-note">${T('下载的文件都保存到设置里的下载目录（默认 Download/GitLite/），不再按来源分子文件夹。')}${T('公开资源走加速通道，太慢或失败会自动换通道重试。')}</div>
+      </div>`;
 
       /* 原生层判定「慢」过就把建议条插在最前面 */
       var page = UI.$('#dl-page', host);

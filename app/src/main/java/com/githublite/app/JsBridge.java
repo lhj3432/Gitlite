@@ -1258,22 +1258,6 @@ public class JsBridge {
         }
     }
 
-    /**
-     * v1.2.20 —— 设备类型。用 Configuration.smallestScreenWidthDp 判定，
-     * >= 600dp 即平板 / 折叠屏展开（Android 官方口径，比 CSS 像素宽度可靠：
-     * 分屏、ROM 显示缩放、外接显示器都不会把它骗成手机）。
-     */
-    @JavascriptInterface
-    public String deviceClass() {
-        try {
-            android.content.res.Configuration c = activity.getResources().getConfiguration();
-            return c.smallestScreenWidthDp >= 600 ? "tablet" : "phone";
-        } catch (Throwable t) {
-            Diag.caught(Diag.NATIVE, t);
-            return "phone";
-        }
-    }
-
     /** v1.2.20 —— 设备尺寸明细，供设置页显示 / 排查适配问题。 */
     @JavascriptInterface
     public String deviceInfo() {
@@ -1442,27 +1426,6 @@ public class JsBridge {
     @JavascriptInterface
     public boolean isAppForeground() {
         return App.sForeground;
-    }
-
-    /**
-     * 生成密码学安全的随机字节，十六进制返回。
-     *
-     * 给「本机生成签名密钥」用（KeyTool）。用 SecureRandom 而不是
-     * Math.random —— 后者是可预测的伪随机，拿来生成密钥等于没生成。
-     */
-    @JavascriptInterface
-    public String randomHex(int bytes) {
-        try {
-            int n = Math.max(1, Math.min(bytes, 256));
-            byte[] buf = new byte[n];
-            new java.security.SecureRandom().nextBytes(buf);
-            StringBuilder sb = new StringBuilder(n * 2);
-            for (byte b : buf) sb.append(String.format(java.util.Locale.US, "%02x", b & 0xff));
-            return sb.toString();
-        } catch (Throwable t) {
-            Diag.caught(Diag.NATIVE, t);
-            return "";
-        }
     }
 
     @JavascriptInterface
@@ -2401,12 +2364,6 @@ public class JsBridge {
            直接拼 <目录>/<文件名>。前端 still 传 'release'/'议题'/'file'，
            不报错也不影响 —— 参数收下但不使用。 */
         return "";
-    }
-
-    /** 兼容旧调用：判断某个分类是不是会被真正用来建子目录（现在恒为 false） */
-    static boolean hasCategory(String c) {
-        String s = safeCategory(c);
-        return s != null && !s.isEmpty();
     }
 
     /** 下载文件在 Download/ 下的相对路径，如 GitLite/议题/foo.zip */
@@ -4697,7 +4654,8 @@ public class JsBridge {
      * 文件约 1.2MB，读 64KB 就够算速度，不会真的把整包拉一遍。
      */
     private static final String PROBE_TARGET =
-            "https://github.com/lhj3432/Gitlite/releases/download/v1.2.46/GitLite-1.2.46-arm64-v8a.apk";
+            "https://github.com/lhj3432/Gitlite/releases/download/v" + BuildConfig.VERSION_NAME
+                    + "/GitLite-" + BuildConfig.VERSION_NAME + "-arm64-v8a.apk";
     /**
      * 备用靶标：主靶标取不到时按顺序试。
      *
@@ -4996,15 +4954,6 @@ public class JsBridge {
             if (pref != null && !pref.isEmpty() && !"auto".equals(pref)) return;
             slowSnoozeUntil = now + SLOW_SNOOZE_MS;
             runJs("(function(){try{window.DlAdvice && window.DlAdvice.show();}catch(e){}})()");
-        } catch (Throwable ignored) { }
-    }
-
-    /** 用户点了「不再提示」 */
-    @JavascriptInterface
-    public void dismissSlowAdvice() {
-        try {
-            activity.getSharedPreferences(PREF_DL, Context.MODE_PRIVATE)
-                    .edit().putBoolean(KEY_ADVICE_OFF, true).apply();
         } catch (Throwable ignored) { }
     }
 
@@ -6384,51 +6333,6 @@ public class JsBridge {
     }
 
     /**
-     * 目标位置有没有叫这个名字的文件。
-     *
-     * 精确点名，不去枚举整个目录：只问「这个目录里有没有这个文件」。
-     *
-     * · Android 10+：MediaStore 按 DISPLAY_NAME + RELATIVE_PATH 精确匹配。
-     *   有的 ROM 给 RELATIVE_PATH 带尾斜杠、有的不带，两种都试一遍。
-     *   ⚠️ 不能拿 DownloadManager 历史的路径尾段当依据 —— 在 Android 10+
-     *   上 COLUMN_LOCAL_FILENAME 已废弃（多数机型直接给 null），退回
-     *   COLUMN_LOCAL_URI 拿到的是 content://…/12345，取尾段得到的是**数字 id**
-     *   而不是文件名，永远匹配不上。
-     * · Android 9 及以下：直接 File.exists()。
-     *
-     * 查不到一律当「没有」 —— 宁可偶尔覆盖，也不能因为查不动就拒绝下载。
-     */
-    private boolean nameExistsInDownloads(String name, String category, boolean subDir) {
-        if (name == null || name.isEmpty()) return false;
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
-            try {
-                File f = new File(publicDownloadDir(safeCategory(category)), safeName(name));
-                return f.exists();
-            } catch (Throwable ignored) {
-                return false;
-            }
-        }
-        android.content.ContentResolver cr = activity.getContentResolver();
-        for (String dir : relDirs(subDir ? category : "")) {
-            Cursor c = null;
-            try {
-                c = cr.query(MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL),
-                        new String[]{MediaStore.MediaColumns._ID},
-                        MediaStore.MediaColumns.DISPLAY_NAME + "=? AND "
-                                + MediaStore.MediaColumns.RELATIVE_PATH + "=?",
-                        new String[]{safeName(name), dir}, null);
-                if (c != null && c.moveToFirst()) return true;
-            } catch (Throwable ignored) {
-                /* 查不动就当没有，别把下载卡在这 */
-            } finally {
-                if (c != null) { try { c.close(); } catch (Throwable ignored) { } }
-            }
-        }
-        /* 兜底：按名字直接问一次（不限制目录），有些 ROM 的 RELATIVE_PATH 写法刁钻 */
-        return mediaStoreHas(name, subDir ? category : "");
-    }
-
-    /**
      * 落盘名 —— **就是原名，不加任何后缀**。
      *
      * ═══ 为什么改回覆盖 ═══
@@ -7165,45 +7069,6 @@ public class JsBridge {
         return s.isEmpty() ? name : s + "/" + name;
     }
 
-    /**
-     * 同一个文件只留一条记录（保留最新的）。
-     *
-     * ═══ 为什么需要 ═══
-     *
-     * 落盘改成**同名覆盖**之后，磁盘上一个文件只有一份。而历史是每次
-     * 下载追加一条，同名下两次就会有两条记录指向同一个文件 ——
-     * 用户看到的是「同一个文件列出了两遍」。
-     *
-     * 要求「历史跟着本地走」，那就是：一个文件 ↔ 一条记录。
-     *
-     * 只按「子目录/落盘名」去重，不动失败记录（它没有文件，且留着
-     * 是为了让用户重试）。
-     */
-    private int dedupeHistoryLocked() {
-        java.util.Set<String> seen = new java.util.HashSet<>();
-        java.util.List<Integer> dead = new java.util.ArrayList<>();
-        try {
-            /* 已按时间倒序：先遇到的就是最新的，后面再遇到同名的都是旧的 */
-            for (int i = 0; i < dlHistory.length(); i++) {
-                JSONObject o = dlHistory.optJSONObject(i);
-                if (o == null) continue;
-                if (!o.optBoolean("ok", false)) continue;      // 失败记录不去重
-                String saved = o.optString("saved", "");
-                if (saved.isEmpty()) saved = o.optString("name", "");
-                if (saved.isEmpty()) continue;
-                String sub = o.optString("sub", "");
-                String k = keyOf(sub, saved);
-                if (!seen.add(k)) dead.add(i);
-            }
-        } catch (Throwable ignored) {
-            return 0;
-        }
-        for (int i = dead.size() - 1; i >= 0; i--) {
-            try { dlHistory.remove(dead.get(i).intValue()); } catch (Throwable ignored) { }
-        }
-        return dead.size();
-    }
-
     /** 按时间倒序（最新在前） */
     private void sortHistoryLocked() {
         try {
@@ -7250,53 +7115,6 @@ public class JsBridge {
     }
 
     /**
-     * 本地文件没了 → 记录跟着消失。
-     *
-     * ═══ 为什么需要这个 ═══
-     *
-     * 用户在文件管理器里删了文件（或在系统「最近下载」里删），
-     * App 这边毫不知情 —— 记录还挂着，点「打开」才被告知「文件不在了」。
-     * 要求就是「本地卸载了，软件里也要跟着卸载」。
-     *
-     * @param onDisk 磁盘上真实存在的文件（key = "子目录/文件名" 和 "文件名"）
-     * @return 删了几条
-     */
-    private int pruneHistoryLocked(java.util.Set<String> onDisk) {
-        int removed = 0;
-        java.util.List<Integer> dead = new java.util.ArrayList<>();
-        try {
-            for (int i = 0; i < dlHistory.length(); i++) {
-                JSONObject o = dlHistory.optJSONObject(i);
-                if (o == null) continue;
-                /* 只看成功记录：失败的那条本来就没有文件，留在那是给用户
-                 * 「重试」用的，按文件在不在一刀切会把重试入口抹掉。 */
-                if (!o.optBoolean("ok", false)) continue;
-                String saved = o.optString("saved", "");
-                if (saved.isEmpty()) saved = o.optString("name", "");
-                if (saved.isEmpty()) continue;
-                String sub = o.optString("sub", "");
-                /*
-                  磁盘集合里同时放了带 sub 和不带 sub 两种 key：
-                  老记录的 sub 是空串，只能用不带 sub 的那个 key 匹配上。
-                */
-                if (!onDisk.contains(keyOf(sub, saved)) && !onDisk.contains(saved)) {
-                    dead.add(i);
-                }
-            }
-        } catch (Throwable ignored) {
-            return 0;
-        }
-        if (dead.isEmpty()) return 0;
-        for (int i = dead.size() - 1; i >= 0; i--) {
-            try {
-                dlHistory.remove(dead.get(i).intValue());
-                removed++;
-            } catch (Throwable ignored) { }
-        }
-        return removed;
-    }
-
-    /**
      * 剔除「根目录遗留的同名文件」。
      *
      * ═══ 为什么要这一步 ═══
@@ -7335,24 +7153,6 @@ public class JsBridge {
         } catch (Throwable ignored) {
             return files;
         }
-    }
-
-    /**
-     * 磁盘扫描结果 → 查找集合。
-     *
-     * 同时放两种 key：带子目录的（精确）和不带的（老记录没 sub 时的兜底）。
-     */
-    private java.util.Set<String> diskKeySet(java.util.List<Object[]> files) {
-        java.util.Set<String> out = new java.util.HashSet<>();
-        for (Object[] f : files) {
-            if (f == null || f.length == 0) continue;
-            String n = String.valueOf(f[0]);
-            if (n == null || n.isEmpty()) continue;
-            String sub = (f.length > 3 && f[3] != null) ? String.valueOf(f[3]) : "";
-            if (!sub.isEmpty()) out.add(keyOf(sub, n));
-            out.add(n);
-        }
-        return out;
     }
 
     /**

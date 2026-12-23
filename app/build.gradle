@@ -35,8 +35,8 @@ android {
         applicationId 'com.githublite.app'
         minSdk 24
         targetSdk 34
-        versionCode 1002046
-        versionName '1.2.46'
+        versionCode 1002047
+        versionName '1.2.47'
 
         /*
          * 只出 arm64-v8a。
@@ -135,12 +135,12 @@ if (ext.LOCK_NAME || ext.LOCK_CODE) {
     if (ext.LOCK_NAME && actualName != ext.LOCK_NAME) {
         throw new GradleException(
             "\n[版本锁定] 构建脚本里的 versionName 是 '${actualName}'，version.lock 锁的是 '${ext.LOCK_NAME}'。\n"
-            + "版本号已锁定，不允许改动。确需发新版：先改 version.lock，再改这里，最后重跑 tools/gen-guard.py。")
+            + "版本号已锁定，不允许改动。确需发新版：先改 version.lock，再改这里，再重跑 python3 tools/gen-srcfingerprint.py 把包内源码指纹刷新。")
     }
     if (ext.LOCK_CODE && actualCode != ext.LOCK_CODE) {
         throw new GradleException(
             "\n[版本锁定] 构建脚本里的 versionCode 是 '${actualCode}'，version.lock 锁的是 '${ext.LOCK_CODE}'。\n"
-            + "版本号已锁定，不允许改动。确需发新版：先改 version.lock，再改这里，最后重跑 tools/gen-guard.py。")
+            + "版本号已锁定，不允许改动。确需发新版：先改 version.lock，再改这里，再重跑 python3 tools/gen-srcfingerprint.py 把包内源码指纹刷新。")
     }
 }
 logger.lifecycle("[版本锁定] versionName=${android.defaultConfig.versionName} versionCode=${android.defaultConfig.versionCode}（已与 version.lock 核对一致）")
