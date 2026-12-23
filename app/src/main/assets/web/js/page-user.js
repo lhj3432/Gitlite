@@ -1421,6 +1421,22 @@ var ed = UI.$('#edit', host);
     var before = App && App.cacheStats ? App.cacheStats() : null;
     var fmt = (App && App.fmtBytes) ? App.fmtBytes : function (n) { return n + ' B'; };
 
+    /* 译文缓存单独算一笔：它存在本地设置里（gh_tr_cache），
+       原生的 cacheStats 只报目录占用，看不到它 —— 不单列的话，
+       用户清完缓存回来看「设置与记录」那一栏还那么大，就会以为没清干净。 */
+    var tr = { count: 0, bytes: 0 };
+    try {
+      if (window.GhTranslator && window.GhTranslator.cacheInfo) tr = window.GhTranslator.cacheInfo();
+    } catch (e) { }
+    var trLine = '<div class="set-group" style="margin-top:6px">' +
+      '<button class="set-row" id="trclr">' +
+        '<span class="ico">' + window.icon('globe', 16) + '</span>' +
+        '<span class="k">' + window.I18n.t('译文缓存') +
+          '<span class="row-desc">' + (tr.count
+            ? window.I18n.t('已存 ') + tr.count + window.I18n.t(' 条 · ') + fmt(tr.bytes)
+            : window.I18n.t('空')) + '</span></span>' +
+        window.icon('chevron-right', 16) + '</button></div>';
+
     var detail = '';
     if (before) {
       var rows = [
@@ -1445,13 +1461,34 @@ var ed = UI.$('#edit', host);
       icon: 'trash',
       body: '<div style="font-size:13px;line-height:1.6">' +
         window.I18n.t("清除接口缓存、页面缓存、译文缓存、搜索历史、图片缓存、安装包副本与下载残留。") +
-        window.I18n.t("登录状态和所有设置项都会保留。") + '</div>' + detail,
+        window.I18n.t("登录状态和所有设置项都会保留。") + '</div>' + detail + trLine,
       foot: '<button class="btn" data-no>' + window.I18n.t('取消') + '</button>' +
             '<button class="btn primary" data-yes>' + window.I18n.t('清除') + '</button>',
       onMount: function () {
         var root = document.getElementById('sheet-root');
         var no = root.querySelector('[data-no]');
         var yes = root.querySelector('[data-yes]');
+        var trBtn = root.querySelector('#trclr');
+        if (trBtn) trBtn.onclick = function () {
+          /* 「只清译文」：翻译出来的几百上千条缓存是本地设置里最占地的一块，
+             但它和「接口缓存 / 图片 / 安装包」不是一类东西 —— 用户常常只想
+             把这块收走（比如换引擎、换目标语言之后），不想动别的。 */
+          var head = { count: 0, bytes: 0 };
+          try {
+            if (window.GhTranslator && window.GhTranslator.cacheInfo) head = window.GhTranslator.cacheInfo();
+          } catch (e) { }
+          var ok = false;
+          try { if (window.GhTranslator && window.GhTranslator.clearCache) { window.GhTranslator.clearCache(); ok = true; } } catch (e) { }
+          if (!ok) { UI.toast(window.I18n.t('翻译还没用过，没有可清的译文缓存')); return; }
+          var after = { count: 0, bytes: 0 };
+          try { if (window.GhTranslator.cacheInfo) after = window.GhTranslator.cacheInfo(); } catch (e) { }
+          var freed = Math.max(0, (head.bytes || 0) - (after.bytes || 0));
+          UI.toast(head.count
+            ? window.I18n.t('已清除译文缓存 ') + head.count + window.I18n.t(' 条 · ') + fmt(freed) +
+              window.I18n.t('，设置与登录状态未受影响')
+            : window.I18n.t('还没有译文缓存可清'));
+          try { UI.closeSheet(); } catch (e) { }
+        };
         if (no) no.onclick = function () { UI.closeSheet(); };
         if (yes) yes.onclick = function () {
           UI.closeSheet();

@@ -3122,11 +3122,32 @@
    * silent=true 时不出 toast（调用方自己会提示一句合并过的文案）。
    * ------------------------------------------------------------------ */
   function clearTrCache(silent) {
+    /* 先把待落盘的那一次取消掉：否则清空之后那个 400ms 的
+       scheduleCacheFlush 还会跑一次 flushCache，把空对象再写回存档 ——
+       「清完又在设置里长出一个 gh_tr_cache」就是这么来的。
+       计数与脏标记也一并归零：只把 cache 换掉、cacheCount 还留着旧值，
+       下一次淘汰会按旧条数去删一个空表。 */
+    if (cacheFlushTimer) { clearTimeout(cacheFlushTimer); cacheFlushTimer = 0; }
     cache = {};
+    cacheCount = 0;
+    cacheDirty = false;
     try { prefSet(KEY_CACHE, {}); } catch (e) {
     }
     resetNoop();      // 「这几段翻不出来」的结论也一并作废
     if (!silent) toast(window.I18n.t("译文缓存已清空"));
+  }
+
+  /* 译文缓存现状（条数 + 约占多少字节）。
+     「清除缓存」面板要把它单列一行：它存在本地设置里，
+     用户看不见就会觉得「清了没效果」，或者以为它被设置项一起保住了。 */
+  function trCacheInfo() {
+    var count = 0, bytes = 0;
+    try {
+      for (var k in cache) { if (Object.prototype.hasOwnProperty.call(cache, k)) count++; }
+      var s = JSON.stringify(cache || {});
+      bytes = s ? unescape(encodeURIComponent(s)).length : 0;
+    } catch (e) { }
+    return { count: count, bytes: bytes };
   }
 
   function restorePage(silently) {
@@ -3824,6 +3845,8 @@
       manage: engineManager,
       /* 清空译文缓存：「我的」页的「清除缓存」会调它，把翻译留下的数据一起收走 */
       clearCache: function () { clearTrCache(true); },
+      /* 条数与占用（「清除缓存」面板单独列一行，也在「只清译文」按钮上显示） */
+      cacheInfo: trCacheInfo,
       _order: function () { return orderList().slice(); },
       _off: function () { return offList().slice(); },
       /* 引擎短名（Bing / DeepL API / 设备端…）。设置页那行副标题只有一行的

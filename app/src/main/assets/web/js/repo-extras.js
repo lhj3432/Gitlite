@@ -709,37 +709,7 @@
   };
 })();
 
-/*
- * 仓库级「仅发布」订阅偏好（Watch 菜单的第三档）。
- *
- * 为什么只能落在应用内：GitHub 没有逐事件订阅的公开接口 ——
- * PUT /repos/{o}/{r}/subscription 只认 subscribed / ignored，
- * 多塞一个 reasons 数组会被静默忽略（实测仍回 200，但 reason 依旧是 null）。
- * 网页版的 Custom 走的是带 CSRF 表单的私有端点，令牌鉴权用不了。
- *
- * 所以这一档的服务端状态仍是「全部活动」（否则发布通知根本不会来），
- * 由本机记下偏好，通知页把该仓库除 Release 以外的主体挡掉，
- * 并在列表顶上明说「隐藏了几条」，不让用户以为消息丢了。
- * 偏好单独存一个 key，跟设置项分开 —— 清缓存时不受影响，
- * 也不会把整张设置表撑大。
- */
-window.WatchRel = (function () {
-  var KEY = 'notif_rel';
+/* 仓库级「仅发布」订阅偏好（WatchRel）已随「仅发布」档位一起移除：
+   服务端只有订阅 / 忽略两种状态，本机偏好 + 通知页前端过滤凑出来的第三档
+   与真实行为（邮件、推送仍按全部活动）对不上，界面上不该再出现。 */
 
-  function read() {
-    var m = null;
-    try { m = window.Store && window.Store.getJSON ? window.Store.getJSON(KEY, {}) : {}; } catch (e) { m = {}; }
-    return (m && typeof m === 'object') ? m : {};
-  }
-  function write(m) {
-    try { if (window.Store && window.Store.setJSON) window.Store.setJSON(KEY, m); } catch (e) { }
-  }
-  function norm(full) { return String(full || '').toLowerCase(); }
-
-  return {
-    has: function (full) { return !!read()[norm(full)]; },
-    set: function (full) { var m = read(); m[norm(full)] = 1; write(m); },
-    clear: function (full) { var m = read(); delete m[norm(full)]; write(m); },
-    count: function () { return Object.keys(read()).length; }
-  };
-})();
