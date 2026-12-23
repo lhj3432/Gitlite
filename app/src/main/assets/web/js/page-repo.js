@@ -29,7 +29,7 @@
   /* 议题数 / PR 数这套计数只为顶栏那两枚角标服务，角标随按钮一起去掉了，
      字段与取数函数（GraphQL 一次查三个数、REST 探针兜底）一并删除 ——
      以前每进一次仓库页就要多打一次 GraphQL，不显示的东西没必要再数。 */
-  var state = { repo: null, starred: false, watching: false, ref: null, tabX: Object.create(null), navTo: null };
+  var state = { repo: null, starred: false, watching: false, watchMode: 'default', ref: null, tabX: Object.create(null), navTo: null };
   var TABX_KEY = 'repoTabX', tabxTimer = 0;
   /* 程序设置横向位置的痕迹。
    *
@@ -195,7 +195,7 @@
       '</div>' +
       '<div class="repo-actions">' +
       '<button class="btn" id="btn-star">' + window.icon(state.starred ? 'star-fill' : 'star', 15) + '<span id="star-txt">Star</span></button>' +
-      '<button class="btn" id="btn-watch">' + window.icon('eye', 15) + '<span id="watch-txt">关注</span></button>' +
+      '<button class="btn" id="btn-watch"><span id="watch-ico">' + window.icon('eye', 15) + '</span><span id="watch-txt">关注</span></button>' +
       /* Fork 按钮恒定：任何情况下都只创建 Fork，不随仓库类型变形。
          同步上游的入口在 Code tab 文件列表上方的状态条（见 syncForkBannerHtml）；
      该状态条只在确实落后上游时出现，已是最新或刚同步成功会自动消失。 */
@@ -240,7 +240,7 @@
       s.onclick = function () { window.Router.go('/' + repo.full_name + '/' + s.getAttribute('data-act')); };
     });
     UI.$('#btn-star', host).onclick = function () { toggleStar(repo, host); };
-    UI.$('#btn-watch', host).onclick = function () { toggleWatch(repo, host); };
+    UI.$('#btn-watch', host).onclick = function () { watchMenu(repo, host); };
     UI.$('#btn-fork', host).onclick = function () { doFork(repo); };
   }
 
@@ -325,19 +325,33 @@
     /* 这两个请求原来是 cache: 0 —— 每进一次仓库页都各发一次，跟页面的
      * 内容请求、跟翻译请求一起抢那 8 个原生网络线程。
      * 给 30 秒缓存：这两个标志（是否已 Star / 是否关注）不会自己变，
-     * 用户亲手点了也有本地状态顶上（见 toggleStar / toggleWatch），
+     * 用户亲手点了也有本地状态顶上（见 toggleStar / applyWatch），
      * 30 秒内看到旧值的概率极低，省下的是每次进详情页的两个来回。 */
     window.API.get('/user/starred/' + repo.full_name, null, { cache: 30000 }).then(function () {
       state.starred = true; paintFlags(host);
     }).catch(function (e) { state.starred = !(e.status === 404); paintFlags(host); });
     window.API.get('/repos/' + repo.full_name + '/subscription', null, { cache: 30000 }).then(function (r) {
-      state.watching = !!(r.data && (r.data.subscribed || r.data.reason)); paintFlags(host);
-    }).catch(function () { state.watching = false; paintFlags(host); });
+      state.watchMode = watchModeFrom(r.data);
+      state.watching = state.watchMode === 'all';
+      paintFlags(host);
+    }).catch(function () { state.watchMode = 'default'; state.watching = false; paintFlags(host); });
+  }
+  /* 订阅记录 → 菜单里的三种状态。
+   * ignored 优先级高于 subscribed：忽略时 GitHub 回的也是 subscribed:false +
+   * ignored:true，两者同时为 true 的组合服务端不会给。没有记录（404）＝默认，
+   * 也就是「参与和 @ 提及」—— 这不是「没设置」，而是一种确定的行为。 */
+  function watchModeFrom(d) {
+    if (!d) return 'default';
+    if (d.ignored) return 'ignore';
+    if (d.subscribed) return 'all';
+    return 'default';
   }
   function paintFlags(host) {
-    var st = UI.$('#star-txt', host), wt = UI.$('#watch-txt', host);
+    var st = UI.$('#star-txt', host), wt = UI.$('#watch-txt', host), wi = UI.$('#watch-ico', host);
     if (st) st.textContent = state.starred ? window.I18n.t('已 Star') : 'Star';
-    if (wt) wt.textContent = state.watching ? window.I18n.t('已关注') : window.I18n.t('关注');
+    if (wt) wt.textContent = state.watchMode === 'all' ? window.I18n.t('已关注')
+      : state.watchMode === 'ignore' ? window.I18n.t('已忽略') : window.I18n.t('关注');
+    if (wi) wi.innerHTML = window.icon(state.watchMode === 'ignore' ? 'eye-closed' : 'eye', 15);
   }
   /**
    * Star / 关注成功后：把「最近有动静」这行和列表缓存一起更新。
@@ -373,35 +387,92 @@
     }).catch(function (e) { UI.toast(window.I18n.t('操作失败：') + e.message); });
   }
   /**
-   * 关注 / 取消关注。
+   * 关注菜单 —— 对齐网页版 Watch 按钮的下拉菜单。
    *
-   * ⚠️ 以前取消关注用的是 `PUT {subscribed:false}` —— 这是个**假动作**：
-   * GitHub 回 200，但服务端状态根本没变（实测：PUT 完复查仍是
-   * subscribed:true）。于是按钮先本地变成「关注」，30 秒缓存过期后
-   * 重新问服务端，拿回 true，又弹回「已关注」——「等一会自己变回去」
-   * 就是这么来的。
+   * 网页版那枚按钮其实是个「状态选择器」，四种状态各对应一个 REST 动作：
+   *   参与和 @ 提及（默认）→ DELETE /repos/{o}/{r}/subscription
+   *   全部活动             → PUT   {subscribed:true, ignored:false}
+   *   忽略                 → PUT   {subscribed:false, ignored:true}
+   *   自定义               → 逐事件勾选，REST 做不到，只能去网页版
+   * 以前这里只有一个 toggle，点一下就在「关注 / 取消关注」之间跳，
+   * 「不想收通知但也不想完全静音」这类需求没有出口。
    *
-   * Star 没这个毛病，是因为 Star 的取消用的是正确的 DELETE
-   * （PUT /user/starred/{repo} 关注、DELETE 取消），而订阅的取消
-   * 端点同样是 DELETE /repos/{owner}/{repo}/subscription，
-   * 我却沿用了 PUT。
-   *
-   * 取消后 GET 该订阅会回 404（无订阅记录），refreshFlags 的 catch
-   * 把它判成未关注，正好对上。
+   * ⚠️ 取消关注必须用 DELETE。以前用过 `PUT {subscribed:false}` —— 那是个
+   * **假动作**：GitHub 回 200，服务端状态却没变（复查仍是 subscribed:true），
+   * 于是按钮先本地变成「关注」，30 秒缓存过期后又弹回「已关注」。
    */
-  function toggleWatch(repo, host) {
+  function watchMenu(repo, host) {
     if (!window.Session.isLogin) return UI.toast(window.I18n.t('请先登录'));
-    var next = !state.watching;
-    var call = next
-      ? window.API.put('/repos/' + repo.full_name + '/subscription', { subscribed: true, ignored: false })
-      : window.API.del('/repos/' + repo.full_name + '/subscription');
-    call.then(function () {
-      state.watching = next; paintFlags(host); touchRepoActivity(repo, host);
-      UI.toast(next ? window.I18n.t('已关注') : window.I18n.t('已取消关注'));
+    var cur = state.watchMode;
+    UI.menu(window.I18n.t('关注通知'), [
+      {
+        icon: 'bell', label: window.I18n.t('参与和 @提及'), key: 'default', active: cur === 'default',
+        desc: window.I18n.t('默认。只接收你参与、被 @ 或被指派的通知')
+      },
+      {
+        icon: 'bell-fill', label: window.I18n.t('全部活动'), key: 'all', active: cur === 'all',
+        desc: window.I18n.t('议题、拉取请求、发布、讨论的每次动静都通知')
+      },
+      {
+        icon: 'eye-closed', label: window.I18n.t('忽略'), key: 'ignore', active: cur === 'ignore',
+        desc: window.I18n.t('完全不通知，也不再出现在你的关注列表里')
+      },
+      '-',
+      {
+        icon: 'checklist', label: window.I18n.t('自定义…'), key: 'custom',
+        desc: window.I18n.t('逐项挑选议题、拉取请求、发布等事件，需在网页版设置')
+      }
+    ]).then(function (k) {
+      if (!k) return;
+      if (k === 'custom') return openSubscriptionPage(repo);
+      if (k === cur) return;          // 点的就是当前状态，不发多余请求
+      applyWatch(repo, host, k);
+    });
+  }
+
+  function openSubscriptionPage(repo) {
+    var url = 'https://github.com/' + repo.full_name + '/subscription';
+    if (window.NativeBridge && NativeBridge.openExternal) return NativeBridge.openExternal(url);
+    window.open(url, '_blank');
+  }
+
+  /* 把订阅改成指定状态。PUT 会回完整的订阅对象，DELETE 回 204 ——
+   * 两种都用返回值校准本地状态，不靠「我刚点了所以应该成功」的猜。 */
+  function applyWatch(repo, host, mode) {
+    if (!window.Session.isLogin) return UI.toast(window.I18n.t('请先登录'));
+    var full = repo.full_name;
+    var call = mode === 'all'
+      ? window.API.put('/repos/' + full + '/subscription', { subscribed: true, ignored: false })
+      : mode === 'ignore'
+        ? window.API.put('/repos/' + full + '/subscription', { subscribed: false, ignored: true })
+        : window.API.del('/repos/' + full + '/subscription');
+    call.then(function (r) {
+      var before = state.watchMode;
+      /* PUT 回订阅对象（subscribed / ignored），DELETE 回 204 无 body。
+       * 有对象就以服务端为准，没有就按这次请求的目标记。 */
+      var data = r && r.data;
+      var usable = data && typeof data === 'object' && ('subscribed' in data || 'ignored' in data);
+      state.watchMode = usable ? watchModeFrom(data) : mode;
+      state.watching = state.watchMode === 'all';
+      if (window.API.clearCache) window.API.clearCache('/repos/' + full + '/subscription');
+      /* 订阅者数只统计「全部活动」的人：忽略 / 默认都不算。
+       * 头部那行数字要跟着重画，否则按钮变了、数字还停在旧值。 */
+      var was = before === 'all', now = state.watchMode === 'all';
+      if (was !== now) {
+        repo.subscribers_count = Math.max(0, (repo.subscribers_count || 0) + (now ? 1 : -1));
+        var wc = host && UI.$('.repo-stats span[data-act=watchers]', host);
+        if (wc) wc.innerHTML = window.icon('eye', 14) + U.num(repo.subscribers_count) + ' ' + window.I18n.t('关注');
+      }
+      paintFlags(host);
+      touchRepoActivity(repo, host);
+      UI.toast(state.watchMode === 'all' ? window.I18n.t('已关注全部活动')
+        : state.watchMode === 'ignore' ? window.I18n.t('已忽略该仓库的通知')
+          : window.I18n.t('已取消关注'));
     }).catch(function (e) {
       /* 已经没有订阅记录时 DELETE 可能回 404，这也算取消成功 */
-      if (!next && e && (e.status === 404 || e.notFound)) {
-        state.watching = false; paintFlags(host); UI.toast(window.I18n.t('已取消关注')); return;
+      if (mode === 'default' && e && (e.status === 404 || e.notFound)) {
+        state.watchMode = 'default'; state.watching = false; paintFlags(host);
+        UI.toast(window.I18n.t('已取消关注')); return;
       }
       UI.toast(window.I18n.t('操作失败：') + e.message);
     });

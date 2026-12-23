@@ -187,13 +187,24 @@
     menu: function (title, items, opts) {
       return new Promise(function (resolve) {
         var decided = false;
+        /* 选项额外支持两种字段（都可选，不影响老调用）：
+         *   desc   —— 第二行小字说明，用来说明这一项到底做什么（如关注菜单的
+         *             「只接收你参与或 @ 提及你的通知」）；给了 desc 时行高变大、
+         *             图标顶对齐；
+         *   active —— 右侧打勾，表示「当前就是这个状态」。 */
         var body = items.map(function (it, i) {
           if (it === '-') return '<div class="sep-line"></div>';
-          return '<button class="opt" data-i="' + i + '"' +
+          var main = it.desc
+            ? '<span class="opt-txt"><span class="opt-label">' + U.esc(it.label) + '</span>' +
+              '<span class="opt-desc">' + U.esc(it.desc) + '</span></span>'
+            : '<span>' + U.esc(it.label) + '</span>';
+          return '<button class="opt' + (it.desc ? ' opt-2line' : '') + (it.active ? ' on' : '') +
+            '" data-i="' + i + '"' +
             (it.disabled ? ' disabled style="opacity:.45"' : '') + '>' +
             (it.icon ? '<span class="opt-ico">' + window.icon(it.icon, 18) + '</span>' : '') +
-            '<span>' + U.esc(it.label) + '</span>' +
+            main +
             (it.value ? '<span class="muted tiny" style="margin-left:auto">' + U.esc(it.value) + '</span>' : '') +
+            (it.active ? '<span class="opt-check">' + window.icon('check', 18) + '</span>' : '') +
             '</button>';
         }).join('');
         var root = document.getElementById('sheet-root');
