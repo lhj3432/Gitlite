@@ -4697,7 +4697,7 @@ public class JsBridge {
      * 文件约 1.2MB，读 64KB 就够算速度，不会真的把整包拉一遍。
      */
     private static final String PROBE_TARGET =
-            "https://github.com/lhj3432/Gitlite/releases/download/v1.2.32/GitLite-1.2.32-arm64-v8a.apk";
+            "https://github.com/lhj3432/Gitlite/releases/download/v1.2.33/GitLite-1.2.33-arm64-v8a.apk";
     /**
      * 备用靶标：主靶标取不到时按顺序试。
      *

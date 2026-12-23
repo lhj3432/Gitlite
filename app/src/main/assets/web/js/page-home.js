@@ -316,17 +316,23 @@
            只显示 pushed_at 会丢掉「刚 Star 过」，只显示 updated_at 又会
            丢掉「刚推完代码」。取 max 两边都保住：排序用的那串 =
            卡片上写字的那串 = repoActivity(r)。 */
-        /* 指派给我、还没关的议题。首页固定看这一档：「待处理」就是这一个定义，
-           用 search 接口反而要算 scored 配额，这个端点走的是普通配额。 */
-        window.API.get('/issues', { filter: 'assigned', state: 'open', per_page: 20 }, { cache: 60000 })
-          .catch(function () { return { data: [] }; })
+        /* 待处理议题：**必须和「我的议题」面板同一份查询**。
+           以前这里走 `/issues?filter=assigned`（只算指派给我的），
+           而「我的议题 → 待处理」走 search 的 `is:issue involves:@me is:open`
+           （指派 + 我提的 + @我 + 我评论过的），两边数字和条目对不上，
+           用户点「全部」过去发现列表变了 —— 现在统一用后者，首页取前 8 条。
+           search 的 q 与 mineView() 里那份保持字面一致，改一处要同时改另一处。 */
+        window.API.get('/search/issues',
+          { q: 'is:issue involves:@me is:open archived:false', per_page: 20, sort: 'updated' },
+          { cache: 60000 })
+          .catch(function () { return { data: { items: [] } }; })
       ]).then(function (rs) {
         if (epoch !== window.Router.viewEpoch) return;
         var me = rs[0] && rs[0].data;
         /* fork 来的仓库也照常列（repoRow 会挂「Fork」chip）。
            以前这里有一句 .filter(!r.fork)，导致刚 fork 完的仓库在首页消失，
            用户以为 fork 丢了 —— 别再把它加回来。 */
-        var issues = (rs[1] && rs[1].data) || [];
+        var issues = (rs[1] && rs[1].data && rs[1].data.items) || [];
         /* 首页那批仓库是用户自己从 Star 列表里挑的，存的是仓库快照，
            所以这一页一次仓库请求都不用发（见 pickRepos 上的注释）。 */
         var picks = homePicks();
@@ -2303,6 +2309,66 @@
   }
 
   /** 活动流：五路数据并行取，合成一条按时间倒序的列表 */
+  /* 我自己仓库上的 star / fork 窗口：45 天。半年前的 star 混进「活动」里，
+     读起来就是「刚发生」—— 宁可不显示。 */
+  var OWN_WINDOW = 45 * 864e5;
+
+  /** 「alice star 了你的仓库 lhj3432/x」这类行 */
+  function ownActRow(who, verb, full, when, iconName) {
+    return '<div class="event"><div class="event-ico">' + window.icon(iconName, 16) + '</div>' +
+      '<div class="event-body"><div><a href="#/' + U.esc(who) + '" class="who">' + U.esc(who) + '</a>' +
+      window.I18n.t(verb) + '<a href="#/' + U.esc(full) + '">' + U.esc(full) + '</a></div>' +
+      '<div class="when">' + U.timeAgo(when) + '</div></div></div>';
+  }
+
+  /*
+    别人对我的仓库做的事，`received_events` 里**没有** —— 那个接口只推「我关注的人做了什么」。
+    所以「星标」和「仓库」两类要各自补一份「我仓库上的动静」：
+
+      · 星标：`/repos/{full}/stargazers` 只有在 Accept 带 `vnd.github.star+json`
+        时才返回 `starred_at`（默认 JSON 只有用户对象，没有时间，没法判断新旧）；
+      · 复刻：`/repos/{full}/forks?sort=newest` 自带 `created_at`。
+
+    只看**自己名下**最近有推送的 4 个仓库（`affiliation=owner`，把组织和别人的仓库挡掉），
+    按仓库维度 15 分钟缓存 —— 这两类本就是「偶尔看一眼」，不值得每分钟都问。
+  */
+  function ownRepoActivity(me) {
+    return window.API.get('/user/repos',
+      { sort: 'pushed', per_page: 4, affiliation: 'owner' }, { cache: 600000 })
+      .then(function (r) {
+        var repos = (r.data || []).filter(function (x) { return x && x.full_name; }).slice(0, 4);
+        if (!repos.length) return [];
+        var since = Date.now() - OWN_WINDOW, out = [], seen = {}, jobs = [];
+        function add(cat, who, full, when, iconName, verb) {
+          var t = Date.parse(when) || 0;
+          if (!who || who === me || !t || t < since) return;
+          var k = cat + '|' + who + '|' + full;
+          if (seen[k]) return;
+          seen[k] = 1;
+          out.push({ cat: cat, t: t, html: ownActRow(who, verb, full, when, iconName) });
+        }
+        repos.forEach(function (rp) {
+          jobs.push(window.API.get('/repos/' + rp.full_name + '/stargazers',
+            { per_page: 30 }, { accept: 'application/vnd.github.star+json', cache: 900000 })
+            .then(function (sr) {
+              (sr.data || []).forEach(function (x) {
+                add('star', x && x.user && x.user.login, rp.full_name, x && x.starred_at,
+                  'star', ' star 了你的仓库 ');
+              });
+            }).catch(function () { }));
+          jobs.push(window.API.get('/repos/' + rp.full_name + '/forks',
+            { per_page: 10, sort: 'newest' }, { cache: 900000 })
+            .then(function (fr) {
+              (fr.data || []).forEach(function (x) {
+                add('repo', x && x.owner && x.owner.login, rp.full_name, x && x.created_at,
+                  'repo-forked', ' fork 了你的仓库 ');
+              });
+            }).catch(function () { }));
+        });
+        return Promise.all(jobs).then(function () { return out; });
+      }).catch(function () { return []; });
+  }
+
   function loadExploreFeed(me) {
     var jobs = [];
 
@@ -2358,6 +2424,8 @@
         }
         return Promise.all(relJobs).then(function (arr) { return out.concat.apply(out, arr); });
       }).catch(function () { return []; }));
+
+    jobs.push(ownRepoActivity(me));
 
     return Promise.all(jobs).then(function (parts) {
       var all = [];
@@ -2508,25 +2576,66 @@
       '<div class="section-title">' + window.icon('rss', 14) + ' ' + window.I18n.t("活动") +
       '<span style="margin-left:auto"><button class="btn sm" id="catbtn">' +
       window.icon('filter', 12) + ' ' + window.I18n.t("筛选") + '</button></span></div>' +
-      '<div class="chips" id="ecats"></div>' +
       '<div id="eact">' + UI.skeleton(4) + '</div>' +
       '</div>';
 
-    function paintChips() {
-      var el = UI.$('#ecats', host); if (!el) return;
-      el.innerHTML = EXPLORE_CATS.map(function (c) {
-        return '<button class="chip' + (cats[c.key] ? ' active' : '') + '" data-cat="' + c.key + '">' +
-          window.I18n.t(c.label) + '</button>';
-      }).join('');
-      UI.$$('#ecats .chip', host).forEach(function (b) {
-        b.onclick = function () {
-          var k = b.getAttribute('data-cat');
-          cats[k] = !cats[k];
-          /* 全关掉就没东西可看了，至少留一类，别给一屏空白 */
-          var any = EXPLORE_CATS.some(function (c) { return cats[c.key]; });
-          if (!any) { cats[k] = true; UI.toast(window.I18n.t("至少留一类")); }
-          saveCats(cats); paintChips(); paintFeed();
-        };
+    /* 分类按钮不再平铺在页面上（六枚 chips 会把「活动」挤掉半屏），
+       收进右上角「筛选」按钮的菜单里：点一下弹面板、逐项勾选，改一项立刻生效。
+       按钮上带 `3/6` 这样的计数，收起状态下也能看出「现在筛掉了哪些」。 */
+    function paintFilterBtn() {
+      var b = UI.$('#catbtn', host); if (!b) return;
+      var on = EXPLORE_CATS.filter(function (c) { return cats[c.key]; }).length;
+      b.innerHTML = window.icon('filter', 12) + ' ' + window.I18n.t("筛选") +
+        (on < EXPLORE_CATS.length
+          ? ' <span class="muted">' + on + '/' + EXPLORE_CATS.length + '</span>'
+          : '');
+    }
+
+    function openFilter() {
+      function bodyHtml() {
+        return '<div class="muted" style="margin:0 0 8px">' +
+          window.I18n.t("勾选要在活动里显示的分类") + '</div>' +
+          EXPLORE_CATS.map(function (c) {
+            var on = !!cats[c.key];
+            var box = '<span class="opt-ico" style="width:20px;height:20px;border-radius:4px;display:flex;align-items:center;justify-content:center;' +
+              (on ? 'background:var(--accent);color:#fff' : 'border:1.5px solid var(--border)') + '">' +
+              (on ? window.icon('check', 14) : '') + '</span>';
+            return '<button class="opt" data-cat="' + c.key + '">' + box +
+              '<span>' + window.I18n.t(c.label) + '</span></button>';
+          }).join('');
+      }
+      UI.sheet({
+        title: window.I18n.t("活动筛选"),
+        icon: 'filter',
+        body: bodyHtml(),
+        foot: '<button class="btn primary block" id="catdone">' + window.I18n.t("完成") + '</button>',
+        onMount: function (bodyEl, close) {
+          function bind() {
+            UI.$$('.opt[data-cat]', bodyEl).forEach(function (btn) {
+              btn.onclick = function () {
+                var k = btn.getAttribute('data-cat');
+                if (cats[k]) {
+                  cats[k] = false;
+                  /* 全关掉就没东西可看了：至少留一类，别给一屏空白 */
+                  if (!EXPLORE_CATS.some(function (c) { return cats[c.key]; })) {
+                    cats[k] = true;
+                    UI.toast(window.I18n.t("至少留一类"));
+                  }
+                } else {
+                  cats[k] = true;
+                }
+                saveCats(cats);
+                bodyEl.innerHTML = bodyHtml();
+                bind();
+                paintFilterBtn();
+                paintFeed();
+              };
+            });
+          }
+          bind();
+          var done = UI.$('#catdone');
+          if (done) done.onclick = close;
+        }
       });
     }
 
@@ -2548,7 +2657,7 @@
       });
       if (!total) {
         box.innerHTML = UI.empty('rss', window.I18n.t("这几类暂时没有内容"),
-          window.I18n.t("把上面的分类多勾几个，或稍后下拉刷新"));
+          window.I18n.t("用右上角「筛选」多勾几类，或稍后下拉刷新"));
         return;
       }
       box.innerHTML = html;
@@ -2564,7 +2673,9 @@
       });
     }
 
-    paintChips();
+    paintFilterBtn();
+    var cbtn = UI.$('#catbtn', host);
+    if (cbtn) cbtn.onclick = openFilter;
     var me = window.Session.user && window.Session.user.login;
     if (!me) {
       var box = UI.$('#eact', host);
