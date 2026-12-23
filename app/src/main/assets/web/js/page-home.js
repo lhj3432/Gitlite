@@ -743,15 +743,31 @@
         list = list.filter(function (n) { return n.unread || !dones[String(n.id)]; });
         if (mode === 'read') list = list.filter(function (n) { return !n.unread; });
         else if (mode === 'unread') list = list.filter(function (n) { return n.unread; });
+        /* 「仅发布」仓库（见 repo-extras.js / WatchRel）：服务端仍是全部活动，
+         * 这里把该仓库除 Release 以外的主体挡掉。挡了几条要写在列表顶上 ——
+         * 悄悄少消息比多消息更让人怀疑应用坏了。 */
+        var relHidden = 0;
+        if (window.WatchRel) {
+          list = list.filter(function (n) {
+            var full = n.repository && n.repository.full_name;
+            if (!full || !window.WatchRel.has(full)) return true;
+            if (((n.subject && n.subject.type) || '') === 'Release') return true;
+            relHidden++; return false;
+          });
+        }
         var box = UI.$('#nlist', host);
         if (!box) return;
+        var relHint = relHidden
+          ? '<div class="notif-hint">' + window.icon('tag', 14) + '<span>' +
+            window.I18n.t('已按「仅发布」隐藏 ') + relHidden + window.I18n.t(' 条其它通知') + '</span></div>'
+          : '';
         if (!list.length) {
-          box.innerHTML = mode === 'read'
+          box.innerHTML = relHint + (mode === 'read'
             ? UI.empty('check', window.I18n.t('没有已读通知'), window.I18n.t("读过的通知会归档到这里"))
-            : UI.empty('bell', window.I18n.t("没有通知"), window.I18n.t("有新消息时会显示在这里"));
+            : UI.empty('bell', window.I18n.t("没有通知"), window.I18n.t("有新消息时会显示在这里")));
           return;
         }
-        box.innerHTML = '<div class="list">' + list.map(function (n) {
+        box.innerHTML = relHint + '<div class="list">' + list.map(function (n) {
           var type = (n.subject && n.subject.type) || 'Issue';
           var ico = type === 'PullRequest' ? 'git-pull-request' : type === 'Release' ? 'tag' : type === 'Commit' ? 'git-commit' : 'issue-opened';
           return '<button class="notif' + (n.unread ? ' unread' : '') + '" data-id="' + U.esc(n.id) + '" data-url="' + U.esc(n.subject && n.subject.url || '') +

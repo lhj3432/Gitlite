@@ -331,8 +331,11 @@
       state.starred = true; paintFlags(host);
     }).catch(function (e) { state.starred = !(e.status === 404); paintFlags(host); });
     window.API.get('/repos/' + repo.full_name + '/subscription', null, { cache: 30000 }).then(function (r) {
-      state.watchMode = watchModeFrom(r.data);
-      state.watching = state.watchMode === 'all';
+      state.watchMode = watchModeFrom(r.data, repo.full_name);
+      state.watching = state.watchMode === 'all' || state.watchMode === 'release';
+      /* 服务端说没有订阅了（网页版取消了 / 令牌换了账号），本机那条
+         「仅发布」留着就是假状态，顺手清掉 */
+      if (state.watchMode === 'default' && window.WatchRel) window.WatchRel.clear(repo.full_name);
       paintFlags(host);
     }).catch(function () { state.watchMode = 'default'; state.watching = false; paintFlags(host); });
   }
@@ -340,18 +343,24 @@
    * ignored 优先级高于 subscribed：忽略时 GitHub 回的也是 subscribed:false +
    * ignored:true，两者同时为 true 的组合服务端不会给。没有记录（404）＝默认，
    * 也就是「参与和 @ 提及」—— 这不是「没设置」，而是一种确定的行为。 */
-  function watchModeFrom(d) {
+  function watchModeFrom(d, full) {
     if (!d) return 'default';
     if (d.ignored) return 'ignore';
-    if (d.subscribed) return 'all';
+    if (d.subscribed) {
+      /* 服务端只有「订阅 / 忽略」两种，第三档「仅发布」是本机偏好
+         （GitHub 不给逐事件接口，见 repo-extras.js 里 WatchRel 的说明） */
+      return (full && window.WatchRel && window.WatchRel.has(full)) ? 'release' : 'all';
+    }
     return 'default';
   }
   function paintFlags(host) {
     var st = UI.$('#star-txt', host), wt = UI.$('#watch-txt', host), wi = UI.$('#watch-ico', host);
     if (st) st.textContent = state.starred ? window.I18n.t('已 Star') : 'Star';
     if (wt) wt.textContent = state.watchMode === 'all' ? window.I18n.t('已关注')
-      : state.watchMode === 'ignore' ? window.I18n.t('已忽略') : window.I18n.t('关注');
-    if (wi) wi.innerHTML = window.icon(state.watchMode === 'ignore' ? 'eye-closed' : 'eye', 15);
+      : state.watchMode === 'release' ? window.I18n.t('仅发布')
+        : state.watchMode === 'ignore' ? window.I18n.t('已忽略') : window.I18n.t('关注');
+    if (wi) wi.innerHTML = window.icon(state.watchMode === 'release' ? 'tag'
+      : state.watchMode === 'ignore' ? 'eye-closed' : 'eye', 15);
   }
   /**
    * Star / 关注成功后：把「最近有动静」这行和列表缓存一起更新。
@@ -392,6 +401,7 @@
    * 网页版那枚按钮其实是个「状态选择器」，四种状态各对应一个 REST 动作：
    *   参与和 @ 提及（默认）→ DELETE /repos/{o}/{r}/subscription
    *   全部活动             → PUT   {subscribed:true, ignored:false}
+   *   仅发布               → 同上，再在本机记一条偏好，通知页只留 Release
    *   忽略                 → PUT   {subscribed:false, ignored:true}
    *   自定义               → 逐事件勾选，REST 做不到，只能去网页版
    * 以前这里只有一个 toggle，点一下就在「关注 / 取消关注」之间跳，
@@ -412,6 +422,10 @@
       {
         icon: 'bell-fill', label: window.I18n.t('全部活动'), key: 'all', active: cur === 'all',
         desc: window.I18n.t('议题、拉取请求、发布、讨论的每次动静都通知')
+      },
+      {
+        icon: 'tag', label: window.I18n.t('仅发布'), key: 'release', active: cur === 'release',
+        desc: window.I18n.t('应用内只显示发布通知；邮件与推送仍按全部活动')
       },
       {
         icon: 'eye-closed', label: window.I18n.t('忽略'), key: 'ignore', active: cur === 'ignore',
@@ -441,7 +455,9 @@
   function applyWatch(repo, host, mode) {
     if (!window.Session.isLogin) return UI.toast(window.I18n.t('请先登录'));
     var full = repo.full_name;
-    var call = mode === 'all'
+    /* 「仅发布」在服务端就是「全部活动」——只有订阅了，发布通知才会来；
+     * 差别记在本机偏好里，通知页据此过滤（见 repo-extras.js / WatchRel）。 */
+    var call = (mode === 'all' || mode === 'release')
       ? window.API.put('/repos/' + full + '/subscription', { subscribed: true, ignored: false })
       : mode === 'ignore'
         ? window.API.put('/repos/' + full + '/subscription', { subscribed: false, ignored: true })
@@ -452,12 +468,18 @@
        * 有对象就以服务端为准，没有就按这次请求的目标记。 */
       var data = r && r.data;
       var usable = data && typeof data === 'object' && ('subscribed' in data || 'ignored' in data);
-      state.watchMode = usable ? watchModeFrom(data) : mode;
-      state.watching = state.watchMode === 'all';
+      if (window.WatchRel) {
+        if (mode === 'release') window.WatchRel.set(full); else window.WatchRel.clear(full);
+      }
+      var srvMode = usable ? watchModeFrom(data, full) : (mode === 'release' ? 'all' : mode);
+      /* 「仅发布」是本机偏好，服务端回的对象认不出它，按请求目标记 */
+      state.watchMode = mode === 'release' ? 'release' : srvMode;
+      state.watching = state.watchMode === 'all' || state.watchMode === 'release';
       if (window.API.clearCache) window.API.clearCache('/repos/' + full + '/subscription');
       /* 订阅者数只统计「全部活动」的人：忽略 / 默认都不算。
        * 头部那行数字要跟着重画，否则按钮变了、数字还停在旧值。 */
-      var was = before === 'all', now = state.watchMode === 'all';
+      var was = before === 'all' || before === 'release';
+      var now = state.watchMode === 'all' || state.watchMode === 'release';
       if (was !== now) {
         repo.subscribers_count = Math.max(0, (repo.subscribers_count || 0) + (now ? 1 : -1));
         var wc = host && UI.$('.repo-stats span[data-act=watchers]', host);
@@ -466,8 +488,9 @@
       paintFlags(host);
       touchRepoActivity(repo, host);
       UI.toast(state.watchMode === 'all' ? window.I18n.t('已关注全部活动')
-        : state.watchMode === 'ignore' ? window.I18n.t('已忽略该仓库的通知')
-          : window.I18n.t('已取消关注'));
+        : state.watchMode === 'release' ? window.I18n.t('已关注，应用内只显示发布通知')
+          : state.watchMode === 'ignore' ? window.I18n.t('已忽略该仓库的通知')
+            : window.I18n.t('已取消关注'));
     }).catch(function (e) {
       /* 已经没有订阅记录时 DELETE 可能回 404，这也算取消成功 */
       if (mode === 'default' && e && (e.status === 404 || e.notFound)) {

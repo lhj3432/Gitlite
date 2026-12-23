@@ -1083,6 +1083,13 @@ html[data-theme="dark"] .toast { background: #30363d; }
 .notif .row-main > * { display: block; }
 .notif-title { font-size: calc(14px * var(--ui-scale, 1)); font-weight: 500; }
 .notif-desc { font-size: calc(12px * var(--ui-scale, 1)); color: var(--fg-muted); margin-top: 2px; }
+/* 「仅发布」过滤提示：夹在通知列表顶上的一行说明，不是可点项 */
+.notif-hint {
+  display: flex; align-items: center; gap: 7px; padding: 9px 14px;
+  font-size: calc(12px * var(--ui-scale, 1)); color: var(--fg-muted);
+  background: var(--bg-alt, var(--btn-bg)); border-bottom: 1px solid var(--border-muted);
+}
+.notif-hint svg { flex: none; }
 
 /* ============ 用户页 ============ */
 .profile-head { background: var(--bg); padding: 16px 14px; border-bottom: 1px solid var(--border); }
