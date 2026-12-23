@@ -1164,7 +1164,7 @@
       /* 不传 category：仓库文件就落在 Download/GitLite/ 根下，
          以前传的是 'file'，会在下载目录里平白多出一层 file/ 子文件夹。 */
       if (window.Native.download(url, name, headers)) {
-        UI.toast(window.I18n.t('开始下载 ') + name);
+        UI.toast(window.tf('开始下载 {name}', { name: name }));
         return;
       }
     }

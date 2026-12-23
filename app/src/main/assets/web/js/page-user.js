@@ -1305,15 +1305,27 @@ var ed = UI.$('#edit', host);
     onMenu: function () { window.Router.go('/settings'); },
     render: function (ctx, host) {
       if (!window.Session.isLogin) {
-        host.innerHTML = '<div class="page"><div class="card" style="padding:20px;text-align:center">' +
-          '<div class="muted mb12">登录后查看你的仓库、Star 与动态</div>' +
-          '<button class="btn primary block" id="lg">登录 GitHub</button></div>' +
-          '<div class="section"></div>' +
-          '<div class="set-group">' +
-          '<button class="set-row" id="cc2"><span class="ico">' + window.icon('trash', 16) + '</span><span class="k">' + L('settings.cache') + '</span></button>' +
-          '<button class="set-row" id="st">' + window.icon('gear', 16) + '<span class="k">应用设置</span>' + window.icon('chevron-right', 16) + '</button></div></div>';
+        /* 未登录页（按用户要求）：登录卡之外，「设置」和「关于」始终在。
+           以前这里只有一个「应用设置」，而且文案是硬编码的；关于页躲着没有 ——
+           「关于」本质是看版本、看仓库地址，跟登不登录没关系。 */
+        host.innerHTML = U.h`<div class="page">
+          <div class="card" style="padding:20px;text-align:center">
+            <div class="muted mb12">${window.I18n.t('登录后查看你的仓库、Star 与动态')}</div>
+            <button class="btn primary block" id="lg">${window.I18n.t('登录 GitHub')}</button>
+          </div>
+          <div class="section"></div>
+          <div class="set-group">
+            <button class="set-row" id="cc2"><span class="ico">${U.raw(window.icon('trash', 16))}</span>
+              <span class="k">${L('settings.cache')}</span></button>
+            <button class="set-row" id="st"><span class="ico">${U.raw(window.icon('gear', 16))}</span>
+              <span class="k">${L('me.settings')}</span>${U.raw(window.icon('chevron-right', 16))}</button>
+            <button class="set-row" id="ab2"><span class="ico">${U.raw(window.icon('info', 16))}</span>
+              <span class="k">${L('settings.about')}</span>
+              <span class="v">v${U.esc(appVer())}</span>${U.raw(window.icon('chevron-right', 16))}</button>
+          </div></div>`;
         UI.$('#lg', host).onclick = function () { window.Router.go('/login'); };
         UI.$('#st', host).onclick = function () { window.Router.go('/settings'); };
+        UI.$('#ab2', host).onclick = function () { about(); };
         UI.$('#cc2', host).onclick = clearCacheSheet;
         return;
       }
@@ -2324,6 +2336,11 @@ var ed = UI.$('#edit', host);
     var t = function (k) { return window.I18n.t(k); };
     var local = String(appVer() || '').replace(/^v/i, '').trim();
 
+    /* 过程提示用全局 toast，而不是只在面板里写字：
+       点开关于页就切走、或者检测还没回来就把面板关了，提示照样跟着人走。
+       四个状态各一句 —— 开始 / 有新版本 / 已是最新 / 失败。 */
+    UI.toast(t('正在检测更新…'));
+
     /* 显形：只有「确实有新版」和「检测失败（给重试）」两种情况会动这块地方 */
     function show(html) {
       box.innerHTML = html;
@@ -2380,7 +2397,7 @@ var ed = UI.$('#edit', host);
         if (!ok) {
           try { window.NativeBridge.download(url, name); ok = true; } catch (e) {}
         }
-        UI.toast(ok ? t('已开始下载') : t('下载失败'));
+        UI.toast(ok ? window.tf('开始下载 {name}', { name: name }) : t('下载失败，检查网络或存储权限'));
       };
       var row = document.getElementById('about-dl');
       if (row) {
@@ -2403,10 +2420,14 @@ var ed = UI.$('#edit', host);
         var rel = (r && r.data) || {};
         var tag = String(rel.tag_name || '').trim();
         var ver = tag.replace(/^v/i, '');
-        if (!ver) { hideAll(); return; }
+        if (!ver) { hideAll(); UI.toast(t('检测更新失败，请稍后再试')); return; }
         /* 本地不比线上旧就什么都不显示：相等不用提示，本地更高（自编译测试版）
-           提示「有新版」是错的，提示「不必更新」又属于废话。 */
-        if (verCmp(local, ver) >= 0) { hideAll(); return; }
+           提示「有新版」是错的；但成没成功得让人知道，所以用一句 toast 交代。 */
+        if (verCmp(local, ver) >= 0) {
+          hideAll();
+          UI.toast(window.tf('已是最新版 {ver}', { ver: local || ver }));
+          return;
+        }
         var assets = Array.isArray(rel.assets) ? rel.assets : [];
         var apk = null;
         for (var i = 0; i < assets.length; i++) {
@@ -2422,12 +2443,14 @@ var ed = UI.$('#edit', host);
         var url = apk
           ? (apk.browser_download_url || ('https://github.com/' + REPO_SLUG + '/releases/download/' + tag + '/' + apk.name))
           : (rel.html_url || ('https://github.com/' + REPO_SLUG + '/releases/latest'));
+        UI.toast(window.tf('发现新版本 {ver}', { ver: ver }));
         show(U.h`<div class="set-row static"><span class="k">${t('最新版本')}</span>
           <span class="v">v${ver}</span></div>` + rowLink(isApk ? t("下载最新版") : t("打开发布页"), url, isApk, ver));
         bindDownload(url, isApk, ver);
       })
       .catch(function () {
-        /* 失败才给一行：不然用户会对着一个没反应的面板猜「是不是在查」。
+        UI.toast(t('检测更新失败，请稍后再试'));
+        /* 面板里也留一行可点的重试：不然用户只能反复开关面板。
            文案只讲事实，不猜版本，也不给假链接。 */
         show(U.h`<button class="set-row" id="about-retry">
             <span class="ico">${U.raw(window.icon('sync', 16))}</span>

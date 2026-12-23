@@ -872,7 +872,7 @@
           // 按来源页分子目录：议题里点的进 GitLite/议题，Release 说明里点的进 GitLite/release
           var cat = (window.Attach && Attach.currentCategory) ? Attach.currentCategory() : '';
           var ok = window.Native.download(hit.url, hit.name, window.Native.authHeaders(), cat);
-          window.UI.toast(ok ? window.I18n.t("开始下载 ") + hit.name : window.I18n.t("下载未能发起"));
+          window.UI.toast(ok ? window.tf('开始下载 {name}', { name: hit.name }) : window.I18n.t("无法开始下载"));
           return;
         }
         var u = (hit && hit.kind === 'external') ? hit.url : href;

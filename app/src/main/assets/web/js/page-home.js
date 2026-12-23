@@ -1639,7 +1639,7 @@
            认证头照带上 —— 私有仓库的附件、API 给出的直链都需要它。 */
         if (hit.kind === 'download' && window.Native && window.Native.download) {
           var ok = window.Native.download(hit.url, hit.name, window.Native.authHeaders());
-          UI.toast(ok ? window.I18n.t('开始下载 ') + hit.name : window.I18n.t("下载未能发起"));
+          UI.toast(ok ? window.tf('开始下载 {name}', { name: hit.name }) : window.I18n.t("无法开始下载"));
         }
       }
 

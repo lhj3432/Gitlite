@@ -2575,7 +2575,7 @@
   function translatePage(silent, tried, opts) {
     tried = tried || [];
     opts = opts || {};
-    if (state.busy) { if (!silent) toast(window.I18n.t("正在翻译，稍等一下")); return Promise.resolve(); }
+    if (state.busy) { if (!silent) toast(window.I18n.t("正在翻译，请稍等")); return Promise.resolve(); }
     invalidateCollect();                     // 真要开翻了：丢掉「只是问问」留下的旧答案
     /* 直接给了清单就别再扫一遍 DOM。
      * 整篇推进时每块都重新 collect 一次是笔昂贵的账：collect 要遍历整篇
@@ -2596,7 +2596,7 @@
     /* 整篇模式：这一轮只翻前 WHOLE_CHUNK 段，剩下的留给下一块。
      * collect 已经按「离视口中心多远」排好序，所以切掉的是最远的那部分。 */
     var mine = opts.whole ? nodes.slice(0, WHOLE_CHUNK) : nodes;
-    if (!mine.length) { if (!silent) toast(window.I18n.t("这一页没有需要翻译的英文")); return Promise.resolve(); }
+    if (!mine.length) { if (!silent) toast(window.I18n.t("这一页没有英文内容")); return Promise.resolve(); }
 
     var mySeq = ++state.seq;
     var t0 = Date.now();
@@ -2604,7 +2604,7 @@
     state.okCount = 0;              // 实际写出译文的段数，用来判断引擎是不是整体不可用
     state.lastErr = '';             // 首个批次错误（HTTP 403/超时之类），提示里带上便于自查
     setBusy(true);
-    if (!silent) toast(window.I18n.t("正在翻译 ") + mine.length + window.I18n.t(" 段…"));
+    if (!silent) toast(window.tf('正在翻译 {n} 段…', { n: mine.length }));
     /* 顺手在后台探一遍「还没验证过」的海外 / 设备端引擎。
      * 刻意不 await：探的是**下一页**能不能用上它们，这一页照旧用已经验证过的
      * 那几家，一毫秒都不多等。探通了记下来（30 分钟有效），下页自动进池。 */
@@ -2614,7 +2614,7 @@
     var watchdog = setTimeout(function () {
       if (mySeq !== state.seq || !state.busy) return;
       state.busy = false; setBusy(false);
-      toast(window.I18n.t("翻译卡住了，当前引擎可能不可用，建议长按图标换回自动选择"));
+      toast(window.I18n.t("翻译卡住了，长按图标可以换引擎"));
     }, prefGet('gh_tr_busy_timeout', 45000) | 0 || 45000);
 
     var engName = '';   // 引擎名存到外层：完成提示在外层 then 里，直接写 name
@@ -2873,9 +2873,12 @@
         // 新内容）静默完成——探索页每隔一会儿自己刷新一次时间戳，不静默的话
         // 「已翻译 58 段」会一遍遍往外蹦。
         if (!silent) {
-          var how = state.ms < 100 ? window.I18n.t("缓存秒出") : (state.ms / 1000).toFixed(1) + window.I18n.t(" 秒");
-          toast(window.I18n.t("已翻译 ") + state.okCount + window.I18n.t(" 段 · ") + how + ' · ' +
-            (SHORT[engName] || engName || window.I18n.t("缓存")));
+          /* 一条讲完：几段、多久、哪个引擎。以前是五段碎片拼的，
+             英文界面下顺序和空格都对不上。 */
+          var how = state.ms < 100 ? window.I18n.t("缓存秒出")
+                                   : window.tf('{s} 秒', { s: (state.ms / 1000).toFixed(1) });
+          toast(window.tf('已翻译 {n} 段 · {how} · {engine}',
+            { n: state.okCount, how: how, engine: (SHORT[engName] || engName || window.I18n.t("缓存")) }));
         }
         return Promise.resolve();
       }
@@ -2898,7 +2901,7 @@
           badUntil = {};
           probeFailUntil = {};
           resetPool();
-          if (!silent) toast(window.I18n.t("引擎暂时不可用，重新探测中…"));
+          if (!silent) toast(window.I18n.t("引擎暂不可用，正在重新检测…"));
           probing = null;
           probeCoolUntil = 0;
           /*
@@ -2918,7 +2921,7 @@
           });
         }
         translatePage._retriedAll = false;
-        if (!silent) toast(window.I18n.t("所有翻译引擎都不可用，已保持原文（可长按图标换引擎或稍后再试）"));
+        if (!silent) toast(window.I18n.t("引擎都不可用，暂时显示原文；长按图标可换引擎"));
         /* 全军覆没也要排队重试：真机上常见的是「抖一下」——弱网、限流、
          * 系统刚唤醒。用户滑到这里看到的是英文，不重试他就得手动再滑一次
          * 才可能翻出来。等 4 秒再试，最多 3 轮，试不出来就收工。 */
@@ -2926,12 +2929,12 @@
         return Promise.resolve();
       }
       translatePage._retriedAll = false;
-      if (!silent) toast('「' + (SHORT[engName] || engName) + window.I18n.t("」不可用") +
-        (state.lastErr ? '（' + state.lastErr + '）' : '') + window.I18n.t("，自动换用其他引擎…"));
+      if (!silent) toast(window.tf('「{engine}」不可用{why}，自动换下一个引擎…',
+        { engine: (SHORT[engName] || engName), why: state.lastErr ? '（' + state.lastErr + '）' : '' }));
       return translatePage(true, triedNow).then(function () {
         // 降级成功且是用户亲手点的这轮：提一句谁接了班
         if (!silent && state.okCount && state.engine !== triedNow[0]) {
-          toast(window.I18n.t("已改用「") + (SHORT[state.engine] || state.engine) + window.I18n.t("」翻译"));
+          toast(window.tf('已切换到「{engine}」', { engine: (SHORT[state.engine] || state.engine) }));
         }
       });
     }).catch(function (e) {
@@ -3185,8 +3188,8 @@
       restorePage();
       setOn(false);
       clearTrCache(true);       // 关掉自动翻译 = 清空译文缓存（见 clearTrCache 注释）
-      toast(wasBusy ? window.I18n.t("已停止翻译，已翻的内容已还原，译文缓存已清空")
-                    : window.I18n.t("翻译已关闭，译文缓存已清空"));
+      toast(wasBusy ? window.I18n.t("已停止翻译，已还原原文")
+                    : window.I18n.t("已关闭自动翻译"));
     } else {
       if (state.busy) { toast(window.I18n.t("正在翻译，稍等一下")); return; }
       prefSet(KEY_AUTO, true);
@@ -3324,8 +3327,8 @@
   function applyTarget(k) {
     k = normalizeTarget(k);
     var t = targetLabel(k);
-    if (!setTarget(k)) { toast(window.I18n.t("已经在翻译成") + t.short + window.I18n.t("了")); return; }
-    toast(window.I18n.t("已切换：翻译成") + t.short);
+    if (!setTarget(k)) { toast(window.tf('已经是 {lang} 了', { lang: t.short })); return; }
+    toast(window.tf('已切换为 {lang}', { lang: t.short }));
     setTimeout(function () { translatePage(false); }, 80);   // 让用户立刻看到效果
   }
 
@@ -3390,8 +3393,8 @@
       prefSet(KEY_AUTO, on);
       /* 关掉自动翻译就顺手清空译文缓存：不再自动翻的机器上留着几 MB 译文没有意义 */
       if (!on) clearTrCache(true);
-      toast(on ? window.I18n.t("已开启：进页面自动翻译")
-               : window.I18n.t("已关闭自动翻译，译文缓存已清空"));
+      toast(on ? window.I18n.t("已开启自动翻译，进页面就翻")
+               : window.I18n.t("已关闭自动翻译"));
     } else if (k === 'clear') {
       clearTrCache(false);
     } else if (k === 'resetEng') {
@@ -3405,7 +3408,7 @@
       resetPool();
       probing = null;
       probeCoolUntil = 0;
-      toast(window.I18n.t("已重置所有引擎状态，马上重新翻译"));
+      toast(window.I18n.t("引擎状态已重置，马上重翻"));
       if (collect(root()).length) setTimeout(translatePage, 60);
     } else if (k === 'about') about();
   }

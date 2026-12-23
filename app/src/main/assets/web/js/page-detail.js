@@ -80,7 +80,7 @@
       if (!url) { UIi.toast('这条下载没有地址'); return true; }
       if (/\.apk$/i.test(name)) {
         if (installTracked(url, name, tag, name, el.getAttribute('data-repo'))) {
-          UIi.toast(window.I18n.t('开始下载 ') + name);
+          UIi.toast(window.tf('开始下载 {name}', { name: name }));
           return true;
         }
       }

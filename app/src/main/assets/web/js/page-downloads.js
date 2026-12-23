@@ -51,7 +51,7 @@
       if (adviceMuted) return;
       adviceOn = true;
       try {
-        UI.toast(window.I18n.t("下载偏慢，可以去「下载通道」挑一条更快的"));
+        UI.toast(window.I18n.t("下载偏慢，可在「下载通道」里挑一条更快的"));
       } catch (e) {
      }
       /* 人正好在下载管理页：就地插一条，不用等下次 render */
@@ -260,9 +260,9 @@
           payload.sha = m.sha || '';
         } catch (e) {
      }
-        if (!payload.url) { UI.toast(window.I18n.t("这条记录太老了，重试不了")); return; }
+        if (!payload.url) { UI.toast(window.I18n.t("这条记录没有下载地址，无法重试")); return; }
         act(payload);
-        UI.toast(window.tf('开始重新下载 {name}', { name: name }));
+        UI.toast(window.tf('重新下载 {name}', { name: name }));
         setTimeout(refreshHistory, 300);
       };
     });
