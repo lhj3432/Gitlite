@@ -1586,6 +1586,7 @@
     "提交 ": "Committed ",
     "收藏夹": "Favorites",
     "全部收藏": "All favorites",
+    "正在读取其余分类…": "Loading the remaining categories…",
     " star 了你的仓库 ": " starred your repo ",
     " fork 了你的仓库 ": " forked your repo ",
     "勾选要在活动里显示的分类": "Check the categories to show in Activity",

@@ -2460,7 +2460,10 @@
   var REL_CAP = 60;        // 最多查多少个仓库的 release
   var REL_PARALLEL = 4;
 
-  function starredActivity(me) {
+  /* 我的 Star 列表（按 updated 倒序翻页）。发版=推 tag，仓库的 pushed_at 会变新，
+     所以「谁最近发了版」在倒序列表里天然排前面。两处（发行版 / 建议）共用它，
+     API 层还有 10 分钟缓存，第二次调用不会再发请求。 */
+  function myStarredPages() {
     var since = Date.now() - OWN_WINDOW, page = 1, repos = [];
     function step() {
       return window.API.get('/user/starred',
@@ -2476,39 +2479,22 @@
           return repos;
         });
     }
-    return step().then(function (all) {
-      var out = [], seen = {};
-      var starSet = {};
-      all.forEach(function (x) { starSet[String(x.full_name).toLowerCase()] = 1; });
+    return step();
+  }
 
-      /* 建议：按我 Star 仓库里出现最多的语言，挑我没 Star 过的高星活跃项目 */
-      function suggest() {
-        var cnt = {};
-        all.forEach(function (x) { if (x.language) cnt[x.language] = (cnt[x.language] || 0) + 1; });
-        var lang = Object.keys(cnt).sort(function (a, b) { return cnt[b] - cnt[a]; })[0] || '';
-        if (!lang) return Promise.resolve([]);
-        var d = new Date(Date.now() - 180 * 86400000).toISOString().slice(0, 10);
-        return window.API.get('/search/repositories', {
-          q: 'language:' + lang + ' stars:>2000 pushed:>' + d,
-          sort: 'stars', order: 'desc', per_page: 12
-        }, { cache: 900000 }).then(function (sr) {
-          return ((sr.data && sr.data.items) || [])
-            .filter(function (x) { return !starSet[String(x.full_name).toLowerCase()]; })
-            .slice(0, 3)
-            .map(function (x) { return { cat: 'suggest', t: 0, html: window.repoRow(x, '', {}) }; });
-        }).catch(function () { return []; });
-      }
-
-      /* 候选：窗口内推过代码的 Star 仓库（发版=推 tag，pushed_at 一定变新） */
+  /* 「我 Star 的仓库发了新版本」。
+     以前这里是 `releases?per_page=1` 取每个仓库**最新**的那个 release —— 可能是两年前的，
+     被当成「刚发布」；而且只看 Star 列表前 6 个仓库。现在按 published_at 过滤窗口，
+     每仓库只留最新一条。 */
+  function starredReleases() {
+    var since = Date.now() - OWN_WINDOW, out = [], seen = {};
+    return myStarredPages().then(function (all) {
       var cand = all.filter(function (x) {
         return (Date.parse(x.pushed_at) || 0) >= since || (Date.parse(x.updated_at) || 0) >= since;
       }).slice(0, REL_CAP);
-
       function check(rp) {
         return window.API.get('/repos/' + rp.full_name + '/releases',
           { per_page: 5 }, { cache: 1800000 }).then(function (rr) {
-          /* 一个仓库只留**最新的一条**：同一仓库连发几个版，时间线里读起来像重复刷屏，
-             而用户要看的是「这个仓库发新版了」，版本号他自己会点进去看。 */
           var best = null;
           ((rr.data) || []).forEach(function (rel) {
             var t = Date.parse(rel.published_at || rel.created_at) || 0;
@@ -2522,7 +2508,6 @@
           out.push(releaseItem(rp, best.rel));
         }).catch(function () { });
       }
-
       var i = 0;
       function run() {
         if (i >= cand.length) return Promise.resolve();
@@ -2530,18 +2515,37 @@
         i += REL_PARALLEL;
         return Promise.all(batch.map(check)).then(run);
       }
-      return run().then(suggest).then(function (sg) {
-        return out.concat(sg || []);
+      return run().then(function () { return out; });
+    }).catch(function () { return []; });
+  }
+
+  /* 「建议」：按我 Star 仓库里出现最多的语言，挑我没 Star 过的高星活跃项目 */
+  function starredSuggest() {
+    var starSet = {};
+    return myStarredPages().then(function (all) {
+      var cnt = {};
+      all.forEach(function (x) {
+        starSet[String(x.full_name).toLowerCase()] = 1;
+        if (x.language) cnt[x.language] = (cnt[x.language] || 0) + 1;
+      });
+      var lang = Object.keys(cnt).sort(function (a, b) { return cnt[b] - cnt[a]; })[0] || '';
+      if (!lang) return [];
+      var d = new Date(Date.now() - 180 * 86400000).toISOString().slice(0, 10);
+      return window.API.get('/search/repositories', {
+        q: 'language:' + lang + ' stars:>2000 pushed:>' + d,
+        sort: 'stars', order: 'desc', per_page: 12
+      }, { cache: 900000 }).then(function (sr) {
+        return ((sr.data && sr.data.items) || [])
+          .filter(function (x) { return !starSet[String(x.full_name).toLowerCase()]; })
+          .slice(0, 3)
+          .map(function (x) { return { cat: 'suggest', t: 0, html: window.repoRow(x, '', {}) }; });
       });
     }).catch(function () { return []; });
   }
 
-  function loadExploreFeed(me) {
-    var jobs = [];
-
-    jobs.push(fetchAnnouncements().catch(function () { return []; }));
-
-    jobs.push(window.API.get('/users/' + me + '/received_events', { per_page: 100 }, { cache: 300000 })
+  /* 关注的人的动态（一次请求喂四类：星标 / 仓库 / 关注 / 发行版） */
+  function feedEvents(me) {
+    return window.API.get('/users/' + me + '/received_events', { per_page: 100 }, { cache: 300000 })
       .then(function (r) {
         return ((r.data) || []).map(function (e) {
           var cat = e.type === 'ReleaseEvent' ? 'release'
@@ -2554,32 +2558,24 @@
             repo: cat === 'release' ? (e.repo && e.repo.name) : ''
           };
         }).filter(Boolean);
-      }).catch(function () { return []; }));
-
-    jobs.push(starredActivity(me));
-
-    jobs.push(ownRepoActivity(me));
-
-    return Promise.all(jobs).then(function (parts) {
-      var all = [];
-      parts.forEach(function (a) { if (Array.isArray(a)) all = all.concat(a); });
-      /* 建议没有时间（是「给你看的」，不是「刚发生的」），统一压到底部 */
-      all.sort(function (a, b) { return (b.t || 0) - (a.t || 0); });
-      /* 发行版再收一次口：同一仓库只留最新一条。数据来自两处（我 Star 的仓库的 release、
-         关注的人的 ReleaseEvent），单独一处收口挡不住两边重复；这里按仓库名合并，
-         保留时间最大的那条，顺序已在上面排过。 */
-      var relSeen = {}, kept = [];
-      all.forEach(function (it) {
-        if (it.cat === 'release' && it.repo) {
-          var k = it.repo.toLowerCase();
-          if (relSeen[k]) return;
-          relSeen[k] = 1;
-        }
-        kept.push(it);
-      });
-      return kept;
-    });
+      }).catch(function () { return []; });
   }
+
+  /*
+    活动流的「数据源」表：每个源声明自己能喂哪几类，以及怎么取。
+
+    以前是「一进页面六路全开」：公告 RSS、关注动态、我的仓库 star/fork、
+    Star 仓库发版、建议搜索 —— 其中一半可能挂在**用户已经关掉**的分类上。
+    现在按勾选**按需**取：某个源只要有一类被勾上且还没取过，就取一次；
+    取过的留在池子里，取消勾选不删数据（划回来是瞬时的），也不会再发请求。
+  */
+  var FEED_SOURCES = [
+    { cats: ['announce'], load: function () { return fetchAnnouncements(); } },
+    { cats: ['release', 'star', 'repo', 'follow'], load: feedEvents },
+    { cats: ['star', 'repo'], load: ownRepoActivity },
+    { cats: ['release'], load: starredReleases },
+    { cats: ['suggest'], load: starredSuggest }
+  ];
 
   /** 热门仓库：原来的探索页（按今日/本周/本月 + 语言洗牌） */
   function exploreTrending(ctx, host) {
@@ -2773,7 +2769,10 @@
                 bodyEl.innerHTML = bodyHtml();
                 bind();
                 paintFilterBtn();
+                /* 先按新勾选重画（取消勾选只重画、不发请求），
+                   再去补「勾上来但还没取过」的分类，到齐了再补画一次。 */
                 paintFeed();
+                ensureLoad();
               };
             });
           }
@@ -2784,13 +2783,41 @@
       });
     }
 
-    var items = null;
+    /* pool：所有**已经取过**的条目（跨分类共用一份，取消勾选不清空）；
+       srcs：给每个数据源挂一个 done 标记 —— 判断「还要不要取」必须按源算，
+       不能按分类算：关注动态这一个源同时管四类，按分类记就会在勾上兄弟分类时
+       把同一个请求再发一遍。 */
+    var pool = [];
+    var srcs = FEED_SOURCES.map(function (src) {
+      return { cats: src.cats, load: src.load, done: false, running: false };
+    });
+    function mergeItems(list) {
+      if (!list || !list.length) return;
+      pool = pool.concat(list);
+    }
+
+    /** 当前勾选下要显示的条目：按时间倒序，发行版同仓库只留最新一条 */
+    function visibleItems() {
+      var all = pool.filter(function (it) { return cats[it.cat]; })
+        .sort(function (a, b) { return (b.t || 0) - (a.t || 0); });
+      var relSeen = {}, kept = [];
+      all.forEach(function (it) {
+        if (it.cat === 'release' && it.repo) {
+          var k = it.repo.toLowerCase();
+          if (relSeen[k]) return;
+          relSeen[k] = 1;
+        }
+        kept.push(it);
+      });
+      return kept;
+    }
+
     /* 按分类分组画，不按时间混排：六类内容形态差别太大（公告是外链、建议是仓库卡、
        其余是活动行），混在一起既读不出「现在发生了什么」，也看不出筛选起了作用。
        组内仍然按时间倒序。 */
     function paintFeed() {
       var box = UI.$('#eact', host); if (!box) return;
-      if (!items) return;
+      var items = visibleItems();
       var html = '', total = 0;
       EXPLORE_CATS.forEach(function (c) {
         if (!cats[c.key]) return;
@@ -2800,10 +2827,18 @@
         html += '<div class="section-title">' + window.I18n.t(c.label) + '</div>' +
           '<div class="list">' + part.map(function (it) { return it.html; }).join('') + '</div>';
       });
+      var stillLoading = srcs.some(function (src) {
+        return src.running && src.cats.some(function (k) { return cats[k]; });
+      });
       if (!total) {
+        if (stillLoading) { box.innerHTML = UI.skeleton(3); return; }
         box.innerHTML = UI.empty('rss', window.I18n.t("这几类暂时没有内容"),
           window.I18n.t("用右上角「筛选」多勾几类，或稍后下拉刷新"));
         return;
+      }
+      if (stillLoading) {
+        html += '<div class="muted tiny" style="padding:12px 16px">' +
+          window.I18n.t("正在读取其余分类…") + '</div>';
       }
       box.innerHTML = html;
       bindEvents(box);
@@ -2821,6 +2856,34 @@
       });
     }
 
+    /* 只取「当前勾选、且还没取过」的分类。同一个源可能一次喂好几类
+       （比如关注动态一次能出星标/仓库/关注/发行版），所以按源判断，不按类判断。 */
+    function ensureLoad() {
+      var me = window.Session.user && window.Session.user.login;
+      if (!me) return Promise.resolve();
+      var want = EXPLORE_CATS.filter(function (c) { return cats[c.key]; })
+        .map(function (c) { return c.key; });
+      var jobs = [];
+      srcs.forEach(function (src) {
+        if (src.done) return;
+        /* 一个源一次把它负责的几类全取回来，所以只要有一类被勾上就取，
+           取完这一源全部算 done；下次勾上兄弟分类不再重复请求。 */
+        if (!src.cats.some(function (k) { return want.indexOf(k) >= 0; })) return;
+        src.done = true;
+        src.running = true;
+        jobs.push(src.load(me).catch(function () { return []; }).then(function (list) {
+          src.running = false;
+          mergeItems(list);
+        }));
+      });
+      if (!jobs.length) return Promise.resolve();
+      paintFeed();      // 先把「正在读取……」或已有内容摆出来，别让面板空着
+      return Promise.all(jobs).then(function () {
+        if (!document.body.contains(host)) return;
+        paintFeed();
+      });
+    }
+
     paintFilterBtn();
     var cbtn = UI.$('#catbtn', host);
     if (cbtn) cbtn.onclick = openFilter;
@@ -2831,11 +2894,7 @@
         window.I18n.t("活动来自你关注的人和你 Star 的仓库"));
       return;
     }
-    loadExploreFeed(me).then(function (list) {
-      if (!document.body.contains(host)) return;
-      items = list;
-      paintFeed();
-    }).catch(function (e) {
+    ensureLoad().catch(function (e) {
       var box = UI.$('#eact', host);
       if (box) box.innerHTML = UI.errorBox(e);
     });
