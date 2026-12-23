@@ -1587,6 +1587,8 @@
     "收藏夹": "Favorites",
     "全部收藏": "All favorites",
     "没有未分类的仓库": "Nothing uncategorized",
+    "近期没有公开动态": "No recent activity",
+    "推送代码、发版、开议题都会出现在这里": "Pushes, releases and issues you open show up here.",
     "Star 过的都已收进收藏夹；点亮「全部收藏」可看全部": "Everything starred is already filed; turn on \"All favorites\" to see them.",
     "改权限": "Change permission",
     "文件 ": "File ",

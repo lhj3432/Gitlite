@@ -316,26 +316,31 @@
            只显示 pushed_at 会丢掉「刚 Star 过」，只显示 updated_at 又会
            丢掉「刚推完代码」。取 max 两边都保住：排序用的那串 =
            卡片上写字的那串 = repoActivity(r)。 */
-        window.API.get('/user/repos', { sort: 'pushed', per_page: 100 }, { cache: 30000 }).catch(function () { return { data: [] }; })
+        /* 首页只放 6 条「最近更新的」，但排序要用 repoActivity（max(pushed,
+           updated)），所以多取一点本地排完再截 —— 只取 6 条按 updated 排的话，
+           「刚发过版、updated_at 没动」的仓库会被挤出去。 */
+        window.API.get('/user/repos', { sort: 'updated', per_page: 12 }, { cache: 30000 }).catch(function () { return { data: [] }; }),
+        /* 近期动态。自己的动态走 /user/events（含私有仓库的活动），
+           失败（令牌缺权限等）退回公开事件接口，至少不会整块空掉。 */
+        window.API.get('/user/events', { per_page: 15 }, { cache: 60000 }).catch(function () {
+          var lg = (user && user.login) || '';
+          if (!lg) return { data: [] };
+          return window.API.get('/users/' + lg + '/events/public', { per_page: 15 }, { cache: 60000 })
+            .catch(function () { return { data: [] }; });
+        })
       ]).then(function (rs) {
         if (epoch !== window.Router.viewEpoch) return;
         var me = rs[0] && rs[0].data;
-        /*
-          ⚠️ 这里以前是 .filter(function (r) { return !r.fork; })。
-
-          后果：fork 来的仓库在首页「我的仓库」里永远不出现。
-          用户 fork 完看到「Fork 成功」，回首页却找不到刚 fork 的仓库 ——
-          实测某个账号下 15 个仓库里有 5 个是 fork 的，全被这条过滤藏掉了。
-
-          现在原样展示（fork 的由 repoRow 标出「Fork」chip），
-          「全部」里本来就有完整列表，两处不一致最容易让人以为 fork 丢了。
-        */
+        /* fork 来的仓库也照常列（repoRow 会挂「Fork」chip）。
+           以前这里有一句 .filter(!r.fork)，导致刚 fork 完的仓库在首页消失，
+           用户以为 fork 丢了 —— 别再把它加回来。 */
         var myRepos = (rs[1] && rs[1].data) || [];
-        /* 服务端 sort=pushed 排不出「刚 Star」的顺序（star 不动 pushed_at），
-           本地按 repoActivity 重排一次，保证时间最新的排最前。 */
+        /* 服务端 sort=updated 排不出「刚 Star」的顺序（star 不动 pushed_at），
+           本地按 repoActivity 重排一次再取前 6 条，跟个人主页「概览」一致。 */
         myRepos = myRepos.slice().sort(function (a, b) {
           return (Date.parse(repoActivity(b)) || 0) - (Date.parse(repoActivity(a)) || 0);
-        });
+        }).slice(0, 6);
+        var evs = (rs[2] && rs[2].data) || [];
         /*
          * /user 的响应体必须拿到才往下渲染 —— 这个页面每一处都在读 me.login。
          *
@@ -367,12 +372,12 @@
           quickGrid(me) +
           '</div>' +
           /*
-            标题带上条数。以前只有「我的仓库」四个字，用户只能自己数，
-            数出来跟 GitHub 网页上对不上（少了 fork 的那批）就觉得是
-            App 把仓库弄丢了 —— 写清楚一共几个，一眼就能比对。
+            原来这一节是「我的仓库」全量列表（最多 100 条），等于把「仓库」页
+            又抄了一遍，首页最该看的两件事 —— 哪几个仓库刚有动静、我刚做了什么 ——
+            反而都没有。现在换成个人主页「概览」的内容：最近更新的 6 个仓库 +
+            近期动态。完整列表仍在「全部」和下面的快捷入口里。
           */
-          '<div class="section-title">' + window.icon('repo', 14) + ' 我的仓库' +
-          (myRepos.length ? '<span class="chip" style="padding:0 6px;margin-left:6px">' + myRepos.length + '</span>' : '') +
+          '<div class="section-title">' + window.icon('repo', 14) + ' 最近更新的仓库' +
           '<span style="margin-left:auto;display:flex;gap:6px">' +
           '<button class="btn sm" id="newrepo">' + window.icon('plus', 13) + ' 新建</button>' +
           '<button class="btn sm" data-go="/' + U.esc(me.login) + '?tab=repos">全部</button></span></div>' +
@@ -385,10 +390,16 @@
                 return window.repoRow(r, '', { time: repoActivity(r) });
               }).join('') + '</div>'
             : UI.empty('repo', window.I18n.t("还没有仓库"), window.I18n.t("点击「新建」创建第一个仓库"))) +
+          '<div class="section-title">' + window.icon('rss', 14) + ' 近期动态</div>' +
+          (evs.length
+            ? '<div class="list">' + evs.slice(0, 8).map(function (e) { return renderEvent(e); }).join('') + '</div>'
+            : UI.empty('rss', window.I18n.t("近期没有公开动态"), window.I18n.t("推送代码、发版、开议题都会出现在这里"))) +
           '</div>';
         UI.$('#tome', host).onclick = function () { window.Router.go('/' + me.login); };
         var nb = UI.$('#newrepo', host);
         if (nb) nb.onclick = function () { window.newRepo(); };
+        /* 仓库卡片的数据属性走全局委托；动态里的 #/ 链接和「全部」的 data-go
+           也都要接管，否则点上去只会改地址栏不换页 */
         bindEvents(host);
       }).catch(function (e) {
         if (epoch !== window.Router.viewEpoch) return;
