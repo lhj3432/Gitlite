@@ -453,6 +453,9 @@ var ed = UI.$('#edit', host);
 
     /* 收藏夹里当前选中的隔层（列表）id：'' = 全部收藏 */
     var curList = '';
+    /* 「已 Star 但没进任何收藏夹」这一组是不是已经看过一眼了。
+       只在刚进页面后自动切一次，之后用户自己把开关关掉就按他的意思来。 */
+    var autoFavDone = false;
 
     box.innerHTML =
       '<div class="filterbar">' +
@@ -461,9 +464,11 @@ var ed = UI.$('#edit', host);
           { key: 'created', label: window.I18n.t("最近 Star") },
           { key: 'count', label: window.I18n.t('Star 数') }
         ], 'updated') +
-        /* 只有一个按钮：点一下只看「收了进收藏夹的那些」，再点回全部 Star。
-           以前这里是「全部 / 收藏夹」两个，左边那个其实就等于本页默认状态，
-           白占一格；而「全部收藏」才是真正想看的那份名单。 */
+        /* 只有一个按钮，两档互补：
+             亮 = 收进收藏夹的那些（「全部收藏」，点某个列表名可再收窄）
+             灭 = 已 Star 但一个收藏夹都没进的（待归类的那些）
+           「全部 Star」这一档不再单列 —— 灭着的时候本来也不该是「全部」，
+           那样会和亮着的那档重叠一大半，看的人分不清自己在看什么。 */
         UI.seg('fseg', [{ key: 'fav', label: window.I18n.t('全部收藏') }], '') +
       '</div>' +
       /* 收藏夹里的分类隔层：切到「收藏夹」才出现（apply 里控制显隐）。
@@ -551,8 +556,9 @@ var ed = UI.$('#edit', host);
       var b = UI.$('#sl', box); if (!b) return;
       if (!list.length) {
         b.innerHTML = UI.empty('star',
-          onlyFav ? window.I18n.t("收藏夹还是空的") : window.I18n.t("还没有 Star 的仓库"),
-          onlyFav ? window.I18n.t("仓库页点 Star 时会自动弹出列表面板；长按条目也能勾进来") : window.I18n.t("Star 过的仓库会出现在这里"));
+          onlyFav ? window.I18n.t("收藏夹还是空的") : window.I18n.t("没有未分类的仓库"),
+          onlyFav ? window.I18n.t("仓库页点 Star 时会自动弹出列表面板；长按条目也能勾进来")
+            : window.I18n.t("Star 过的都已收进收藏夹；点亮「全部收藏」可看全部"));
         return;
       }
       b.innerHTML = '<div class="list">' + list.map(function (r) {
@@ -700,13 +706,37 @@ var ed = UI.$('#edit', host);
       });
     }
 
+    /** 开关状态只有一个来源：这里改 onlyFav + 按钮点亮态，别处只管调它 */
+    function setFav(on) {
+      onlyFav = !!on;
+      var b = UI.$('#fseg button', box);
+      if (b) b.classList.toggle('active', onlyFav);
+      /* 每次点亮都从「全部收藏」起步，不停在上次收窄的那个列表 */
+      if (onlyFav) curList = '';
+    }
+
     /** 收藏夹 / 隔层 / 关键词筛选，改完重排一次即可，不用再打接口 */
     function apply() {
       refreshMembers();   // 列表成员变了（加入 / 移除 / 官网同步），收藏判定跟着走
       renderChips();   // 每次重排都顺手刷 chips（显隐 / active / 计数最容易过期）
+      /* 不点亮时看的是「Star 了但还没归类」的那批。这批为空（全都进过收藏夹了），
+         还停在熄灭状态等于给用户看一屏空白 —— 自动点亮一次，直接看全部收藏。
+         只自动切一次：用户自己关掉是他的选择，硬掰回去按钮就像失灵。 */
+      if (!autoFavDone && !onlyFav && raw.length) {
+        autoFavDone = true;
+        var loose = false;
+        for (var i = 0; i < raw.length; i++) {
+          if (!isFav(raw[i].full_name)) { loose = true; break; }
+        }
+        if (!loose) { setFav(true); renderChips(); }
+      }
       if (onlyFav && curList) { renderListSnap(); return; }
       var list = raw.slice().sort(cmp());
-      if (onlyFav) list = list.filter(function (r) { return isFav(r.full_name); });
+      /* 两个范围互补：点亮 = 在任意收藏夹列表里的，熄灭 = 已 Star 但一个列表都没进的 */
+      list = list.filter(function (r) {
+        var inList = isFav(r.full_name);
+        return onlyFav ? inList : !inList;
+      });
       if (keyword) {
         list = list.filter(function (r) {
           return (r.full_name || '').toLowerCase().indexOf(keyword) >= 0 ||
@@ -853,11 +883,8 @@ var ed = UI.$('#edit', host);
     UI.$$('#fseg button', box).forEach(function (btn) {
       btn.onclick = function () {
         /* 单按钮开关：亮着 = 只看收藏夹里的（默认全部收藏，点某个列表名可收窄），
-           灭掉 = 回到全部 Star。不再有「全部」那个按钮。 */
-        onlyFav = !onlyFav;
-        btn.classList.toggle('active', onlyFav);
-        /* 每次打开都从「全部收藏」开始，别停在上次收窄的那个列表里 */
-        if (onlyFav) curList = '';
+           灭掉 = 只看还没归类的。不再有「全部」那个按钮。 */
+        setFav(!onlyFav);
         if (raw.length) apply(); else load();
       };
     });
