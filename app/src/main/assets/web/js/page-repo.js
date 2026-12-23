@@ -5985,22 +5985,59 @@
         if (topics.some(function (t) { return !/^[a-z0-9][a-z0-9-]*$/.test(t); })) {
           return UI.toast(window.I18n.t("Topics 只能包含小写字母、数字和连字符"));
         }
-        var payload = {
+        if (topics.length > 20) return UI.toast(window.I18n.t("Topics 最多 20 个"));
+
+        var baseFull = repo.full_name;
+        UI.loading(true);
+
+        /* 名称 / 简介 / 网站走 PATCH /repos，**topics 不能跟着一起发**。
+           官方文档在 Update a repository 那一节写得很直白：
+           「To edit a repository's topics, use the Replace all repository
+           topics endpoint.」—— 塞进 PATCH 的 body 里不会报错，会被静默忽略，
+           表现就是「点了保存、提示已保存，回到代码页 topics 还是空的」。
+           所以这里分两步：先 PATCH 基础信息，成功后用 PUT /repos/{full}/topics
+           整体替换 topics（body 为 {"names": [...]}，空数组表示清空）。 */
+        window.API.patch('/repos/' + baseFull, {
           name: name,
           description: UI.$('#s-desc', box).value.trim() || null,
-          homepage: UI.$('#s-home', box).value.trim() || null,
-          topics: topics
-        };
-        UI.loading(true);
-        window.API.patch('/repos/' + repo.full_name, payload).then(function (r) {
+          homepage: UI.$('#s-home', box).value.trim() || null
+        }).then(function (r) {
+          var full = (r.data && r.data.full_name) || baseFull;
+          var prev = (repo.topics || []).slice().sort().join(',');
+          var next = topics.slice().sort().join(',');
+          /* 没改动就别多打一次接口（也避免它把别人的并发改动覆盖掉） */
+          if (prev === next) return { full: full, names: topics, topicErr: null };
+          return window.API.put('/repos/' + full + '/topics', { names: topics })
+            .then(function (t) {
+              var got = (t && t.data && t.data.names) || topics;
+              return { full: full, names: got, topicErr: null };
+            }, function (e) {
+              return { full: full, names: repo.topics || [], topicErr: e };
+            });
+        }).then(function (res) {
           UI.loading(false);
-          var full = (r.data && r.data.full_name) || repo.full_name;
+          var full = res.full;
+          repo.topics = res.names;          // 本地这份先对齐，别再显示旧值
+
           try { window.App.invalidate('/user/repos'); } catch (e) {
-    }
-          try { window.App.cacheDel('repo_' + repo.full_name); } catch (e) {
-    }
-          UI.toast(full === repo.full_name ? window.I18n.t('已保存') : window.I18n.t('已重命名'));
-          if (full !== repo.full_name) window.Router.go('/' + full + '/settings');
+          }
+          try { window.App.cacheDel('repo_' + baseFull); } catch (e) {
+          }
+          if (full !== baseFull) { try { window.App.cacheDel('repo_' + full); } catch (e) {
+          } }
+
+          if (res.topicErr) {
+            var why = res.topicErr.status === 403 || res.topicErr.status === 404
+              ? window.I18n.t("没有修改 Topics 的权限")
+              : (res.topicErr.status === 422
+                ? window.I18n.t("Topics 不合法（最多 20 个，只能小写字母、数字、连字符）")
+                : (res.topicErr.message || ''));
+            UI.toast(window.I18n.t("名称与简介已保存，Topics 未保存：") + why, 3200);
+          } else {
+            UI.toast(full === baseFull ? window.I18n.t('已保存') : window.I18n.t('已重命名'));
+          }
+
+          if (full !== baseFull) window.Router.go('/' + full + '/settings');
           else window.Router.reload();
         }).catch(function (e) {
           UI.loading(false);
