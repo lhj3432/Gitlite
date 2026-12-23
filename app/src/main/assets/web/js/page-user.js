@@ -2268,6 +2268,144 @@ var ed = UI.$('#edit', host);
    * 在这里根本不存在，一点就抛 ReferenceError，整段弹层都建不出来。
    * 现在版本号统一由 appVer() 取，不依赖任何外部局部变量。
    */
+  /* ============================================================
+   * 关于页的「版本检测」
+   * ------------------------------------------------------------
+   * 打开面板就问一次 /releases/latest，拿仓库最新发布的 tag 跟本地版本号比：
+   *   · 不一致 → 面板里给出这一版 APK 的下载地址（可复制、长按也能复制），
+   *     点一下直接用原生 DownloadManager 在本应用内下载，不再把人踹去浏览器；
+   *   · 一致   → 只写「已是最新版」，不给任何可点的东西（没东西可下）。
+   *
+   * 为什么不用内置令牌去问：这是公开仓库，匿名读就够了；带着令牌反而会让
+   * 未登录用户也发一次带凭据的请求，没必要。
+   * ============================================================ */
+  function aboutCheckLatest() {
+    var box = document.getElementById('about-check');
+    if (!box) return;
+    var REPO_SLUG = 'lhj3432/Gitlite';
+    var t = function (k) { return window.I18n.t(k); };
+    var local = String(appVer() || '').replace(/^v/i, '').trim();
+
+    function paint(html) { box.innerHTML = html; }
+
+    function rowLink(text, url, isApk, ver) {
+      return '<div class="set-row" id="about-dl">' +
+        '<span class="ico">' + window.icon('download', 16) + '</span>' +
+        '<span class="k">' + U.esc(text) +
+        '<span class="set-sub" style="word-break:break-all">' + U.esc(url) + '</span></span>' +
+        '<span class="ico" id="about-copy" style="padding:0 4px" title="' + t("复制链接") + '">' +
+        window.icon('copy', 16) + '</span>' +
+        '</div>';
+    }
+
+    function bindDownload(url, isApk, ver) {
+      var dl = document.getElementById('about-dl');
+      var cp = document.getElementById('about-copy');
+      var copyLink = function () {
+        try {
+          if (window.NativeBridge && NativeBridge.copy) NativeBridge.copy(url);
+          else UI.copy(url, t('链接已复制'));
+        } catch (e) {
+          try { UI.copy(url, t('链接已复制')); } catch (e2) {}
+        }
+      };
+      if (cp) {
+        cp.onclick = function (ev) {
+          ev.preventDefault(); ev.stopPropagation();
+          copyLink();
+        };
+      }
+      if (!dl) return;
+      dl.onclick = function () {
+        if (!isApk) {
+          /* 万一这一版没挂 APK（只发了源码），退回打开发布页，别给个点不动的行 */
+          UI.closeSheet();
+          if (window.NativeBridge && NativeBridge.openExternal) NativeBridge.openExternal(url);
+          else window.open(url, '_blank');
+          return;
+        }
+        var name = 'GitLite-' + ver + '-arm64-v8a.apk';
+        var ok = window.Native && window.Native.download
+          ? window.Native.download(url, name, null)
+          : false;
+        if (!ok) {
+          try { window.NativeBridge.download(url, name); ok = true; } catch (e) {}
+        }
+        UI.toast(ok ? t('已开始下载') : t('下载失败'));
+      };
+      /* 长按也能复制：和仓库页「复制克隆地址」一个手感 */
+      dl.oncontextmenu = function (ev) {
+        ev.preventDefault();
+        copyLink();
+        return false;
+      };
+    }
+
+    paint('<div class="set-row static"><span class="k">' + t("最新版本") + '</span>' +
+      '<span class="v" id="about-latest">' + t("正在检测…") + '</span></div>');
+
+    window.API.get('/repos/' + REPO_SLUG + '/releases/latest', null, { anonymous: true, cache: 60000 })
+      .then(function (r) {
+        var rel = (r && r.data) || {};
+        var tag = String(rel.tag_name || '').trim();
+        var ver = tag.replace(/^v/i, '');
+        if (!ver) throw new Error(t('检测失败'));
+        var assets = Array.isArray(rel.assets) ? rel.assets : [];
+        var apk = null;
+        for (var i = 0; i < assets.length; i++) {
+          var an = String(assets[i] && assets[i].name || '');
+          if (/\.apk$/i.test(an) && /arm64-v8a/i.test(an)) { apk = assets[i]; break; }
+        }
+        if (!apk) {
+          for (var j = 0; j < assets.length; j++) {
+            if (/\.apk$/i.test(String(assets[j] && assets[j].name || ''))) { apk = assets[j]; break; }
+          }
+        }
+        var isApk = !!apk;
+        var url = apk
+          ? (apk.browser_download_url || ('https://github.com/' + REPO_SLUG + '/releases/download/' + tag + '/' + apk.name))
+          : (rel.html_url || ('https://github.com/' + REPO_SLUG + '/releases/latest'));
+
+        if (ver === local) {
+          paint('<div class="set-row static"><span class="k">' + t("最新版本") + '</span>' +
+            '<span class="v">v' + U.esc(ver) + '</span></div>' +
+            '<div class="set-row static"><span class="k" style="color:var(--success,#3fb950)">' +
+            t("已是最新版") + '</span></div>');
+          return;
+        }
+        /* 版本不一致 —— 按需求直接给下载链接；本地比发布版还新时多写一句，
+           免得「开发版比线上新」被读成「有新版可用」。 */
+        var cmp = verCmp(local, ver);
+        /* 只报线上那一版；本地版本号上面「版本号」一行已经有了，不再重复 */
+        var head = '<div class="set-row static"><span class="k">' + t("最新版本") + '</span>' +
+          '<span class="v">v' + U.esc(ver) + '</span></div>';
+        paint(head + rowLink(isApk ? t("下载最新版") : t("打开发布页"), url, isApk, ver) +
+          (cmp > 0 ? '<div class="set-row static"><span class="k set-sub" style="color:var(--fg-muted)">' +
+            t("本地版本高于该发布版") + '</span></div>' : ''));
+        bindDownload(url, isApk, ver);
+      })
+      .catch(function () {
+        paint('<div class="set-row static"><span class="k">' + t("最新版本") + '</span>' +
+          '<span class="v">' + t("检测失败") + '</span></div>' +
+          '<button class="set-row" id="about-retry"><span class="ico">' + window.icon('sync', 16) + '</span>' +
+          '<span class="k">' + t("点此重试") + '</span></button>');
+        var rb = document.getElementById('about-retry');
+        if (rb) rb.onclick = function () { aboutCheckLatest(); };
+      });
+  }
+
+  /** 比较两个版本号（1.2.44 这种）：a>b 返回 1，相等 0，a<b 返回 -1 */
+  function verCmp(a, b) {
+    var pa = String(a || '').split(/[.+-]/), pb = String(b || '').split(/[.+-]/);
+    for (var i = 0; i < Math.max(pa.length, pb.length); i++) {
+      var x = parseInt(pa[i], 10), y = parseInt(pb[i], 10);
+      if (isNaN(x)) x = 0;
+      if (isNaN(y)) y = 0;
+      if (x !== y) return x > y ? 1 : -1;
+    }
+    return 0;
+  }
+
   /* 关于页：按用户要求只保留「基础版本信息」。
      原来那一页堆了开源地址、QQ 群、赞赏码、反馈入口、源码指纹 / 签名指纹表、
      错误日志入口和一整段说明文字 —— 全部去掉，现在只有应用名、版本号、包名。 */
@@ -2294,6 +2432,13 @@ var ed = UI.$('#edit', host);
         /* 仓库地址：点一下进浏览器看源码与发布页。
            正文只留版本信息这条底线不变 —— 这里给的是「这软件在哪儿」，
            不放开源协议、反馈群、赞赏码那一套。 */
+        /* 版本检测：打开面板就自己去问一次仓库的最新发布标签，不再让用户
+           自己去发布页看（以前这一页只有本地版本号，等于「自己跟自己比」）。 */
+        '<div class="section"></div>' +
+        '<div class="set-group" id="about-check">' +
+        '<div class="set-row static"><span class="k">' + window.I18n.t("最新版本") + '</span>' +
+        '<span class="v" id="about-latest">' + window.I18n.t("正在检测…") + '</span></div>' +
+        '</div>' +
         '<div class="set-group" style="margin-top:10px">' +
         '<button class="set-row" id="about-repo">' +
         '<span class="ico">' + window.icon('mark-github', 16) + '</span>' +
@@ -2302,6 +2447,7 @@ var ed = UI.$('#edit', host);
         '</button>' +
         '</div>',
       onMount: function () {
+        aboutCheckLatest();
         var b = document.getElementById('about-repo');
         if (!b) return;
         b.onclick = function () {

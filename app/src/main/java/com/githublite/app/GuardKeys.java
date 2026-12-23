@@ -28,11 +28,11 @@ final class GuardKeys {
     static final String PKG = "com.githublite.app";
     static final String APP_CLASS = "com.githublite.app.App";
     static final String LABEL = "GitLite";
-    static final String VERSION_NAME = "1.2.44";
-    static final int VERSION_CODE = 1002044;
+    static final String VERSION_NAME = "1.2.45";
+    static final int VERSION_CODE = 1002045;
 
     /** 官方下载地址（被认定篡改后，直接把用户送到这里） */
     static final String OFFICIAL_URL =
-            "https://github.com/lhj3432/Gitlite/releases/download/v1.2.44/GitLite-1.2.44-arm64-v8a.apk";
+            "https://github.com/lhj3432/Gitlite/releases/download/v1.2.45/GitLite-1.2.45-arm64-v8a.apk";
     static final String OFFICIAL_HOME = "https://github.com/lhj3432/Gitlite";
 }
