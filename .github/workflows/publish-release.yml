@@ -1,4 +1,11 @@
-# 打 tag 或手动触发时，自动把 apk/ 下的安装包发布为 Release 附件。
+# 手动触发时，把 apk/ 下的安装包发布为 Release 附件。
+#
+# ⚠️ 2026-12 起**去掉了 push: tags: ['v*'] 自动触发**（原来打 tag 就跑）：
+#    本项目的 Release 是用 API 直接建 tag + 手写正文发出去的，tag 一建出来
+#    就触发这个工作流，会用 RELEASE_NOTES.md 的第一节把刚写好的正文覆盖掉，
+#    v1.2.23 / v1.2.24 的正文就是这么没的（两版都在页面上显示成了 v1.2.21 的内容），
+#    名字也被改成了 "GitLite v1.2.24" 这种格式。现在只留手动触发，
+#    要发版请在 Actions 页面点 Run workflow。
 #
 # 走这条路的理由：发布 Release 需要仓库写权限，而外部令牌往往拿不到；
 # 仓库自己的 GITHUB_TOKEN 天然有这个权限，由 Actions 代为完成最省事。
@@ -8,8 +15,6 @@
 name: 发布 Release
 
 on:
-  push:
-    tags: ['v*']
   workflow_dispatch:
 
 permissions:

@@ -4,7 +4,8 @@
 #   build-release-apk.yml / official-release.yml —— 日常构建与官方发布
 #   本文件 —— 一条龙：构建 → 把 APK 提交进 apk/ → 更新 Release v1.2.17 的附件
 #
-# 用法：Actions 页面手动点「Run workflow」，或者打 v1.2.17 这个 tag。
+# 用法：Actions 页面手动点「Run workflow」。（原来打 v1.2.17 tag 也会跑，
+#       tag 触发已去掉 —— 免得建 tag 就偷偷替换 Release 附件。）
 #
 # 两个库都能跑：
 #   GitLite-release（私库）—— keystore/ 在仓库里，直接用；
@@ -15,8 +16,6 @@ name: 构建并发布安装包
 
 on:
   workflow_dispatch:
-  push:
-    tags: ['v1.2.17']
 
 permissions:
   contents: write

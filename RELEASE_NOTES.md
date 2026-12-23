@@ -1,3 +1,105 @@
+# GitLite v1.2.24（仓库设置里的 Topics 保存后仍是空）
+
+> 本版更新：修掉「Topics 填好、提示已保存，回到页面还是空」；版本号 1.2.24 / versionCode 1002024，签名证书未变，可直接覆盖升级。
+
+## 病根：topics 被塞进了 PATCH，而 GitHub 会静默丢弃它
+
+仓库设置页保存时，把 `topics` 一起放进了 `PATCH /repos/{owner}/{repo}` 的 body。
+官方文档在「Update a repository」里写着：
+
+> **Note**: To edit a repository's topics, use the **Replace all repository topics** endpoint.
+
+也就是说 PATCH 根本不认 `topics` 这个字段，**不报错、直接丢掉**。于是名称、简介、网站都改成功了，
+接口返回 200，App 提示「已保存」，可服务端 topics 一个都没变 —— 刷新回来自然是空的。
+
+GitHub 的 topics 只有两个专用端点：`GET /repos/{owner}/{repo}/topics` 与
+`PUT /repos/{owner}/{repo}/topics`，后者 body 是 `{"names": [...]}`，传空数组表示清空。
+
+## 改法：拆成两步，各走各的端点
+
+1. `PATCH /repos/{full}` 只提交 `name / description / homepage`；
+2. 成功后用 `PUT /repos/{full}/topics` 提交 `{names: [...]}`，拿返回值 `data.names`
+   回写本地 `repo.topics`，清掉 `repo_<full>` 页面缓存，再 `Router.reload()` ——
+   回到代码页时「关于」卡上的 topics 立刻是新的。
+
+顺带处理的边界：
+
+- **重命名**时第二步要用**新**的 `full_name`（旧的已经 404）；
+- topics 与原来一样就**不发**第二次请求（也避免覆盖别处的并发改动）；
+- Topics 失败（403/404 无权限、422 不合法）不再冒充成功：提示改成
+  「名称与简介已保存，Topics 未保存：原因」；
+- 加「最多 20 个」的前置校验（官方上限），词条同步进英文包；
+- 输入仍允许大写与空格，提交前统一 `trim().toLowerCase()`。
+
+## 验证
+
+无头 Chromium 跑解包后的真实前端，桩掉 PATCH / PUT 记录调用。输入 `android, Root ,kernel` 点保存，实际发出：
+
+```
+PATCH /repos/lhj3432/Gitlite        {"name":"Gitlite","description":"demo","homepage":null}
+PUT   /repos/lhj3432/Gitlite/topics {"names":["android","root","kernel"]}
+```
+
+topics 已不在 PATCH 里，且按小写提交；提示 `Saved`，`window.__ERR` 为空。
+
+---
+
+# GitLite v1.2.23（仓库顶栏四枚等分、仓库分析搬进「更多」）
+
+> 本版更新：顶栏不再横向滑动，四枚等分整行；仓库分析从设置页搬到「更多」；版本号 1.2.23 / versionCode 1002023。
+
+## 顶栏不再横滑，四枚等分
+
+去掉议题、拉取请求后只剩 `代码 / Actions / 发布 / 更多`，390dp 一屏摆得下，横向滑动这层机制整个撤掉：
+
+- `.tabs` 的通用规则保持可滚动（用户页最多八枚、PR 详情页四枚，仍需要它兜窄屏）；
+- `#rtabs` 单独覆盖：`flex: 1 1 0` 四枚各占 1/4、`min-width: 0` + 文字省略号、
+  `overflow: hidden` 连「意外能滑」都不留。
+
+右侧不再留空，也不需要渲染后「把当前 tab 滚进视野」那一套补丁（代码保留，无可滚距离时天然空转）。
+
+实测（无头 Chromium，`#app` 强制放行后）：四枚按钮宽度 `[125, 125, 125, 125]`，
+`scrollWidth - clientWidth = 0`，最后一枚右边缘与容器右边缘相差 `0px`。
+
+## 设置页摘掉「仓库分析」
+
+仓库设置页原来八块里有一块是分析（流量分析 / 仓库统计 / 社区健康度 / Pages），
+把「看看数据」混进了「改设置」，整块摘除，设置页只留真正会被改动的项。
+
+「更多」菜单新增 **仓库分析**，打开一个四项面板（沿用 `repo-tools.js` 里现成的
+`RepoTools.traffic / stats / community / pages`，不复制实现）；点了先收面板再开下一层，
+避免两层 sheet 叠着、返回键先关上层像「点了没反应」。
+
+同一菜单里移除「复制克隆地址」（克隆地址在代码页分支条与仓库主页都能复制，留着重复）。
+
+实测：设置页正文不再出现「仓库分析」「流量分析」；点仓库分析后面板四项齐全（`data-x` 计数 4）。
+
+---
+
+# GitLite v1.2.22（顶栏去掉议题与拉取请求、关于页加仓库地址）
+
+> 本版更新：仓库页顶栏六枚变四枚；「关于」页新增仓库地址；版本号 1.2.22 / versionCode 1002022。
+
+## 顶栏只留四枚
+
+原来六枚（代码 / 议题 / 拉取请求 / Actions / 发布 / 更多），390dp 宽的手机上得横滑才够得着最右边。
+现在去掉「议题」「拉取请求」：
+
+- 顶栏：`代码 / Actions / 发布 / 更多`；
+- 「更多」菜单新增「议题」「拉取请求」（仓库级列表照样进得去）；
+- 「我的」页的「我的议题 / 我的拉取请求」原样保留。
+
+只为那两枚角标服务的取数逻辑一并删掉：以前每进一次仓库页要多打一趟 GraphQL
+（议题数 / 未关闭 PR 数 / PR 总数），现在这套请求不再发出。「PR 列表空但仓库其实有」的提示保留，
+改成自己探一次总数并按当前档位推出待处理 / 已完成。
+
+## 关于页加仓库地址
+
+`关于 GitLite` 仍只留应用名、版本号、包名，底下一行新增**仓库地址** `lhj3432/Gitlite`，
+点一下用系统浏览器打开，长按复制。没有放开源协议、反馈群、赞赏码、指纹表那一套。
+
+---
+
 # GitLite v1.2.21（Sync fork 状态条自动消失 · 统一发放底座包）
 
 > 本版更新：
