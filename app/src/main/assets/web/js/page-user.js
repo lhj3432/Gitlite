@@ -2408,7 +2408,8 @@ var ed = UI.$('#edit', host);
 
   /* 关于页：按用户要求只保留「基础版本信息」。
      原来那一页堆了开源地址、QQ 群、赞赏码、反馈入口、源码指纹 / 签名指纹表、
-     错误日志入口和一整段说明文字 —— 全部去掉，现在只有应用名、版本号、包名。 */
+     错误日志入口和一整段说明文字 —— 全部去掉，现在只有应用名、版本号与仓库地址；
+     包名这行按后续要求也去掉了（版本检测那一段另算）。 */
   function about() {
     var row = function (k, v) {
       return '<div class="set-row">' +
@@ -2427,7 +2428,6 @@ var ed = UI.$('#edit', host);
         '<div class="section"></div>' +
         '<div class="set-group">' +
         row(window.I18n.t("版本号"), 'v' + appVer()) +
-        row(window.I18n.t("包名"), 'com.githublite.app') +
         '</div>' +
         /* 仓库地址：点一下进浏览器看源码与发布页。
            正文只留版本信息这条底线不变 —— 这里给的是「这软件在哪儿」，
