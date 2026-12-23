@@ -2332,41 +2332,188 @@
     只看**自己名下**最近有推送的 4 个仓库（`affiliation=owner`，把组织和别人的仓库挡掉），
     按仓库维度 15 分钟缓存 —— 这两类本就是「偶尔看一眼」，不值得每分钟都问。
   */
+  /* 一次最多扫几个仓库：把所有仓库都扫一遍是「全量」，但全量请求也要有个头。
+     仅做上限保护，正常情况下被 updated_at 筛掉的仓库根本不会发请求。 */
+  var OWN_REPO_PAGES = 3;      // /user/repos 最多翻 3 页（300 个）
+  var OWN_PARALLEL = 4;        // 同时在飞的仓库数
+
+  /** 我的全部仓库（`affiliation=owner`，组织仓库别人 star 与我无关），按 updated 倒序翻页 */
+  function fetchMyRepos(since) {
+    var out = [], page = 1;
+    function step() {
+      return window.API.get('/user/repos',
+        { sort: 'updated', direction: 'desc', per_page: 100, page: page, affiliation: 'owner' },
+        { cache: 600000 }).then(function (r) {
+          var arr = (r.data || []).filter(function (x) { return x && x.full_name; });
+          out = out.concat(arr);
+          var older = arr.every(function (x) {
+            return (Date.parse(x.updated_at) || 0) < since && (Date.parse(x.pushed_at) || 0) < since;
+          });
+          /* 倒序排列，一旦整页都比窗口旧，后面的只会更旧 —— 停。 */
+          if (arr.length === 100 && page < OWN_REPO_PAGES && !older) { page++; return step(); }
+          return out;
+        });
+    }
+    return step();
+  }
+
+  /*
+    别人对我的仓库做的事，`received_events` 里**没有** —— 那个接口只推「我关注的人做了什么」。
+    所以「星标」「仓库」两类各补一份「我仓库上的动静」，覆盖**我名下的全部仓库**：
+
+      · 星标：`/repos/{full}/stargazers` 只有在 Accept 带 `vnd.github.star+json`
+        时才返回 `starred_at`（默认 JSON 只有用户对象，没有时间，判断不了新旧）。
+        这个接口固定按 starred_at **升序**，最新的人在最后一页 —— 所以直接按
+        `ceil(stargazers_count / 100)` 翻到底，一次请求就能拿到最新的那批。
+      · 复刻：`/repos/{full}/forks?sort=newest` 自带 `created_at`。
+
+    全量扫描不等于全量请求：被 star / fork 过的仓库，GitHub 会把它的 `updated_at`
+    刷成当时（和「star 后立刻刷新」是同一条实测结论），所以先用 `updated_at` / `pushed_at`
+    把 45 天内动过的仓库筛出来，其余一个请求都不发。真的是几百个仓库都在窗口内动过时，
+    才按 OWN_PARALLEL 分批发，最多 OWN_REPO_PAGES 页。
+  */
   function ownRepoActivity(me) {
-    return window.API.get('/user/repos',
-      { sort: 'pushed', per_page: 4, affiliation: 'owner' }, { cache: 600000 })
-      .then(function (r) {
-        var repos = (r.data || []).filter(function (x) { return x && x.full_name; }).slice(0, 4);
-        if (!repos.length) return [];
-        var since = Date.now() - OWN_WINDOW, out = [], seen = {}, jobs = [];
-        function add(cat, who, full, when, iconName, verb) {
-          var t = Date.parse(when) || 0;
-          if (!who || who === me || !t || t < since) return;
-          var k = cat + '|' + who + '|' + full;
-          if (seen[k]) return;
-          seen[k] = 1;
-          out.push({ cat: cat, t: t, html: ownActRow(who, verb, full, when, iconName) });
-        }
-        repos.forEach(function (rp) {
-          jobs.push(window.API.get('/repos/' + rp.full_name + '/stargazers',
-            { per_page: 30 }, { accept: 'application/vnd.github.star+json', cache: 900000 })
+    var since = Date.now() - OWN_WINDOW;
+    return fetchMyRepos(since).then(function (all) {
+      var repos = all.filter(function (r) {
+        return (Date.parse(r.updated_at) || 0) >= since || (Date.parse(r.pushed_at) || 0) >= since;
+      });
+      if (!repos.length) return [];
+      var out = [], seen = {};
+      function add(cat, who, full, when, iconName, verb) {
+        var t = Date.parse(when) || 0;
+        if (!who || who === me || !t || t < since) return;
+        var k = cat + '|' + who + '|' + full;
+        if (seen[k]) return;
+        seen[k] = 1;
+        out.push({ cat: cat, t: t, html: ownActRow(who, verb, full, when, iconName) });
+      }
+      function check(rp) {
+        var jobs = [], full = rp.full_name;
+        var stars = +rp.stargazers_count || 0;
+        if (stars > 0) {
+          var per = 100, pg = Math.max(1, Math.ceil(stars / per));
+          jobs.push(window.API.get('/repos/' + full + '/stargazers',
+            { per_page: per, page: pg }, { accept: 'application/vnd.github.star+json', cache: 900000 })
             .then(function (sr) {
               (sr.data || []).forEach(function (x) {
-                add('star', x && x.user && x.user.login, rp.full_name, x && x.starred_at,
+                add('star', x && x.user && x.user.login, full, x && x.starred_at,
                   'star', ' star 了你的仓库 ');
               });
             }).catch(function () { }));
-          jobs.push(window.API.get('/repos/' + rp.full_name + '/forks',
+        }
+        if ((+rp.forks_count || 0) > 0) {
+          jobs.push(window.API.get('/repos/' + full + '/forks',
             { per_page: 10, sort: 'newest' }, { cache: 900000 })
             .then(function (fr) {
               (fr.data || []).forEach(function (x) {
-                add('repo', x && x.owner && x.owner.login, rp.full_name, x && x.created_at,
+                add('repo', x && x.owner && x.owner.login, full, x && x.created_at,
                   'repo-forked', ' fork 了你的仓库 ');
               });
             }).catch(function () { }));
+        }
+        return Promise.all(jobs);
+      }
+      var i = 0;
+      function run() {
+        if (i >= repos.length) return Promise.resolve();
+        var batch = repos.slice(i, i + OWN_PARALLEL);
+        i += OWN_PARALLEL;
+        return Promise.all(batch.map(check)).then(run);
+      }
+      return run().then(function () { return out; });
+    }).catch(function () { return []; });
+  }
+
+  /*
+    「我 Star 的仓库发了新版本」+「建议」：都基于我的 Star 列表。
+
+    以前这里 `per_page:10`、只取前 6 个仓库、每个仓库 `releases?per_page=1` —— 三个问题：
+      1) `/releases` 默认按 created 倒序，per_page=1 拿的是**该仓库最新的那个 release**，
+         可能是两年前的，被当成「刚发布」摆上来；
+      2) 只看 6 个仓库，Star 得多的用户永远看不到其余的；
+      3) Star 列表按 created 排，跟「谁最近发了版」毫无关系。
+
+    现在：Star 列表按 `updated` 倒序翻页（发版会推 tag，仓库的 pushed_at / updated_at 会变新），
+    用 `pushed_at` 落在窗口内的仓库去查 release，并**按 published_at 过滤** —— 只留窗口内真发过的。
+    `releases?per_page=5` 一次拿最近 5 个，够把窗口内的都取齐；每个仓库最多收 2 条，免得刷屏。
+  */
+  var STAR_PAGES = 2;      // Star 列表最多翻 2 页（200 个）
+  var REL_CAP = 60;        // 最多查多少个仓库的 release
+  var REL_PARALLEL = 4;
+
+  function starredActivity(me) {
+    var since = Date.now() - OWN_WINDOW, page = 1, repos = [];
+    function step() {
+      return window.API.get('/user/starred',
+        { per_page: 100, page: page, sort: 'updated', direction: 'desc' }, { cache: 600000 })
+        .then(function (r) {
+          var arr = ((r.data) || []).map(function (x) { return x.repo || x; })
+            .filter(function (x) { return x && x.full_name; });
+          repos = repos.concat(arr);
+          var older = arr.every(function (x) {
+            return (Date.parse(x.pushed_at) || 0) < since && (Date.parse(x.updated_at) || 0) < since;
+          });
+          if (arr.length === 100 && page < STAR_PAGES && !older) { page++; return step(); }
+          return repos;
         });
-        return Promise.all(jobs).then(function () { return out; });
-      }).catch(function () { return []; });
+    }
+    return step().then(function (all) {
+      var out = [], seen = {};
+      var starSet = {};
+      all.forEach(function (x) { starSet[String(x.full_name).toLowerCase()] = 1; });
+
+      /* 建议：按我 Star 仓库里出现最多的语言，挑我没 Star 过的高星活跃项目 */
+      function suggest() {
+        var cnt = {};
+        all.forEach(function (x) { if (x.language) cnt[x.language] = (cnt[x.language] || 0) + 1; });
+        var lang = Object.keys(cnt).sort(function (a, b) { return cnt[b] - cnt[a]; })[0] || '';
+        if (!lang) return Promise.resolve([]);
+        var d = new Date(Date.now() - 180 * 86400000).toISOString().slice(0, 10);
+        return window.API.get('/search/repositories', {
+          q: 'language:' + lang + ' stars:>2000 pushed:>' + d,
+          sort: 'stars', order: 'desc', per_page: 12
+        }, { cache: 900000 }).then(function (sr) {
+          return ((sr.data && sr.data.items) || [])
+            .filter(function (x) { return !starSet[String(x.full_name).toLowerCase()]; })
+            .slice(0, 3)
+            .map(function (x) { return { cat: 'suggest', t: 0, html: window.repoRow(x, '', {}) }; });
+        }).catch(function () { return []; });
+      }
+
+      /* 候选：窗口内推过代码的 Star 仓库（发版=推 tag，pushed_at 一定变新） */
+      var cand = all.filter(function (x) {
+        return (Date.parse(x.pushed_at) || 0) >= since || (Date.parse(x.updated_at) || 0) >= since;
+      }).slice(0, REL_CAP);
+
+      function check(rp) {
+        return window.API.get('/repos/' + rp.full_name + '/releases',
+          { per_page: 5 }, { cache: 1800000 }).then(function (rr) {
+          var n = 0;
+          ((rr.data) || []).forEach(function (rel) {
+            if (n >= 2) return;
+            var t = Date.parse(rel.published_at || rel.created_at) || 0;
+            if (!t || t < since) return;
+            var k = 'rel|' + rp.full_name + '|' + (rel.tag_name || '');
+            if (seen[k]) return;
+            seen[k] = 1;
+            n++;
+            out.push(releaseItem(rp, rel));
+          });
+        }).catch(function () { });
+      }
+
+      var i = 0;
+      function run() {
+        if (i >= cand.length) return Promise.resolve();
+        var batch = cand.slice(i, i + REL_PARALLEL);
+        i += REL_PARALLEL;
+        return Promise.all(batch.map(check)).then(run);
+      }
+      return run().then(suggest).then(function (sg) {
+        return out.concat(sg || []);
+      });
+    }).catch(function () { return []; });
   }
 
   function loadExploreFeed(me) {
@@ -2386,44 +2533,7 @@
         }).filter(Boolean);
       }).catch(function () { return []; }));
 
-    /* 发行版 + 建议：一次 /user/starred 同时喂这两类 */
-    jobs.push(window.API.get('/user/starred', { per_page: 10, sort: 'created' }, { cache: 600000 })
-      .then(function (r) {
-        var repos = ((r.data) || []).map(function (x) { return x.repo || x; })
-          .filter(function (x) { return x && x.full_name; });
-        var out = [];
-        if (!repos.length) return out;
-        /* 最常出现的语言 → 用来推「建议」 */
-        var cnt = {};
-        repos.forEach(function (x) { if (x.language) cnt[x.language] = (cnt[x.language] || 0) + 1; });
-        var lang = Object.keys(cnt).sort(function (a, b) { return cnt[b] - cnt[a]; })[0] || '';
-        var starSet = {};
-        repos.forEach(function (x) { starSet[x.full_name.toLowerCase()] = 1; });
-
-        var relJobs = repos.slice(0, 6).map(function (rp) {
-          return window.API.get('/repos/' + rp.full_name + '/releases', { per_page: 1 }, { cache: 1800000 })
-            .then(function (rr) {
-              var rel = ((rr.data) || [])[0];
-              return rel ? [releaseItem(rp, rel)] : [];
-            }).catch(function () { return []; });
-        });
-
-        if (lang) {
-          var since = new Date(Date.now() - 180 * 86400000).toISOString().slice(0, 10);
-          relJobs.push(window.API.get('/search/repositories', {
-            q: 'language:' + lang + ' stars:>2000 pushed:>' + since,
-            sort: 'stars', order: 'desc', per_page: 12
-          }, { cache: 900000 }).then(function (sr) {
-            var items = ((sr.data && sr.data.items) || [])
-              .filter(function (x) { return !starSet[String(x.full_name).toLowerCase()]; })
-              .slice(0, 3);
-            return items.map(function (x) {
-              return { cat: 'suggest', t: 0, html: window.repoRow(x, '', {}) };
-            });
-          }).catch(function () { return []; }));
-        }
-        return Promise.all(relJobs).then(function (arr) { return out.concat.apply(out, arr); });
-      }).catch(function () { return []; }));
+    jobs.push(starredActivity(me));
 
     jobs.push(ownRepoActivity(me));
 
