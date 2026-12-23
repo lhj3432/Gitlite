@@ -2160,6 +2160,7 @@ var ed = UI.$('#edit', host);
         '<span class="k">' + U.esc(k) + '</span>' +
         '<span class="muted tiny" style="margin-left:auto">' + U.esc(v) + '</span></div>';
     };
+    var REPO = 'https://github.com/lhj3432/Gitlite';
     UI.sheet({
       title: window.I18n.t("关于 GitLite"),
       body:
@@ -2172,7 +2173,32 @@ var ed = UI.$('#edit', host);
         '<div class="set-group">' +
         row(window.I18n.t("版本号"), 'v' + appVer()) +
         row(window.I18n.t("包名"), 'com.githublite.app') +
-        '</div>'
+        '</div>' +
+        /* 仓库地址：点一下进浏览器看源码与发布页。
+           正文只留版本信息这条底线不变 —— 这里给的是「这软件在哪儿」，
+           不放开源协议、反馈群、赞赏码那一套。 */
+        '<div class="set-group" style="margin-top:10px">' +
+        '<button class="set-row" id="about-repo">' +
+        '<span class="ico">' + window.icon('mark-github', 16) + '</span>' +
+        '<span class="k">' + window.I18n.t("仓库地址") + '</span>' +
+        '<span class="v" title="' + REPO + '">' + REPO.replace('https://github.com/', '') + '</span>' +
+        '</button>' +
+        '</div>',
+      onMount: function () {
+        var b = document.getElementById('about-repo');
+        if (!b) return;
+        b.onclick = function () {
+          if (window.NativeBridge && NativeBridge.openExternal) NativeBridge.openExternal(REPO);
+          else window.open(REPO, '_blank');
+        };
+        /* 长按复制链接：和仓库页「复制克隆地址」一个手感 */
+        b.oncontextmenu = function (ev) {
+          ev.preventDefault();
+          if (window.NativeBridge && NativeBridge.copy) NativeBridge.copy(REPO);
+          else UI.copy(REPO, window.I18n.t('链接已复制'));
+          return false;
+        };
+      }
     });
   }
 })();

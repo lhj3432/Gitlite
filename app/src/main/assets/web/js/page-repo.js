@@ -5,10 +5,11 @@
   'use strict';
   var U = window.Util, UI = window.UI, P = (window.Pages = window.Pages || {});
 
+  /* 按用户要求只留四枚：代码 / Actions / 发布 / 更多。
+     议题与拉取请求不再占顶栏——仓库级列表挪进「更多」菜单，
+     「我的议题 / 我的拉取请求」照旧在「我的」页，功能一条没少。 */
   var TABS = [
     { key: 'code', label: window.I18n.t('代码'), icon: 'code' },
-    { key: 'issues', label: window.I18n.t('议题'), icon: 'issue-opened' },
-    { key: 'pulls', label: window.I18n.t('拉取请求'), icon: 'git-pull-request' },
     { key: 'actions', label: 'Actions', icon: 'workflow' },
     { key: 'releases', label: window.I18n.t("发布"), icon: 'tag' },
     { key: 'more', label: window.I18n.t('更多'), icon: 'three-bars' }
@@ -25,17 +26,10 @@
 
      navTo：用户亲手点了哪个 tab。用来区分「主动导航」和「被动刷新」——
      主动点的要滚到可见，被动刷新的则一步都不能挪。 */
-  var state = { repo: null, starred: false, watching: false, ref: null, tabX: Object.create(null), navTo: null,
-                /* 已数出来的未关闭 PR 数：null=还没数，>=0=数到了，-1=没数出来 */
-                pullCount: null, pullKey: null,
-                /* AJ26：PR 总数（open+closed）与计数时间戳。
-                   以前 pullCount 一旦赋值就再也不重数，注释写的「60 秒内只数一次」
-                   实际成了「每个仓库会话只数一次」—— PR 被关闭后角标会长期停在旧值，
-                   而列表每次都是实时查询，于是出现「列表空、角标还挂 1」。 */
-                pullTotal: null, pullAt: 0,
-                /* GraphQL 一次查回来的「真实议题数」（不含 PR）。
-                   null = 还没查到，此时退回老的 open_issues_count - PR 数 算法。 */
-                issueCount: null };
+  /* 议题数 / PR 数这套计数只为顶栏那两枚角标服务，角标随按钮一起去掉了，
+     字段与取数函数（GraphQL 一次查三个数、REST 探针兜底）一并删除 ——
+     以前每进一次仓库页就要多打一次 GraphQL，不显示的东西没必要再数。 */
+  var state = { repo: null, starred: false, watching: false, ref: null, tabX: Object.create(null), navTo: null };
   var TABX_KEY = 'repoTabX', tabxTimer = 0;
   /* 程序设置横向位置的痕迹。
    *
@@ -119,68 +113,6 @@
         refreshFlags(repo, host);
         // 渲染用的是这一份，设置页里的切换就拿它当基准
         if (tab === 'settings') latest = repo;
-        syncPullCount(host, repo, tab, ctx);
-      };
-
-      /*
-       * 把「拉取请求数」数出来，并据此把「议题数」修正成真实值。
-       *
-       * 为什么放在渲染之后单独跑 —— 数 PR 要多打一次接口，不能让它挡着
-       * 页面出来（页面先按已有的字段画好，数到了再改那两个小标签）。
-       * 同一个仓库 60 秒内只数一次，来回切 tab 不会反复打接口。
-       */
-      /* 用函数声明而不是 var —— paint 可能在下面这一行赋值之前
-         就被调用（有缓存时先拿缓存画第一遍），var 提升只提到 undefined，
-         那时调用会直接抛错；函数声明是整体提升，什么时候调都安全。 */
-      function syncPullCount(host, repo, tab, ctx) {
-        var full = repo.full_name;
-        if (!full) return;
-        if (state.pullKey !== full) {
-          state.pullCount = null; state.pullTotal = null;
-          state.issueCount = null;
-          state.pullAt = 0; state.pullKey = full;
-        }
-        /* AJ26：真正实现注释里承诺的「60 秒内只数一次」。
-           旧代码只要 pullCount 非 null 就永远走 else 分支贴旧值，
-           仓库里 PR 被关闭/合并后角标不会跟着变。 */
-        var stale = state.pullCount === null || state.pullCount === undefined
-          || (Date.now() - (state.pullAt || 0) > 60000);
-        if (stale) {
-          /* 先走 GraphQL：一次查询拿回三个数（议题 / 待处理 PR / 全部 PR）。
-             以前是两次 REST 探针（per_page=1 再解析 Link 的 last 页码），
-             现在一次搞定；GraphQL 不可用（未登录、scope 不够、断网）时
-             自动退回原方案，行为完全不变。 */
-          repoCounts(full).then(function (c) {
-            // 页面已经切到别的仓库了：这次结果作废，别改到人家的标签上
-            if (state.repo !== repo || state.pullKey !== full) return;
-            state.issueCount = c.issues;
-            state.pullCount = c.open;
-            state.pullTotal = c.all;
-            state.pullAt = Date.now();
-            setCnt(host, 'cnt-issues', issueCount(repo));
-            setCnt(host, 'cnt-pulls', pullBadge(tab, ctx));
-          })['catch'](function () {
-            return Promise.all([countPulls(full, 'open'), countPulls(full, 'all')])
-              .then(function (ns) {
-                if (state.repo !== repo || state.pullKey !== full) return;
-                state.pullCount = ns[0];
-                state.pullTotal = ns[1];
-                state.pullAt = Date.now();
-                setCnt(host, 'cnt-issues', issueCount(repo));
-                setCnt(host, 'cnt-pulls', pullBadge(tab, ctx));
-              })['catch'](function () {
-                if (state.repo !== repo || state.pullKey !== full) return;
-                state.pullCount = -1;   // 数不出来：议题数退回用 open_issues_count
-                state.pullTotal = null;
-                state.pullAt = Date.now();   // 失败也冷却，免得切 tab 反复打接口
-                setCnt(host, 'cnt-issues', issueCount(repo));
-                setCnt(host, 'cnt-pulls', 0);
-              });
-          });
-        } else {
-          setCnt(host, 'cnt-issues', issueCount(repo));
-          setCnt(host, 'cnt-pulls', pullBadge(tab, ctx));
-        }
       };
 
       // 缓存只用来先铺个骨架，不当作最终状态（否则上次切换的结果不会体现）
@@ -205,125 +137,6 @@
       });
     }
   };
-
-  /* ---------- 议题 / 拉取请求 的计数 ----------
-   *
-   * GitHub 的 open_issues_count 是个陷阱：它【包含】未关闭的拉取请求 ——
-   * 在 GitHub 内部 PR 本来就是一种特殊的 issue，所以这个字段实际是
-   * 「议题 + 拉取请求」的和。直接拿它当议题数显示，就会比真实议题数大，
-   * 仓库 PR 越多差得越多；而拉取请求那一栏又一直空着没有数。
-   *
-   * 仓库对象里并没有单独的「PR 数」字段，想分开只能自己数：
-   *   拉取请求数 = 单独去数 PR（下面的 countPulls）
-   *   议题数     = open_issues_count - 拉取请求数
-   */
-
-  /** 真实议题数。
-      GraphQL 已经给出精确值时直接用（它天然排除 PR）；
-      否则退回「open_issues_count - PR 数」的老算法，
-      两者都没有时才先不给数（免得先显示偏大的、过一会儿又跳小）。 */
-  function issueCount(repo) {
-    if (state.issueCount !== null && state.issueCount !== undefined && state.issueCount >= 0) {
-      return state.issueCount;
-    }
-    var total = repo.open_issues_count || 0;
-    if (!total) return 0;
-    if (state.pullCount === null || state.pullCount === undefined) return 0;
-    if (state.pullCount < 0) return total;      // 数不出来：退回用总数（老行为）
-    var n = total - state.pullCount;
-    return n > 0 ? n : 0;
-  }
-
-  /* ---------- GraphQL：一次查询拿回三个计数 ----------
-   *
-   * 官方 REST 没有「PR 总数」「纯议题数」这两个数：
-   *   · 议题数只能拿 open_issues_count 减去 PR 数（它还混着 PR，见上）；
-   *   · 数 PR 得发 state=open / state=all 两次 per_page=1 的探针，
-   *     从 Link 头里念 last 页码。
-   * 而 GraphQL 的两个 connection 直接给 totalCount，一次查询全拿到，
-   * 且 issues 连接本身就是「议题，不含 PR」—— 反而比 REST 的字段更准。
-   *
-   * 代价是 GraphQL 需要登录（未登录、scope 不足时直接 reject），
-   * 所以调用方必须保留 REST 兜底路径。
-   */
-  var countsMemo = Object.create(null);      // full_name -> { t, v }
-
-  function repoCounts(full) {
-    var kot = countsMemo[full];
-    if (kot && Date.now() - kot.t < 55000) return Promise.resolve(kot.v);
-
-    var parts = String(full || '').split('/');
-    if (parts.length !== 2 || !window.API || typeof window.API.graphql !== 'function') {
-      return Promise.reject(new Error('no graphql'));
-    }
-    var q = 'query($o:String!,$r:String!){repository(owner:$o,name:$r){'
-      + 'issues(states:OPEN){totalCount}'
-      + 'openPrs:pullRequests(states:OPEN){totalCount}'
-      + 'allPrs:pullRequests(states:[OPEN,CLOSED,MERGED]){totalCount}}}';
-
-    return window.API.graphql(q, { o: parts[0], r: parts[1] }).then(function (d) {
-      var rp = d && d.repository;
-      if (!rp) throw new Error('no repo');
-      var v = {
-        issues: (rp.issues && rp.issues.totalCount) || 0,
-        open: (rp.openPrs && rp.openPrs.totalCount) || 0,
-        all: (rp.allPrs && rp.allPrs.totalCount) || 0
-      };
-      countsMemo[full] = { t: Date.now(), v: v };
-      return v;
-    });
-  }
-
-  /**
-   * 从 per_page=1 的响应里读出总条数：Link 里 rel="last" 的页码，
-   * 没有 last 就数本页条数。一个来回、只传回一个对象。
-   */
-  function pullTotalFrom(r) {
-    var last = r && r.link && r.link.last;
-    if (last) {
-      var m = last.match(/[?&]page=(\d+)/);
-      if (m) return parseInt(m[1], 10) || 0;
-    }
-    return (r && r.data && r.data.length) || 0;
-  }
-
-  /** 按 state 数 PR：open / closed / all，都只取 1 条 */
-  function countPulls(fullName, st) {
-    return window.API.get('/repos/' + fullName + '/pulls',
-      { state: st, per_page: 1 }, { cache: 60000 }).then(pullTotalFrom);
-  }
-
-  /**
-   * tab 上那个角标按**当前筛选档位**显示，和列表口径一致：
-   *   待处理 → open 数；已完成 → total-open；全部 → total
-   * 别的 tab 仍显示 open 数，保持原语义；total 还没回来时退回 open 数，
-   * 数到后再由 setCnt 刷新，不会出现「列表 0 条、角标 1」的错位。
-   */
-  function pullBadge(tab, ctx) {
-    var o = state.pullCount > 0 ? state.pullCount : 0;
-    if (tab !== 'pulls' || !ctx || !ctx.query) return o;
-    var st = ctx.query.state || 'open';
-    if (st === 'open' || state.pullTotal === null || state.pullTotal === undefined
-        || state.pullTotal < 0) return o;
-    if (st === 'all') return state.pullTotal;
-    var c = state.pullTotal - o;
-    return c > 0 ? c : 0;
-  }
-
-  /** 计数小标签：数为 0 时整个藏起来，免得挂一个空气泡 */
-  function cntHtml(id, n) {
-    n = n || 0;
-    return '<span class="cnt" id="' + id + '"'
-      + (n > 0 ? '' : ' style="display:none"') + '>' + (n > 0 ? U.num(n) : '') + '</span>';
-  }
-
-  /** 只改这两个小标签 —— 整块重画会把用户刚拉到一半的 tab 栏弹回最左 */
-  function setCnt(host, id, n) {
-    var el = UI.$('#' + id, host);
-    if (!el) return;
-    if (n > 0) { el.textContent = U.num(n); el.style.display = ''; }
-    else { el.textContent = ''; el.style.display = 'none'; }
-  }
 
   function headHtml(repo, tab, ctx) {
     var parts = repo.full_name.split('/');
@@ -376,13 +189,8 @@
       '</div>' +
       '</div>' +
       '<div class="tabs" id="rtabs">' + TABS.map(function (t) {
-        var cnt = '';
-        /* 议题：open_issues_count 里混着 PR，减掉才是真的；
-           拉取请求：以前这一栏一个数都没有，现在补上数出来的 PR 数。 */
-        if (t.key === 'issues') cnt = cntHtml('cnt-issues', issueCount(repo));
-        else if (t.key === 'pulls') cnt = cntHtml('cnt-pulls', pullBadge(tab, ctx));
         return '<button data-t="' + t.key + '" class="' + (activeTab === t.key ? 'active' : '') + '">' +
-          window.icon(t.icon, 15) + '<span>' + t.label + '</span>' + cnt + '</button>';
+          window.icon(t.icon, 15) + '<span>' + t.label + '</span></button>';
       }).join('') + '</div>';
   }
 
@@ -784,6 +592,9 @@
 
   function moreMenu(repo) {
     UI.menu(window.I18n.t('更多'), [
+      { icon: 'issue-opened', label: window.I18n.t('议题'), key: 'issues' },
+      { icon: 'git-pull-request', label: window.I18n.t('拉取请求'), key: 'pulls' },
+      '-',
       { icon: 'git-commit', label: window.I18n.t("提交记录"), key: 'commits' },
       { icon: 'people', label: window.I18n.t('贡献者'), key: 'contributors' },
       { icon: 'git-branch', label: window.I18n.t('分支'), key: 'branches' },
@@ -2323,6 +2134,16 @@
    * render 换掉就什么都不做。UI.empty 的 desc 会转义，所以提示用
    * appendChild 挂 DOM，不塞 HTML 字符串。
    */
+  /** 从 per_page=1 的响应里读出总条数：Link 里 rel="last" 的页码，没有就数本页 */
+  function pullTotalFrom(r) {
+    var last = r && r.link && r.link.last;
+    if (last) {
+      var m = last.match(/[?&]page=(\d+)/);
+      if (m) return parseInt(m[1], 10) || 0;
+    }
+    return (r && r.data && r.data.length) || 0;
+  }
+
   function prEmptyHint(b, repo, ctx) {
     var cur = (ctx && ctx.query && ctx.query.state) || 'open';
     if (cur === 'all') return;                 // 已经是「全部」还空 = 真没有
@@ -2332,18 +2153,18 @@
       'color:var(--fg-muted);line-height:1.6';
     hint.textContent = '';   // 没结果就不留痕，避免闪一句「正在检查」
     b.appendChild(hint);
-    /* GraphQL 那趟已经带回了「全部 PR 数」就直接用，省掉这次探针请求；
-       没有（未登录等）再走 REST 的 per_page=1 探针。 */
-    var known = (state.pullTotal !== null && state.pullTotal !== undefined && state.pullTotal >= 0)
-      ? Promise.resolve({ total: state.pullTotal }) : null;
-    (known || window.API.get('/repos/' + repo.full_name + '/pulls',
+    /* 顶栏角标取消后不再有「已经数好的总数」，这里自己探一次
+       （per_page=1 + Link 的 last 页码，缓存 30 秒）。
+       档位为「待处理」却空 = 待处理确实是 0；档位为「已完成」却空 = 全部还开着。
+       两种都能直接推出来，不用再猜。 */
+    window.API.get('/repos/' + repo.full_name + '/pulls',
       { state: 'all', per_page: 1 }, { cache: 30000 }).then(function (r) {
       return { total: pullTotalFrom(r) };
-    })).then(function (res) {
+    }).then(function (res) {
       var total = res.total;
       if (!total || !b.contains(hint)) return;
-      var open = state.pullCount > 0 ? state.pullCount : 0;
-      var closed = total - open;
+      var open = cur === 'closed' ? total : 0;
+      var closed = cur === 'closed' ? 0 : total;
       var bits = [];
       if (open > 0) bits.push(window.I18n.t('待处理 ') + open);
       if (closed > 0) bits.push(window.I18n.t('已完成 ') + closed);

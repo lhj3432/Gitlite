@@ -25,12 +25,12 @@ import subprocess
 import sys
 
 ROOT = sys.argv[1] if len(sys.argv) > 1 else '.'
-KS = os.path.join(ROOT, 'keystore', 'GitLite-release.jks')
+KS = os.path.join(ROOT, 'keystore', 'gitlite-release.jks')
 PASS_FILE = os.path.join(ROOT, 'keystore', 'pass.txt')
 ALIAS = 'GitLite'
 
-PKG = 'com.hubmobile.app'
-APP_CLASS = 'com.hubmobile.app.App'
+PKG = 'com.githublite.app'
+APP_CLASS = 'com.githublite.app.App'
 LABEL = 'GitLite'
 
 # 链的种子：参与每一环 token 的计算（与 Java 端保持一致）
@@ -125,7 +125,7 @@ def main():
     sig = sh("openssl dgst -sha256 -sign %s/key.pem %s/payload.txt" % (tmp, tmp)).stdout
     sig_b64 = base64.b64encode(sig).decode()
 
-    java = '''package com.hubmobile.app;
+    java = '''package com.githublite.app;
 
 /* 自动生成，不要手改。由 tools/gen-guard.py 用官方私钥生成。 */
 final class GuardKeys {
@@ -169,7 +169,7 @@ final class GuardKeys {
     # 少了这个 v 会把被拦下的用户送到一个 404 的旧地址。
     java = java.replace('__VER_TAG__', 'v' + VERSION_NAME).replace('__VER__', VERSION_NAME)
 
-    out = os.path.join(ROOT, 'app/src/main/java/com/hubmobile/app/GuardKeys.java')
+    out = os.path.join(ROOT, 'app/src/main/java/com/githublite/app/GuardKeys.java')
     open(out, 'w').write(java)
 
     # ---- 前端资源清单 ----

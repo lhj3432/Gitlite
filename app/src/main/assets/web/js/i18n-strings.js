@@ -177,6 +177,7 @@
     "设置与记录": "Settings & records",
     "当前占用（合计 ": "In use now (total ",
     "当前占用": "In use now",
+    "仓库地址": "Repository",
     "（会保留）": " (kept)",
     "清除接口缓存、页面缓存、译文缓存、搜索历史、图片缓存、安装包副本与下载残留。": "Clears API cache, page cache, translation cache, search history, image cache, APK copies and download leftovers. ",
     "登录状态和所有设置项都会保留。": "You stay signed in and all settings are kept.",
