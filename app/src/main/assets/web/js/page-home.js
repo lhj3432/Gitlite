@@ -316,31 +316,20 @@
            只显示 pushed_at 会丢掉「刚 Star 过」，只显示 updated_at 又会
            丢掉「刚推完代码」。取 max 两边都保住：排序用的那串 =
            卡片上写字的那串 = repoActivity(r)。 */
-        /* 首页只放 6 条「最近更新的」，但排序要用 repoActivity（max(pushed,
-           updated)），所以多取一点本地排完再截 —— 只取 6 条按 updated 排的话，
-           「刚发过版、updated_at 没动」的仓库会被挤出去。 */
-        window.API.get('/user/repos', { sort: 'updated', per_page: 12 }, { cache: 30000 }).catch(function () { return { data: [] }; }),
-        /* 近期动态。自己的动态走 /user/events（含私有仓库的活动），
-           失败（令牌缺权限等）退回公开事件接口，至少不会整块空掉。 */
-        window.API.get('/user/events', { per_page: 15 }, { cache: 60000 }).catch(function () {
-          var lg = (user && user.login) || '';
-          if (!lg) return { data: [] };
-          return window.API.get('/users/' + lg + '/events/public', { per_page: 15 }, { cache: 60000 })
-            .catch(function () { return { data: [] }; });
-        })
+        /* 指派给我、还没关的议题。首页固定看这一档：「待处理」就是这一个定义，
+           用 search 接口反而要算 scored 配额，这个端点走的是普通配额。 */
+        window.API.get('/issues', { filter: 'assigned', state: 'open', per_page: 20 }, { cache: 60000 })
+          .catch(function () { return { data: [] }; })
       ]).then(function (rs) {
         if (epoch !== window.Router.viewEpoch) return;
         var me = rs[0] && rs[0].data;
         /* fork 来的仓库也照常列（repoRow 会挂「Fork」chip）。
            以前这里有一句 .filter(!r.fork)，导致刚 fork 完的仓库在首页消失，
            用户以为 fork 丢了 —— 别再把它加回来。 */
-        var myRepos = (rs[1] && rs[1].data) || [];
-        /* 服务端 sort=updated 排不出「刚 Star」的顺序（star 不动 pushed_at），
-           本地按 repoActivity 重排一次再取前 6 条，跟个人主页「概览」一致。 */
-        myRepos = myRepos.slice().sort(function (a, b) {
-          return (Date.parse(repoActivity(b)) || 0) - (Date.parse(repoActivity(a)) || 0);
-        }).slice(0, 6);
-        var evs = (rs[2] && rs[2].data) || [];
+        var issues = (rs[1] && rs[1].data) || [];
+        /* 首页那批仓库是用户自己从 Star 列表里挑的，存的是仓库快照，
+           所以这一页一次仓库请求都不用发（见 pickRepos 上的注释）。 */
+        var picks = homePicks();
         /*
          * /user 的响应体必须拿到才往下渲染 —— 这个页面每一处都在读 me.login。
          *
@@ -372,34 +361,40 @@
           quickGrid(me) +
           '</div>' +
           /*
-            原来这一节是「我的仓库」全量列表（最多 100 条），等于把「仓库」页
-            又抄了一遍，首页最该看的两件事 —— 哪几个仓库刚有动静、我刚做了什么 ——
-            反而都没有。现在换成个人主页「概览」的内容：最近更新的 6 个仓库 +
-            近期动态。完整列表仍在「全部」和下面的快捷入口里。
+            首页正文只有两节：**我挑出来的仓库** + **待处理议题**。
+
+            不再抄「最近更新的仓库 / 近期动态」那套概览 —— 那些在「我的主页」里
+            本来就有，首页抄一份只是让两块内容互相追着改。首页要回答的是两件更
+            具体的事：我现在盯的是哪几个仓库、有哪几件议题等我处理。
           */
-          '<div class="section-title">' + window.icon('repo', 14) + ' 最近更新的仓库' +
+          '<div class="section-title">' + window.icon('repo', 14) + ' ' + window.I18n.t("我的仓库") +
+          (picks.length ? '<span class="chip" style="padding:0 6px;margin-left:6px">' + picks.length + '</span>' : '') +
           '<span style="margin-left:auto;display:flex;gap:6px">' +
-          '<button class="btn sm" id="newrepo">' + window.icon('plus', 13) + ' 新建</button>' +
+          '<button class="btn sm" id="pickrepo">' + window.icon('checklist', 13) + ' ' + window.I18n.t("选择") + '</button>' +
           '<button class="btn sm" data-go="/' + U.esc(me.login) + '?tab=repos">全部</button></span></div>' +
-          (myRepos.length
-            ? '<div class="list">' + myRepos.map(function (r) {
-                /* 必须写箭头函数体：直接 .map(window.repoRow) 会把数组下标塞进
-                   extra（repoRow 里有防坑注释）。time 传 repoActivity(r)：
-                   git push 和刚 Star 都能让这串时间变成「几分钟前」，
-                   上面排序用的也是同一个值，不会出现「排 A 写 B」。 */
+          (picks.length
+            ? '<div class="list">' + picks.map(function (r) {
                 return window.repoRow(r, '', { time: repoActivity(r) });
               }).join('') + '</div>'
-            : UI.empty('repo', window.I18n.t("还没有仓库"), window.I18n.t("点击「新建」创建第一个仓库"))) +
-          '<div class="section-title">' + window.icon('rss', 14) + ' 近期动态</div>' +
-          (evs.length
-            ? '<div class="list">' + evs.slice(0, 8).map(function (e) { return renderEvent(e); }).join('') + '</div>'
-            : UI.empty('rss', window.I18n.t("近期没有公开动态"), window.I18n.t("推送代码、发版、开议题都会出现在这里"))) +
+            : '<div class="card" style="padding:14px"><div class="muted" style="margin-bottom:10px">' +
+              window.I18n.t("首页还空着：从你 Star 过的仓库里挑几个常看的放上来") + '</div>' +
+              '<button class="btn primary block" id="pickrepo2">' + window.icon('star', 14) + ' ' +
+              window.I18n.t("从 Star 列表挑选") + '</button></div>') +
+          '<div class="section-title">' + window.icon('issue-opened', 14) + ' ' + window.I18n.t("待处理议题") +
+          (issues.length ? '<span class="chip" style="padding:0 6px;margin-left:6px">' + issues.length + '</span>' : '') +
+          '<span style="margin-left:auto"><button class="btn sm" data-go="/issues/mine">全部</button></span></div>' +
+          (issues.length
+            ? '<div class="list">' + issues.slice(0, 8).map(issueRow).join('') + '</div>'
+            : UI.empty('check', window.I18n.t("没有待处理的议题"),
+                window.I18n.t("指派给你、还没关闭的议题会出现在这里"))) +
           '</div>';
         UI.$('#tome', host).onclick = function () { window.Router.go('/' + me.login); };
-        var nb = UI.$('#newrepo', host);
-        if (nb) nb.onclick = function () { window.newRepo(); };
-        /* 仓库卡片的数据属性走全局委托；动态里的 #/ 链接和「全部」的 data-go
-           也都要接管，否则点上去只会改地址栏不换页 */
+        ['#pickrepo', '#pickrepo2'].forEach(function (sel) {
+          var b = UI.$(sel, host);
+          if (b) b.onclick = pickRepos;
+        });
+        /* 仓库卡片走全局委托（app.js 里 data-goto / data-p 那一套），
+           议题行用的是自己绑的 onclick，这里都不用再逐个接 */
         bindEvents(host);
       }).catch(function (e) {
         if (epoch !== window.Router.viewEpoch) return;
@@ -407,6 +402,123 @@
       });
     }
   };
+
+
+  /* ================= 首页：挑仓库 + 待处理议题 ================= */
+  /*
+    首页显示哪几个仓库由用户自己从 Star 列表里挑，存的是**仓库快照**
+    （和 repo API 字段对齐），不是一个 full_name 数组。
+
+    理由：存名字就得每次开首页再按名字去 /user/repos 或 /user/starred 里找
+    对应对象，挑的若是别人的仓库还得多跑一趟 /user/starred；存快照则一次都
+    不用跑，卡片上写的时间、星数就是挑的那天的值。要刷新就再挑一次。
+  */
+  var HOME_PICK_KEY = 'home_picks';
+
+  function homePicks() {
+    try {
+      var arr = window.Store.getJSON(HOME_PICK_KEY, []);
+      return Array.isArray(arr) ? arr.filter(function (r) { return r && r.full_name; }) : [];
+    } catch (e) { return []; }
+  }
+
+  function snapRepo(r) {
+    return {
+      full_name: r.full_name, name: r.name,
+      owner: r.owner ? { login: r.owner.login, avatar_url: r.owner.avatar_url } : null,
+      description: r.description || '', private: !!r.private, fork: !!r.fork,
+      archived: !!r.archived, html_url: r.html_url || '',
+      stargazers_count: r.stargazers_count || 0, forks_count: r.forks_count || 0,
+      language: r.language || null, pushed_at: r.pushed_at || null, updated_at: r.updated_at || null
+    };
+  }
+
+  /** Star 列表里勾选首页要显示的仓库 */
+  function pickRepos() {
+    if (!window.Session.isLogin) return UI.toast(window.I18n.t('请先登录'));
+    var root = document.getElementById('sheet-root');
+    root.innerHTML = '<div class="sheet-mask" data-close="1"></div><div class="sheet"><div class="sheet-body">' +
+      '<div class="muted" style="padding:16px 4px">' + window.I18n.t("正在读取 Star 列表…") + '</div></div></div>';
+    root.classList.add('show');
+    var closeRaw = function () { root.classList.remove('show'); root.innerHTML = ''; };
+
+    window.API.get('/user/starred', { per_page: 100, sort: 'updated' }, { cache: 60000 }).then(function (res) {
+      var repos = ((res.data) || []).map(function (x) { return x.repo || x; })
+        .filter(function (x) { return x && x.full_name; });
+      if (!repos.length) {
+        closeRaw();
+        return UI.toast(window.I18n.t("Star 列表还是空的，先从仓库页 Star 几个"));
+      }
+      var chosen = {};
+      homePicks().forEach(function (p) { chosen[p.full_name] = true; });
+
+      function bodyHtml() {
+        return '<div class="muted" style="margin:0 0 8px">' +
+          window.I18n.t("勾选要放在首页的仓库，可多选") + '</div>' +
+          repos.map(function (r) {
+            var on = !!chosen[r.full_name];
+            var box = '<span class="opt-ico" style="width:20px;height:20px;border-radius:4px;display:flex;align-items:center;justify-content:center;' +
+              (on ? 'background:var(--accent);color:#fff' : 'border:1.5px solid var(--border)') + '">' +
+              (on ? window.icon('check', 14) : '') + '</span>';
+            return '<button class="opt" data-full="' + U.esc(r.full_name) + '">' + box +
+              '<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + U.esc(r.full_name) + '</span>' +
+              '<span class="muted tiny" style="margin-left:auto">' + window.icon('star', 12) + ' ' +
+              U.num(r.stargazers_count || 0) + '</span></button>';
+          }).join('');
+      }
+
+      function persist() {
+        var arr = repos.filter(function (r) { return chosen[r.full_name]; }).map(snapRepo);
+        try { window.Store.setJSON(HOME_PICK_KEY, arr); } catch (e) { }
+        return arr.length;
+      }
+
+      UI.sheet({
+        title: window.I18n.t("首页显示哪些仓库"),
+        icon: 'repo',
+        body: bodyHtml(),
+        foot: '<button class="btn primary block" id="pickdone">' + window.I18n.t("完成") + '</button>',
+        onMount: function (bodyEl, close) {
+          function bind() {
+            UI.$$('.opt[data-full]', bodyEl).forEach(function (btn) {
+              btn.onclick = function () {
+                var full = btn.getAttribute('data-full');
+                if (chosen[full]) delete chosen[full]; else chosen[full] = true;
+                bodyEl.innerHTML = bodyHtml();
+                bind();
+              };
+            });
+          }
+          bind();
+          var done = UI.$('#pickdone');
+          if (done) done.onclick = function () {
+            var n = persist();
+            close();
+            /* 就地重画首页：整页 reload 会让刚挑的顺序、滚动位置全丢 */
+            window.Router.reload();
+            UI.toast(n ? window.I18n.t("首页已更新") : window.I18n.t("首页仓库已清空"));
+          };
+        },
+        onClose: function () { persist(); }
+      });
+    }).catch(function (e) {
+      closeRaw();
+      UI.toast(window.I18n.t('读取 Star 列表失败：') + e.message);
+    });
+  }
+
+  /** 待处理议题的一行（议题号、仓库、多久没动） */
+  function issueRow(i) {
+    var repo = (i.repository_url || '').replace('https://api.github.com/repos/', '');
+    var isPR = !!i.pull_request;
+    return '<button class="list-row" data-go="/' + U.esc(repo) + '/' + (isPR ? 'pull/' : 'issues/') + i.number + '">' +
+      '<span style="margin-top:2px;color:var(--success)">' +
+      window.icon(isPR ? 'git-pull-request' : 'issue-opened', 16) + '</span>' +
+      '<span class="row-main"><span class="row-title">' + U.esc(i.title) + '</span>' +
+      '<span class="row-desc">' + U.esc(repo) + ' #' + i.number + ' · ' + U.timeAgo(i.updated_at) + '</span></span>' +
+      (i.comments ? '<span class="row-meta" style="flex:none">' + window.icon('comment', 12) + i.comments + '</span>' : '') +
+      '</button>';
+  }
 
   function quickGrid(me) {
     var items = [
@@ -2082,10 +2194,183 @@
     return a;
   }
 
-  P.explore = {
-    tab: 'explore',
-    title: window.I18n.t("探索"),
-    render: function (ctx, host) {
+  /* ================= 探索：发现 + 活动 ================= */
+  /*
+    对齐 GitHub 官方 App 的探索页结构：上面「发现」（热门仓库 / 精选列表），
+    下面「活动」信息流，分类可以自己开关。
+
+    活动这块要说明数据从哪来 —— 官方 App 用的是内部 feed 接口，公开 REST 没有
+    对应端点，所以每一类都用能拿到的真数据拼：
+
+      公告    github.blog/changelog 的 RSS（原生 HTTP 取，WebView 不吃跨域）
+      发行版  你 Star 过的最近几个仓库的最新 release
+      星标    你关注的人 star 了什么（received_events 里的 WatchEvent）
+      仓库    关注的人新建 / fork / 公开了仓库（CreateEvent / ForkEvent / PublicEvent）
+      关注    关注的人关注了谁（FollowEvent）
+      建议    按你 Star 过的仓库里最常见的语言推 3 个热门仓库
+
+    每一类都是「取不到就空着」，绝不编数据；分类开关存在本机，下次进来还是那几类。
+  */
+  var EXPLORE_CATS = [
+    { key: 'announce', label: '公告' },
+    { key: 'release', label: '发行版' },
+    { key: 'star', label: '星标' },
+    { key: 'repo', label: '仓库' },
+    { key: 'follow', label: '关注' },
+    { key: 'suggest', label: '建议' }
+  ];
+
+  var EXPLORE_LISTS = [
+    { id: 'awesome', name: '有趣的仓库', desc: '用不上但看了很爽的项目', q: 'topic:awesome stars:>3000' },
+    { id: 'learn', name: '学习资源', desc: '教程、课程、读书笔记', q: 'topic:tutorial stars:>1000' },
+    { id: 'cli', name: '命令行神器', desc: '终端里越用越顺手的工具', q: 'topic:cli stars:>3000' },
+    { id: 'selfhost', name: '自托管', desc: '自己部署一套，数据在自己手里', q: 'topic:self-hosted stars:>3000' },
+    { id: 'frontend', name: '前端框架与库', desc: '页面这一层的基础设施', q: 'topic:frontend stars:>5000' },
+    { id: 'llm', name: 'AI 与模型', desc: '模型、推理与训练工具', q: 'topic:llm stars:>2000' }
+  ];
+
+  var CAT_KEY = 'explore_cats';
+
+  function exploreCats() {
+    var on = {};
+    var saved = null;
+    try { saved = window.Store.getJSON(CAT_KEY, null); } catch (e) { }
+    if (!Array.isArray(saved) || !saved.length) {
+      EXPLORE_CATS.forEach(function (c) { on[c.key] = true; });
+      return on;
+    }
+    EXPLORE_CATS.forEach(function (c) { on[c.key] = saved.indexOf(c.key) >= 0; });
+    return on;
+  }
+
+  function saveCats(on) {
+    var arr = EXPLORE_CATS.filter(function (c) { return on[c.key]; }).map(function (c) { return c.key; });
+    try { window.Store.setJSON(CAT_KEY, arr); } catch (e) { }
+  }
+
+  /** 从 RSS 里抠一个标签的值（CDATA 也要认） */
+  function rssTag(xml, tag) {
+    var re = new RegExp('<' + tag + '[^>]*>([\\s\\S]*?)</' + tag + '>', 'i');
+    var m = re.exec(xml);
+    if (!m) return '';
+    var v = m[1].replace(/^\s*<!\[CDATA\[/, '').replace(/\]\]>\s*$/, '');
+    return v.replace(/<[^>]*>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
+      .replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;/g, "'").trim();
+  }
+
+  /** GitHub Changelog（公告）。取不到就空着，别影响其它几类。 */
+  function fetchAnnouncements() {
+    var url = 'https://github.blog/changelog/feed/';
+    var p;
+    if (window.Native && window.Native.has && window.Native.has()) {
+      p = window.Native.http('GET', url, null, {});
+    } else {
+      p = fetch(url).then(function (r) {
+        return r.text().then(function (t) { return { status: r.status, body: t }; });
+      });
+    }
+    return p.then(function (res) {
+      var xml = (res && (res.body || res.text)) || '';
+      if (!xml || xml.indexOf('<item') < 0) return [];
+      var out = [], re = /<item[^>]*>([\s\S]*?)<\/item>/gi, m;
+      while ((m = re.exec(xml)) && out.length < 8) {
+        var it = m[1];
+        var title = rssTag(it, 'title'), link = rssTag(it, 'link'), date = rssTag(it, 'pubDate');
+        if (!title || !link) continue;
+        out.push({
+          cat: 'announce', t: Date.parse(date) || 0,
+          html: '<div class="event"><div class="event-ico">' + window.icon('megaphone', 16) + '</div>' +
+            '<div class="event-body"><div><a href="#" class="who" data-web="' + U.esc(link) + '">' +
+            U.esc(title) + '</a></div>' +
+            '<div class="when">' + U.timeAgo(date) + ' · GitHub Changelog</div></div></div>'
+        });
+      }
+      return out;
+    });
+  }
+
+  /** 一条 release 的活动行 */
+  function releaseItem(rp, rel) {
+    var tag = rel.tag_name || rel.name || '';
+    return {
+      cat: 'release', t: Date.parse(rel.published_at || rel.created_at) || 0,
+      html: '<div class="event"><div class="event-ico">' + window.icon('tag', 16) + '</div>' +
+        '<div class="event-body"><div><a href="#/' + U.esc(rp.full_name) + '/releases?tag=' + encodeURIComponent(tag) + '">' +
+        U.esc(rp.full_name) + '</a> ' + window.I18n.t("发布了 ") + '<span class="mono">' + U.esc(tag) + '</span></div>' +
+        (rel.name && rel.name !== tag ? '<div class="muted" style="margin-top:4px">' + U.esc(window.MD.excerpt(rel.name, 90)) + '</div>' : '') +
+        '<div class="when">' + U.timeAgo(rel.published_at || rel.created_at) + '</div></div></div>'
+    };
+  }
+
+  /** 活动流：五路数据并行取，合成一条按时间倒序的列表 */
+  function loadExploreFeed(me) {
+    var jobs = [];
+
+    jobs.push(fetchAnnouncements().catch(function () { return []; }));
+
+    jobs.push(window.API.get('/users/' + me + '/received_events', { per_page: 100 }, { cache: 300000 })
+      .then(function (r) {
+        return ((r.data) || []).map(function (e) {
+          var cat = e.type === 'ReleaseEvent' ? 'release'
+            : e.type === 'WatchEvent' ? 'star'
+              : (e.type === 'CreateEvent' || e.type === 'ForkEvent' || e.type === 'PublicEvent') ? 'repo'
+                : e.type === 'FollowEvent' ? 'follow' : '';
+          if (!cat) return null;
+          return { cat: cat, t: Date.parse(e.created_at) || 0, html: renderEvent(e) };
+        }).filter(Boolean);
+      }).catch(function () { return []; }));
+
+    /* 发行版 + 建议：一次 /user/starred 同时喂这两类 */
+    jobs.push(window.API.get('/user/starred', { per_page: 10, sort: 'created' }, { cache: 600000 })
+      .then(function (r) {
+        var repos = ((r.data) || []).map(function (x) { return x.repo || x; })
+          .filter(function (x) { return x && x.full_name; });
+        var out = [];
+        if (!repos.length) return out;
+        /* 最常出现的语言 → 用来推「建议」 */
+        var cnt = {};
+        repos.forEach(function (x) { if (x.language) cnt[x.language] = (cnt[x.language] || 0) + 1; });
+        var lang = Object.keys(cnt).sort(function (a, b) { return cnt[b] - cnt[a]; })[0] || '';
+        var starSet = {};
+        repos.forEach(function (x) { starSet[x.full_name.toLowerCase()] = 1; });
+
+        var relJobs = repos.slice(0, 6).map(function (rp) {
+          return window.API.get('/repos/' + rp.full_name + '/releases', { per_page: 1 }, { cache: 1800000 })
+            .then(function (rr) {
+              var rel = ((rr.data) || [])[0];
+              return rel ? [releaseItem(rp, rel)] : [];
+            }).catch(function () { return []; });
+        });
+
+        if (lang) {
+          var since = new Date(Date.now() - 180 * 86400000).toISOString().slice(0, 10);
+          relJobs.push(window.API.get('/search/repositories', {
+            q: 'language:' + lang + ' stars:>2000 pushed:>' + since,
+            sort: 'stars', order: 'desc', per_page: 12
+          }, { cache: 900000 }).then(function (sr) {
+            var items = ((sr.data && sr.data.items) || [])
+              .filter(function (x) { return !starSet[String(x.full_name).toLowerCase()]; })
+              .slice(0, 3);
+            return items.map(function (x) {
+              return { cat: 'suggest', t: 0, html: window.repoRow(x, '', {}) };
+            });
+          }).catch(function () { return []; }));
+        }
+        return Promise.all(relJobs).then(function (arr) { return out.concat.apply(out, arr); });
+      }).catch(function () { return []; }));
+
+    return Promise.all(jobs).then(function (parts) {
+      var all = [];
+      parts.forEach(function (a) { if (Array.isArray(a)) all = all.concat(a); });
+      /* 建议没有时间（是「给你看的」，不是「刚发生的」），统一压到底部 */
+      all.sort(function (a, b) { return (b.t || 0) - (a.t || 0); });
+      return all;
+    });
+  }
+
+  /** 热门仓库：原来的探索页（按今日/本周/本月 + 语言洗牌） */
+  function exploreTrending(ctx, host) {
+
       var range = EXPLORE_SPEC[ctx.query.range] ? ctx.query.range : 'daily';
       var spec = EXPLORE_SPEC[range];
       var lang = ctx.query.lang || '';
@@ -2165,8 +2450,150 @@
       }
 
       load(page);
+    
+  }
+
+  /** 精选列表：一份按主题分好的集合，点进去看该主题的热门仓库 */
+  function exploreLists(host) {
+    host.innerHTML = '<div class="page">' +
+      '<div class="section-title">' + window.icon('book', 14) + ' ' + window.I18n.t("精选列表") + '</div>' +
+      '<div class="list">' + EXPLORE_LISTS.map(function (l) {
+        return '<button class="list-row" data-go="/explore?tab=list&id=' + encodeURIComponent(l.id) + '">' +
+          '<span class="row-main"><span class="row-title">' + U.esc(l.name) + '</span>' +
+          '<span class="row-desc">' + U.esc(l.desc) + '</span></span>' +
+          '<span class="muted">' + window.icon('chevron-right', 14) + '</span></button>';
+      }).join('') + '</div>' +
+      '<div class="muted tiny" style="padding:14px 16px">' +
+      window.I18n.t("这些列表按主题整理，仓库来自 GitHub 搜索，不保证每个都还在维护") + '</div></div>';
+  }
+
+  /** 某个精选列表里的仓库 */
+  function exploreListRepos(ctx, host) {
+    var id = ctx.query.id || '';
+    var meta = null;
+    for (var i = 0; i < EXPLORE_LISTS.length; i++) if (EXPLORE_LISTS[i].id === id) meta = EXPLORE_LISTS[i];
+    if (!meta) { host.innerHTML = UI.empty('book', window.I18n.t("没有这个列表"), ''); return; }
+    host.innerHTML = '<div class="page"><div class="section-title">' + window.icon('book', 14) + ' ' +
+      U.esc(meta.name) + '</div><div class="muted tiny" style="padding:0 16px 10px">' + U.esc(meta.desc) + '</div>' +
+      '<div id="elr">' + UI.skeleton(4) + '</div></div>';
+    window.API.get('/search/repositories', { q: meta.q, sort: 'stars', order: 'desc', per_page: 30 }, { cache: 900000 })
+      .then(function (r) {
+        var box = UI.$('#elr', host); if (!box) return;
+        var items = ((r.data && r.data.items) || []);
+        box.innerHTML = items.length
+          ? '<div class="list">' + items.map(function (x) { return window.repoRow(x, '', {}); }).join('') + '</div>'
+          : UI.empty('book', window.I18n.t("这个列表暂时是空的"), window.I18n.t("稍后再来看看"));
+        touchTran(box);
+      }).catch(function (e) {
+        var box = UI.$('#elr', host); if (box) box.innerHTML = UI.errorBox(e);
+      });
+  }
+
+  /** 发现页：两个入口 + 活动流（分类可开关） */
+  function exploreDiscover(host) {
+    var cats = exploreCats();
+    function entry(tab, icon, title, desc) {
+      return '<button class="list-row" data-go="/explore?tab=' + tab + '">' +
+        '<span style="flex:none;display:flex;align-items:center;color:var(--fg-muted)">' + window.icon(icon, 18) + '</span>' +
+        '<span class="row-main"><span class="row-title">' + window.I18n.t(title) + '</span>' +
+        '<span class="row-desc">' + window.I18n.t(desc) + '</span></span>' +
+        '<span class="muted">' + window.icon('chevron-right', 14) + '</span></button>';
+    }
+    host.innerHTML = '<div class="page">' +
+      '<div class="section-title">' + window.icon('telescope', 14) + ' ' + window.I18n.t("发现") + '</div>' +
+      '<div class="card" style="padding:0;overflow:hidden">' +
+      entry('trending', 'telescope', '热门仓库', '今日 / 本周 / 本月 star 涨得最快的仓库') +
+      entry('lists', 'book', '精选列表', '按主题整理好的仓库合集') +
+      '</div>' +
+      '<div class="section-title">' + window.icon('rss', 14) + ' ' + window.I18n.t("活动") +
+      '<span style="margin-left:auto"><button class="btn sm" id="catbtn">' +
+      window.icon('filter', 12) + ' ' + window.I18n.t("筛选") + '</button></span></div>' +
+      '<div class="chips" id="ecats"></div>' +
+      '<div id="eact">' + UI.skeleton(4) + '</div>' +
+      '</div>';
+
+    function paintChips() {
+      var el = UI.$('#ecats', host); if (!el) return;
+      el.innerHTML = EXPLORE_CATS.map(function (c) {
+        return '<button class="chip' + (cats[c.key] ? ' active' : '') + '" data-cat="' + c.key + '">' +
+          window.I18n.t(c.label) + '</button>';
+      }).join('');
+      UI.$$('#ecats .chip', host).forEach(function (b) {
+        b.onclick = function () {
+          var k = b.getAttribute('data-cat');
+          cats[k] = !cats[k];
+          /* 全关掉就没东西可看了，至少留一类，别给一屏空白 */
+          var any = EXPLORE_CATS.some(function (c) { return cats[c.key]; });
+          if (!any) { cats[k] = true; UI.toast(window.I18n.t("至少留一类")); }
+          saveCats(cats); paintChips(); paintFeed();
+        };
+      });
+    }
+
+    var items = null;
+    /* 按分类分组画，不按时间混排：六类内容形态差别太大（公告是外链、建议是仓库卡、
+       其余是活动行），混在一起既读不出「现在发生了什么」，也看不出筛选起了作用。
+       组内仍然按时间倒序。 */
+    function paintFeed() {
+      var box = UI.$('#eact', host); if (!box) return;
+      if (!items) return;
+      var html = '', total = 0;
+      EXPLORE_CATS.forEach(function (c) {
+        if (!cats[c.key]) return;
+        var part = items.filter(function (it) { return it.cat === c.key; });
+        if (!part.length) return;
+        total += part.length;
+        html += '<div class="section-title">' + window.I18n.t(c.label) + '</div>' +
+          '<div class="list">' + part.map(function (it) { return it.html; }).join('') + '</div>';
+      });
+      if (!total) {
+        box.innerHTML = UI.empty('rss', window.I18n.t("这几类暂时没有内容"),
+          window.I18n.t("把上面的分类多勾几个，或稍后下拉刷新"));
+        return;
+      }
+      box.innerHTML = html;
+      bindEvents(box);
+      /* 公告行是外链：站内没有对应路由，交给系统浏览器 */
+      UI.$$('[data-web]', box).forEach(function (el) {
+        el.onclick = function (ev) {
+          ev.preventDefault();
+          var u = el.getAttribute('data-web');
+          if (window.NativeBridge && window.NativeBridge.openExternal) window.NativeBridge.openExternal(u);
+          else window.open(u, '_blank');
+        };
+      });
+    }
+
+    paintChips();
+    var me = window.Session.user && window.Session.user.login;
+    if (!me) {
+      var box = UI.$('#eact', host);
+      if (box) box.innerHTML = UI.empty('rss', window.I18n.t("登录后才能看到活动"),
+        window.I18n.t("活动来自你关注的人和你 Star 的仓库"));
+      return;
+    }
+    loadExploreFeed(me).then(function (list) {
+      if (!document.body.contains(host)) return;
+      items = list;
+      paintFeed();
+    }).catch(function (e) {
+      var box = UI.$('#eact', host);
+      if (box) box.innerHTML = UI.errorBox(e);
+    });
+  }
+
+  P.explore = {
+    tab: 'explore',
+    title: window.I18n.t("探索"),
+    render: function (ctx, host) {
+      var tab = ctx.query.tab || '';
+      if (tab === 'trending') return exploreTrending(ctx, host);
+      if (tab === 'lists') return exploreLists(host);
+      if (tab === 'list') return exploreListRepos(ctx, host);
+      return exploreDiscover(host);
     }
   };
+
   /* ================= 我的议题 / PR（搜索视图） ================= */
   function mineView(kind) {
     return {
