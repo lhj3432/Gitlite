@@ -751,6 +751,7 @@
     "口令至少 6 位": "Passphrase must be at least 6 characters",
     "只有协作者能互动": "Only collaborators can interact",
     "响应内容读取失败": "Failed to read the response",
+    "网络不稳，正在切换通道重试…": "Network unstable, retrying through another channel…",
     "多文件 Gist": "Multi-file Gist",
     "如 GitHub": "e.g. GitHub",
     "密钥无效，请检查": "Invalid secret, please check",

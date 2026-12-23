@@ -712,7 +712,7 @@
      * 读不到具体值时宁可返回空串，也不要编一个 0.0.0 —— 假版本号会显示在
      * 「设置 / 关于」里，让人以为装了别的版本。
      */
-    APP_VERSION: '1.2.43',
+    APP_VERSION: '1.2.44',
     appVersion: function () {
       try {
         if (window.NativeBridge && typeof window.NativeBridge.appVersion === 'function') {
@@ -1236,36 +1236,80 @@
      */
     if (isGet && hit && hit.etag) headers['If-None-Match'] = hit.etag;
 
-    var p = withRetry(function () { return transport(method, url, body, headers); }, method)
-      .then(function (res) {
-        var data = parseJSON(res);
-        if (res.status >= 400) throw makeError(res, data);
-        /* 304 Not Modified：无响应体，复用缓存里那份（顺带续期）。
-           没有缓存兜底时说明这个 304 不是我们发的，按错误处理。 */
-        if (res.status === 304) {
-          if (hit && hit.v) { hit.t = Date.now(); return hit.v; }
-          throw makeError(res, null);
-        }
-        // 204/205 本来就无体；其余情况解不出内容按故障处理，别把 null 往下传
-        // （205 Reset Content：GitHub 单条「标已读」PATCH /notifications/threads/{id}
-        //  的成功返回码；「标 Done」的 DELETE 是 204。）
-        // 例外：显式要了 raw / diff / html 这类非 JSON 媒体类型时，本就不该解成 JSON ——
-        // 正文在 res.body 里，交给 API.text() 原样带走。
-        var wantsText = /raw|diff|html|patch|text\//i.test(String(opts.accept || ''));
-        if (data === null && !wantsText && res.status !== 204 && res.status !== 205) throw emptyBodyError(res);
-        /* body 要留在返回值里：API.text()（raw 媒体类型取正文）读的就是它。
-           以前 out 里没有 body，text() 只能退回 res.data.raw —— 那条路永远走不到，
-           等于「纯文本接口」一直静默返回 null（只是之前没人用，才没暴露）。 */
-        var out = { data: data, status: res.status, body: res.body,
-                    link: parseLink(res.headers.link || res.headers.Link), headers: res.headers };
-        /* 缓存默认带上 body 供 304/命中复用；但超过 256KB 的正文不进内存缓存，
-           免得看一个大文件就把整份内容钉在内存里。 */
-        if (isGet && opts.cache && (!res.body || res.body.length < 262144)) {
-          var et = res.headers.etag || res.headers.ETag || (hit && hit.etag) || '';
-          cache[ckey] = { t: Date.now(), v: out, etag: et };
-        }
-        return out;
-      });
+    /*
+      一次完整尝试：传输（沿用 5xx / 超时的常规退避）→ 解析与校验。
+
+      把「解析 + 空体判定」也放进尝试里，是为了让「响应内容读取失败」这类
+      故障也能被重试 —— 它以前抛在 .then 里，早退出了 withRetry 的重试范围，
+      用户只能自己下拉刷新。
+    */
+    function toOut(res) {
+      var data = parseJSON(res);
+      if (res.status >= 400) throw makeError(res, data);
+      /* 304 Not Modified：无响应体，复用缓存里那份（顺带续期）。
+         没有缓存兜底时说明这个 304 不是我们发的，按错误处理。 */
+      if (res.status === 304) {
+        if (hit && hit.v) { hit.t = Date.now(); return hit.v; }
+        throw makeError(res, null);
+      }
+      // 204/205 本来就无体；其余情况解不出内容按故障处理，别把 null 往下传
+      // （205 Reset Content：GitHub 单条「标已读」PATCH /notifications/threads/{id}
+      //  的成功返回码；「标 Done」的 DELETE 是 204。）
+      // 例外：显式要了 raw / diff / html 这类非 JSON 媒体类型时，本就不该解成 JSON ——
+      // 正文在 res.body 里，交给 API.text() 原样带走。
+      var wantsText = /raw|diff|html|patch|text\//i.test(String(opts.accept || ''));
+      if (data === null && !wantsText && res.status !== 204 && res.status !== 205) throw emptyBodyError(res);
+      /* body 要留在返回值里：API.text()（raw 媒体类型取正文）读的就是它。
+         以前 out 里没有 body，text() 只能退回 res.data.raw —— 那条路永远走不到，
+         等于「纯文本接口」一直静默返回 null（只是之前没人用，才没暴露）。 */
+      var out = { data: data, status: res.status, body: res.body,
+                  link: parseLink(res.headers.link || res.headers.Link), headers: res.headers };
+      /* 缓存默认带上 body 供 304/命中复用；但超过 256KB 的正文不进内存缓存，
+         免得看一个大文件就把整份内容钉在内存里。 */
+      if (isGet && opts.cache && (!res.body || res.body.length < 262144)) {
+        var et = res.headers.etag || res.headers.ETag || (hit && hit.etag) || '';
+        cache[ckey] = { t: Date.now(), v: out, etag: et };
+      }
+      return out;
+    }
+
+    function attempt(targetUrl, viaChannel) {
+      var hdrs = headers;
+      if (viaChannel) {
+        /*
+          走用户配的「通道」= 把请求交给第三方代理。**绝不能带令牌** ——
+          那等于把 GitHub token 交到一个陌生服务器手上。公共读能通就行，
+          私有内容这条路上本来也读不到（代理拿不到身份，服务端只会回 404）。
+        */
+        hdrs = {};
+        for (var hk in headers) if (hk !== 'Authorization') hdrs[hk] = headers[hk];
+      }
+      var run = withRetry(function () { return transport(method, targetUrl, body, hdrs); }, method);
+      if (!viaChannel) return run.then(toOut);
+      /* 通道只是后备：每条最多等 12 秒，别让一次页面加载被 30 秒 × N 拖死 */
+      return Promise.race([
+        run,
+        sleep(12000).then(function () { throw new Error(window.I18n.t('请求超时')); })
+      ]).then(toOut);
+    }
+
+    var p;
+    if (!isGet) {
+      /* 写操作不重试、不换通道：重放一次可能变成「重复发评论 / 重复合并」 */
+      p = attempt(url, false);
+    } else {
+      p = attempt(url, false)
+        /* ① 先原地再试一次（同一条通道，等 0.5 秒）。网络抖一下不该惊动用户。 */
+        .catch(function (e1) {
+          if (!isNetError(e1)) throw e1;      // 401/404/422 这类换通道也没用，别白折腾
+          return sleep(500).then(function () { return attempt(url, false); })
+            /* ② 还是失败：按通道表轮流换通道重试；全试过仍失败就停手并复位 */
+            .catch(function (e2) {
+              if (!isNetError(e2)) throw e1;
+              return channelFailover(url, e1, function (u) { return attempt(u, true); });
+            });
+        });
+    }
     if (isGet) {
       inflight[ckey] = p;
       var clear = function () { delete inflight[ckey]; };
@@ -1278,6 +1322,87 @@
 
   function sleep(ms) {
     return new Promise(function (r) { setTimeout(r, ms); });
+  }
+
+  /* ---------- 通道轮换（页面加载失败时的最后一道） ----------
+   *
+   * 需求：页面加载报错（超时、「响应内容读取失败」这类）时自动重试一次；
+   * 还不行就按「下载通道管理」里的通道表轮流换通道重试，直到通了，或者
+   * 所有通道都试过仍然失败 —— 那就停手，并把指针复位回「直连」。
+   *
+   * 边界（都是刻意的）：
+   *   · 只对 GET 生效。写操作重放一次可能变成「重复发评论 / 重复合并」。
+   *   · 只对**网络类**错误生效：401/403/404/422 换通道也还是那个答案，
+   *     白折腾还拖慢报错。判据见 isNetError()。
+   *   · 走通道时剥掉 Authorization —— 通道是第三方代理，不能把令牌交给它。
+   *   · 每条通道最多等 12 秒，避免一次页面加载被 30 秒 × N 拖住。
+   */
+
+  /* 上次成功的那条通道下标：下次从它后面继续轮，不会每次都从第一条试起 */
+  var channelCursor = 0;
+
+  function resetChannelCursor() { channelCursor = 0; }
+
+  /** 这个错误值不值得换通道再试一次 */
+  function isNetError(e) {
+    if (!e) return true;
+    if (e.emptyBody) return true;          // 响应解不出来：网络层丢了 body
+    var s = +e.status || 0;
+    if (s === 0) return true;              // 没拿到状态码：超时 / 连不上 / 桥没回
+    if (s >= 500) return true;             // 网关抖动
+    if (s === 408 || s === 429) return true;
+    return false;                          // 401/403/404/422 这类：换通道也没用
+  }
+
+  /** 当前配置里的通道表（顺序即面板里的顺序），没有原生接口就是空 */
+  function apiChannels() {
+    var nb = window.NativeBridge;
+    if (!nb || typeof nb.channelsJson !== 'function') return [];
+    var arr = null;
+    try { arr = JSON.parse(nb.channelsJson() || '[]'); } catch (e) { return []; }
+    if (!Array.isArray(arr)) return [];
+    return arr.filter(function (c) { return c && c.prefix; }).map(function (c) {
+      return { id: c.id, label: c.label || '', prefix: String(c.prefix) };
+    });
+  }
+
+  /** 通道前缀 + 原始地址。`?url=` 形式要把地址编码，普通前缀直接拼。 */
+  function joinChannel(prefix, url) {
+    var p = String(prefix || '');
+    if (!p) return url;
+    if (/=$/.test(p)) return p + encodeURIComponent(url);
+    if (p.charAt(p.length - 1) !== '/') p += '/';
+    return p + url;
+  }
+
+  /**
+   * 轮流换通道重试。
+   * @param {string} url 原始地址
+   * @param {Error} firstErr 第一次（直连）的失败，全试完仍失败时抛它 —— 报错文案保持原样
+   * @param {function(string):Promise} viaChannel 用某条通道地址发一次（带解析与校验）
+   */
+  function channelFailover(url, firstErr, viaChannel) {
+    var chans = apiChannels();
+    if (!chans.length) { resetChannelCursor(); return Promise.reject(firstErr); }
+    /* 只提示一次：接下来可能要好几个 12 秒，不能让人对着转圈猜发生了什么 */
+    try {
+      if (window.UI && window.UI.toast) window.UI.toast(window.I18n.t('网络不稳，正在切换通道重试…'));
+    } catch (e) {}
+    /* 从上次成功的那条之后开始，形成「轮流」而不是「永远第一条先上」 */
+    var list = chans.slice(channelCursor).concat(chans.slice(0, channelCursor));
+    var i = 0;
+    function next() {
+      if (i >= list.length) {
+        resetChannelCursor();                 // 全试过：停手、复位（回到直连）
+        return Promise.reject(firstErr);
+      }
+      var ch = list[i++];
+      return viaChannel(joinChannel(ch.prefix, url)).then(function (out) {
+        channelCursor = Math.max(0, chans.indexOf(ch));
+        return out;
+      }, next);
+    }
+    return next();
   }
 
   /** 单次传输：原生通道优先（无跨域、可带 UA/Accept），浏览器里降级 fetch。 */
@@ -1564,7 +1689,7 @@
      * 拿输出的哈希对「设置 → 关于 → 源码指纹」里显示的那串，
      * 一致就说明手上的包确实来自这份源码。
      */
-    SRC_SHA256: '66c612acdc079c221354306307a49dce9226dba4ca51f010074eb551dda8ddad'
+    SRC_SHA256: '9ba37979a0927723a384df76409c020e0a3d6bb0e747f599dc3a69ffac684b65'
   };
 
   window.API = API;
