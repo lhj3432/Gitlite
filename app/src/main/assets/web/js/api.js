@@ -11,6 +11,10 @@
   var ACCEPT = 'application/vnd.github+json';
   var X_VERSION = '2022-11-28';
 
+  /* 走加速通道时单条通道的耐心：3 秒。超过就判这条失败、立刻换下一条。
+     以前是 12 秒 —— 十条通道全挂时页面要转两分钟，看着像卡死。 */
+  var CHANNEL_TIMEOUT = 3000;
+
   /* ---------- 原生桥 ---------- */
   var Native = {
     has: function () { return !!(window.NativeBridge && typeof window.NativeBridge.http === 'function'); },
@@ -1295,11 +1299,13 @@
         for (var hk in headers) if (hk !== 'Authorization') hdrs[hk] = headers[hk];
       }
       var run = withRetry(function () { return transport(method, targetUrl, body, hdrs); }, method);
-      if (!viaChannel) return run.then(toOut);
-      /* 通道只是后备：每条最多等 12 秒，别让一次页面加载被 30 秒 × N 拖死 */
+      /* 每条通道最多等 3 秒（用户定的值）：超过 3 秒没回音就当这条挂了、立刻换下一条。
+         通道是加速器，三秒还不出字就说明它帮不上忙，等下去只是让页面一直转圈。 */
+      var cap = viaChannel ? CHANNEL_TIMEOUT : (opts.cap || 0);
+      if (!cap) return run.then(toOut);
       return Promise.race([
         run,
-        sleep(12000).then(function () { throw new Error(window.I18n.t('请求超时')); })
+        sleep(cap).then(function () { throw new Error(window.I18n.t('请求超时')); })
       ]).then(toOut);
     }
 
@@ -1699,7 +1705,7 @@
      * 拿输出的哈希对「设置 → 关于 → 源码指纹」里显示的那串，
      * 一致就说明手上的包确实来自这份源码。
      */
-    SRC_SHA256: '1b8f02eb4ac69bc9a05dd6a69e5661d9a39e900a425a5fa1b49767b591d3a51a'
+    SRC_SHA256: '0488421ebd5359d679c2d06771d27b02fe67a3e43045063caca454675c266ecd'
   };
 
   window.API = API;

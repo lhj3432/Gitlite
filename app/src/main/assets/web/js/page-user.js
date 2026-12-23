@@ -2390,7 +2390,14 @@ var ed = UI.$('#edit', host);
     paint(U.h`<div class="set-row static"><span class="k">${t('最新版本')}</span>
       <span class="v" id="about-latest">${t('正在检测…')}</span></div>`);
 
-    window.API.get('/repos/' + REPO_SLUG + '/releases/latest', null, { anonymous: true, cache: 60000 })
+    /* 版本检测的取数顺序（按用户要求：官方优先）：
+       ① 先直连 api.github.com 问一次，8 秒不回就算失败 —— 官方是唯一权威，
+          加速通道可能缓存旧响应，读旧数据会误报「有新版本」；
+       ② 官方不通才轮换通道，每条 3 秒（api.js 的 CHANNEL_TIMEOUT），
+          读到的版本号照样能用，只是可能比官网晚几分钟；
+       ③ 全都不通就显示「检测失败 + 点此重试」，不猜版本、不给假结果。 */
+    window.API.get('/repos/' + REPO_SLUG + '/releases/latest', null,
+      { anonymous: true, cache: 60000, cap: 8000 })
       .then(function (r) {
         var rel = (r && r.data) || {};
         var tag = String(rel.tag_name || '').trim();
