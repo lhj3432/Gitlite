@@ -178,6 +178,7 @@
     "当前占用（合计 ": "In use now (total ",
     "当前占用": "In use now",
     "仓库地址": "Repository",
+    "fork 自": "forked from",
     "Topics 最多 20 个": "At most 20 topics",
     "没有修改 Topics 的权限": "you do not have permission to edit topics",
     "Topics 不合法（最多 20 个，只能小写字母、数字、连字符）": "invalid topics (max 20, lowercase letters, digits and hyphens only)",

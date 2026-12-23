@@ -820,6 +820,18 @@ html[data-theme="dark"] .toast { background: #30363d; }
 .repo-name .slash { color: var(--fg-muted); }
 .repo-name .name { font-weight: 600; }
 .repo-desc { color: var(--fg-muted); font-size: calc(13px * var(--ui-scale, 1)); margin-top: 6px; }
+/* fork 来源行：仓库名下面一行小字，「fork 自 owner/name」，链接走站内路由。
+   比描述更靠上、字号更小、颜色更淡 —— 它是身份说明，不该抢描述的注意力。 */
+.repo-forkline {
+  display: flex; align-items: center; gap: 5px; margin-top: 5px;
+  color: var(--fg-muted); font-size: calc(12px * var(--ui-scale, 1));
+  min-width: 0;
+}
+.repo-forkline a {
+  color: var(--accent); text-decoration: none;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.repo-forkline a:active { text-decoration: underline; }
 .repo-stats { display: flex; gap: 14px; flex-wrap: wrap; margin-top: 10px; font-size: calc(12px * var(--ui-scale, 1)); color: var(--fg-muted); }
 .repo-stats span { display: inline-flex; align-items: center; gap: 4px; }
 /* 只有 star/fork/关注三项可点（跳对应榜单），语言/许可证/分支/更新时间是纯展示 */

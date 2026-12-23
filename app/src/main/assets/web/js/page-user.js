@@ -2188,8 +2188,12 @@ var ed = UI.$('#edit', host);
         var b = document.getElementById('about-repo');
         if (!b) return;
         b.onclick = function () {
-          if (window.NativeBridge && NativeBridge.openExternal) NativeBridge.openExternal(REPO);
-          else window.open(REPO, '_blank');
+          /* 站内打开：这条链接指向的就是本应用自己的仓库，没必要把人踹到
+             系统浏览器再回来。先收面板再走路由，否则面板会浮在仓库页上面
+             （sheet 是 fixed 层，Router 切页不会自动关它）。 */
+          UI.closeSheet();
+          if (window.Router && window.Router.go) window.Router.go('/lhj3432/Gitlite');
+          else location.hash = '#/lhj3432/Gitlite';
         };
         /* 长按复制链接：和仓库页「复制克隆地址」一个手感 */
         b.oncontextmenu = function (ev) {

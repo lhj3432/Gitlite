@@ -147,12 +147,26 @@
        以前拿子页名去比对按钮，一个都对不上，于是整排按钮没有一项是高亮的，
        看着像「我没选中任何东西」。它们都从「更多」来，就高亮「更多」。 */
     var activeTab = TAB_KEYS.indexOf(tab) >= 0 ? tab : (isSub ? 'more' : 'code');
+    /* fork 来源：repo.parent 是「直接从谁 fork 的」，repo.source 是这条 fork 链的
+       最初那个仓库。GitHub 的 GET /repos 只在 fork 上带这两个字段，
+       且 parent 可能等于自己（改名/转移后的老 fork），所以要排掉自己。
+       链接走站内路由（#/owner/name），不弹浏览器。 */
+    var up = null;
+    if (repo.fork) {
+      var p1 = repo.parent || repo.source;
+      if (p1 && p1.full_name && p1.full_name !== repo.full_name) up = p1;
+    }
     return '<div class="repo-head">' +
       '<div class="repo-name">' + window.icon(repo.fork ? 'repo-forked' : 'repo', 16) +
       '<a class="owner" href="#/' + U.esc(parts[0]) + '">' + U.esc(parts[0]) + '</a>' +
       '<span class="slash">/</span><span class="name">' + U.esc(parts[1]) + '</span>' +
       (repo.private ? '<span class="chip" style="padding:0 6px">私有</span>' : '') +
       (repo.archived ? '<span class="chip" style="padding:0 6px">已归档</span>' : '') + '</div>' +
+      (up ? '<div class="repo-forkline">' + window.icon('repo-forked', 13) +
+        '<span>' + window.I18n.t('fork 自') + '</span>' +
+        '<a href="#/' + U.esc(up.full_name) + '">' + U.esc(up.full_name) + '</a>' +
+        (up.private ? '<span class="chip" style="padding:0 5px">' + window.I18n.t('私有') + '</span>' : '') +
+        '</div>' : '') +
       (repo.description ? '<div class="repo-desc">' + U.esc(repo.description) + '</div>' : '') +
       /* 「关于」卡的内容整体上移到这条摘要里（用户要求的合并）：
          描述在顶上，接着是 topics、主页链接，再往后统计行把语言 / 许可证 /
