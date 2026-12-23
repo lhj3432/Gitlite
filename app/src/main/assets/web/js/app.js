@@ -103,8 +103,10 @@
         });
       } catch (e) { }
 
-      /* 4) 原生侧：hub_prefs 白名单外全删 + WebView HTTP 缓存 + cacheDir */
+      /* 4) 原生侧：hub_prefs 白名单外全删 + WebView 缓存
+            + cacheDir + APK 中转副本 + 下载残骸（见 JsBridge.clearCacheDeep） */
       var nb = window.NativeBridge;
+      var freed = 0;
       if (nb) {
         try {
           if (typeof nb.prunePrefs === 'function') {
@@ -112,13 +114,34 @@
           }
         } catch (e) { }
         try {
-          if (typeof nb.clearCacheDeep === 'function') nb.clearCacheDeep();
-          else if (typeof nb.clearCache === 'function') nb.clearCache();
+          if (typeof nb.clearCacheDeep === 'function') freed = +nb.clearCacheDeep() || 0;
+          else if (typeof nb.clearCache === 'function') { nb.clearCache(); }
         } catch (e) { }
       }
-      return dropped;
+      return { dropped: dropped, freed: freed };
     },
 
+
+    /** 字节数 → 人能读的大小（清除缓存面板报账用） */
+    fmtBytes: function (n) {
+      n = +n || 0;
+      if (n >= 1073741824) return (n / 1073741824).toFixed(2) + ' GB';
+      if (n >= 1048576) return (n / 1048576).toFixed(1) + ' MB';
+      if (n >= 1024) return Math.round(n / 1024) + ' KB';
+      return n + ' B';
+    },
+
+    /**
+     * 当前各块占用。原生没这两个接口时返回 null，界面就退回旧文案 ——
+     * 不给一个「0 B」的假数字，那比不显示更糟。
+     */
+    cacheStats: function () {
+      var nb = window.NativeBridge;
+      if (!nb || typeof nb.cacheStats !== 'function') return null;
+      var o = null;
+      try { o = JSON.parse(nb.cacheStats() || '{}'); } catch (e) { return null; }
+      return (o && typeof o.total === 'number') ? o : null;
+    },
 
     /* v1.2.20 —— 代码字号：统一写进根节点的 CSS 变量。
        以前只有 page-repo.js 的 paintCode / 编辑器读 Store，README 代码块、

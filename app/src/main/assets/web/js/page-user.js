@@ -1360,17 +1360,72 @@ var ed = UI.$('#edit', host);
     return gql['catch'](rest).catch(function () { return null; });
   }
 
-  /* 「我的」页的「清除缓存」：确认 → App.clearAllData() → 提示。
-   * 文案要把「保留什么」说清楚，否则用户不敢点 —— 以前只说「清除缓存」，
-   * 没人知道会不会把登录和设置一起清掉。 */
+  /**
+   * 「我的」页的「清除缓存」。
+   *
+   * 以前只有一句「已清除」，用户看不到到底清了多少 —— 而真机上「用户数据」
+   * 一直在涨，这句提示就是无从核对的。现在：先把账摊开（各块多少、合计多少），
+   * 清完再报「这次真正少了多少」，数字来自原生 cacheStats 前后两次读数。
+   *
+   * 保留：登录状态（SecurePrefs 里的令牌）与所有设置项（白名单见 App.clearAllData）。
+   */
   function clearCacheSheet() {
-    UI.confirm(window.I18n.t('清除缓存'),
-      window.I18n.t("清除接口缓存、页面缓存、译文缓存、搜索历史、图片缓存等「用起来才攒的」数据；登录状态和所有设置项都会保留。"),
-      window.I18n.t('清除')).then(function (ok) {
-      if (!ok) return;
-      try { window.App.clearAllData(); } catch (e) {
+    var App = window.App;
+    var before = App && App.cacheStats ? App.cacheStats() : null;
+    var fmt = (App && App.fmtBytes) ? App.fmtBytes : function (n) { return n + ' B'; };
+
+    var detail = '';
+    if (before) {
+      var rows = [
+        [window.I18n.t('网页缓存与本地存储'), before.webview || 0],
+        [window.I18n.t('图片与临时文件'), (before.cache || 0) + (before.extCache || 0)],
+        [window.I18n.t('安装包副本'), before.apks || 0],
+        [window.I18n.t('下载残留'), before.stage || 0],
+        [window.I18n.t('设置与记录') + window.I18n.t('（会保留）'), before.prefs || 0]
+      ];
+      detail = '<div class="ch-tip" style="margin-top:10px">' +
+        window.I18n.t('当前占用') + '：<b>' + fmt(before.total) + '</b></div>' +
+        '<div class="set-group" style="margin-top:6px">' +
+        rows.map(function (r) {
+          return '<div class="set-row static" style="padding:9px 12px">' +
+            '<span class="k" style="font-size:13px">' + U.esc(r[0]) + '</span>' +
+            '<span class="v">' + fmt(r[1]) + '</span></div>';
+        }).join('') + '</div>';
+    }
+
+    UI.sheet({
+      title: window.I18n.t('清除缓存'),
+      icon: 'trash',
+      body: '<div style="font-size:13px;line-height:1.6">' +
+        window.I18n.t("清除接口缓存、页面缓存、译文缓存、搜索历史、图片缓存、安装包副本与下载残留。") +
+        window.I18n.t("登录状态和所有设置项都会保留。") + '</div>' + detail,
+      foot: '<button class="btn" data-no>' + window.I18n.t('取消') + '</button>' +
+            '<button class="btn primary" data-yes>' + window.I18n.t('清除') + '</button>',
+      onMount: function () {
+        var root = document.getElementById('sheet-root');
+        var no = root.querySelector('[data-no]');
+        var yes = root.querySelector('[data-yes]');
+        if (no) no.onclick = function () { UI.closeSheet(); };
+        if (yes) yes.onclick = function () {
+          UI.closeSheet();
+          var res = null;
+          try { res = App.clearAllData(); } catch (e) {
+         }
+          /* WebView 那部分在 UI 线程异步清，等一拍再读一次，账才对得上 */
+          setTimeout(function () {
+            var after = App && App.cacheStats ? App.cacheStats() : null;
+            var freed = (res && res.freed) || 0;
+            if (before && after) {
+              var delta = (before.total || 0) - (after.total || 0);
+              if (delta > freed) freed = delta;      // 以实际缩小量为准
+            }
+            if (freed < 0) freed = 0;
+            UI.toast(freed > 0
+              ? window.I18n.t('已清除 ') + fmt(freed) + window.I18n.t('，登录状态与设置已保留')
+              : window.I18n.t("缓存已清除，登录状态与设置已保留"));
+          }, 900);
+        };
       }
-      UI.toast(window.I18n.t("缓存已清除，登录状态与设置已保留"));
     });
   }
 

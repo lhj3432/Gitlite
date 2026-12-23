@@ -2835,10 +2835,21 @@ public class JsBridge {
           必须走 content://。ApkProvider 就是为这个存在的（见它的注释）。
         */
         try {
-            File apkDir = new File(activity.getFilesDir(), ApkProvider.DIR);
+            File apkDir = apkShimDir();
             apkDir.mkdirs();
             String outName = safeName(t.filename);
             File dst = new File(apkDir, outName);
+            /* 只留这一份：每次装都拷一份上一个版本，攒几次就是好几十 MB，
+               而且全算在「用户数据」里。安装器读过一次就够了，不用留着。 */
+            File[] olds = apkDir.listFiles();
+            if (olds != null) {
+                for (File o : olds) {
+                    if (!o.getAbsolutePath().equals(dst.getAbsolutePath())) {
+                        //noinspection ResultOfMethodCallIgnored
+                        o.delete();
+                    }
+                }
+            }
             if (!t.target.getCanonicalPath().equals(dst.getCanonicalPath())) {
                 copyFile(t.target, dst);
             }
@@ -7995,21 +8006,159 @@ public class JsBridge {
         if (removed > 0) ed.apply();
     }
 
+    /* ------------------------------------------------------------------
+     * 清缓存（第二轮）：把「用户数据」里那几块没人管的也收进来
+     *
+     * 用户反馈「存储里的用户数据一直涨，清除缓存清不掉」。查下来是三处
+     * 从来没人扫过的落盘，全都算在「用户数据」里（不是「缓存」）：
+     *
+     *   1. filesDir/apks/           —— 装 APK 时拷进来的中转副本。
+     *      每装一次留一份，1.2MB 一份，谁都没有回头删它。
+     *   2. externalFilesDir/<下载目录>/ —— 限速/换道下载的落盘位置，`.part`
+     *      与 `.meta`（续传元数据）。下完会挪去公共目录，但取消、失败、
+     *      或者挪的时候被系统拦一下，残骸就永久留着。
+     *   3. app_webview/            —— WebView 自己的 HTTP 缓存与本地存储。
+     *      以前只调 clearCache(true)，它清 HTTP 缓存，但那一坨目录里还有
+     *      Service Worker / 磁盘缓存索引，量不小。
+     *
+     * 现在：clearCacheDeep() 把 1、2 同步删掉（删多少字节可以算出来），
+     * 3 交给 WebView 自己清；同时提供 cacheStats() 让界面**先把账摊开**，
+     * 清完再报「这次真正少了多少」—— 不再是一句无从核对的「已清除」。
+     * ------------------------------------------------------------------ */
+
+    /** 递归量一个目录/文件的字节数（算「能清多少」用） */
+    private static long bytesOf(File f) {
+        if (f == null || !f.exists()) return 0;
+        if (f.isFile()) return f.length();
+        File[] kids = f.listFiles();
+        long n = 0;
+        if (kids != null) for (File k : kids) n += bytesOf(k);
+        return n;
+    }
+
+    /** APK 安装中转目录（filesDir/apks） */
+    private File apkShimDir() {
+        return new File(activity.getFilesDir(), ApkProvider.DIR);
+    }
+
+    /** 下载中转目录（外部私有目录下的 <下载目录>，与公共目录同名） */
+    private File stageDir() {
+        File dir = activity.getExternalFilesDir(null);
+        if (dir == null) dir = activity.getFilesDir();
+        return new File(dir, dlRoot());
+    }
+
+    /**
+     * 当前各块的占用，给「清除缓存」面板摊账用。
+     *
+     * 单位都是字节。webview 那一块是估的：整个 app_webview 目录里既有缓存
+     * 也有本地存储（登录态在 SecurePrefs 里，不在这儿），所以它只会被
+     * 「顺手清一下」，真正删不干净的部分不会影响登录。
+     */
     @JavascriptInterface
-    public void clearCacheDeep() {
-        activity.runOnUiThread(() -> {
+    public String cacheStats() {
+        JSONObject o = new JSONObject();
+        try {
+            long apks = bytesOf(apkShimDir());
+            long stage = bytesOf(stageDir());
+            long cache = bytesOf(activity.getCacheDir());
+            long extCache = 0;
             try {
-                webView.clearCache(true);
-                webView.clearFormData();
-            } catch (Exception ignored) {
+                File e = activity.getExternalCacheDir();
+                if (e != null) extCache = bytesOf(e);
+            } catch (Throwable ignored) { }
+            long prefs = 0;
+            try {
+                prefs = new File(activity.getApplicationInfo().dataDir,
+                        "shared_prefs/hub_prefs.xml").length();
+            } catch (Throwable ignored) { }
+            long webview = 0;
+            try {
+                webview = bytesOf(new File(activity.getApplicationInfo().dataDir, "app_webview"));
+            } catch (Throwable ignored) { }
+            o.put("apks", apks);
+            o.put("stage", stage);
+            o.put("cache", cache);
+            o.put("extCache", extCache);
+            o.put("prefs", prefs);
+            o.put("webview", webview);
+            o.put("total", apks + stage + cache + extCache + prefs + webview);
+        } catch (Throwable ignored) { }
+        return o.toString();
+    }
+
+    /**
+     * 删目录里「够老」的东西。
+     *
+     * @param onlyTemp true = 只删 .part / .meta；false = 删所有文件
+     * @param maxAgeMs 文件最后修改时间早于 now-maxAgeMs 才删（0 = 全删）
+     * @return 释放的字节数
+     *
+     * 为什么要留时间窗：这些目录里可能正躺着一个**正在写**的 .part，
+     * 用户点了清缓存不该把人家下到 80% 的文件一起删了。
+     */
+    private long purgeDir(File dir, boolean onlyTemp, long maxAgeMs) {
+        if (dir == null || !dir.isDirectory()) return 0;
+        File[] kids = dir.listFiles();
+        if (kids == null) return 0;
+        long now = System.currentTimeMillis();
+        long freed = 0;
+        for (File k : kids) {
+            if (k.isDirectory()) {
+                freed += purgeDir(k, onlyTemp, maxAgeMs);
+                //noinspection ResultOfMethodCallIgnored
+                k.delete();
+                continue;
             }
+            String n = k.getName().toLowerCase();
+            if (onlyTemp && !(n.endsWith(".part") || n.endsWith(".meta"))) continue;
+            if (maxAgeMs > 0 && now - k.lastModified() < maxAgeMs) continue;
+            long len = k.length();
+            if (k.delete()) freed += len;
+        }
+        return freed;
+    }
+
+    /**
+     * 深度清缓存，返回**这次真正删掉的字节数**（不含 WebView 那一块，
+     * 它在 UI 线程异步清，前端过一会儿再读一次 cacheStats 就能看到变化）。
+     */
+    @JavascriptInterface
+    public long clearCacheDeep() {
+        long freed = 0;
+        try {
+            /* 1) APK 中转副本：全是「装完就没用」的一次性文件 */
+            freed += purgeDir(apkShimDir(), false, 0);
+            /* 2) 下载残骸：.part/.meta 超过半小时就当死的；其它文件给 24 小时
+                  宽限（正常流程下它们早被挪去公共目录了） */
+            File stage = stageDir();
+            freed += purgeDir(stage, true, 30L * 60 * 1000);
+            freed += purgeDir(stage, false, 24L * 60 * 60 * 1000);
+            /* 3) 常规 cacheDir / 外部 cacheDir */
+            long c = bytesOf(activity.getCacheDir());
             deleteTree(activity.getCacheDir());
+            freed += c;
             try {
-                File ext = activity.getExternalCacheDir();
-                if (ext != null) deleteTree(ext);
-            } catch (Exception ignored) {
-            }
-        });
+                File e = activity.getExternalCacheDir();
+                if (e != null) {
+                    long eb = bytesOf(e);
+                    deleteTree(e);
+                    freed += eb;
+                }
+            } catch (Throwable ignored) { }
+        } catch (Throwable ignored) { }
+        /* 4) WebView：必须回 UI 线程。除了 HTTP 缓存，顺手把表单记录和历史
+              也清了 —— 它们跟「缓存」一样是浏览留下的痕迹 */
+        try {
+            activity.runOnUiThread(() -> {
+                try {
+                    webView.clearCache(true);
+                    webView.clearFormData();
+                    webView.clearHistory();
+                } catch (Throwable ignored) { }
+            });
+        } catch (Throwable ignored) { }
+        return freed;
     }
 
     /** 递归删目录内容（cacheDir 根目录本身留下，系统会自己重建）。 */
