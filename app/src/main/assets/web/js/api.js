@@ -712,7 +712,7 @@
      * 读不到具体值时宁可返回空串，也不要编一个 0.0.0 —— 假版本号会显示在
      * 「设置 / 关于」里，让人以为装了别的版本。
      */
-    APP_VERSION: '1.2.38',
+    APP_VERSION: '1.2.39',
     appVersion: function () {
       try {
         if (window.NativeBridge && typeof window.NativeBridge.appVersion === 'function') {
@@ -1531,7 +1531,7 @@
      * 拿输出的哈希对「设置 → 关于 → 源码指纹」里显示的那串，
      * 一致就说明手上的包确实来自这份源码。
      */
-    SRC_SHA256: 'c14e0976a2c08723fe4fcafd255567c7c6550d881df83033a939f1000c842f0e'
+    SRC_SHA256: 'a80bb7ae897ecc3135ce1b995a13324f5f222b0ff06172171154e2b86ba1fa66'
   };
 
   window.API = API;

@@ -1270,6 +1270,14 @@
       */
       var here = (location.hash || '#/').replace(/^#/, '').split('?')[0];
       if (here !== '' && here !== '/') {
+        /* 优先回「这一页属于哪个标签」（探索页的子页 → 探索页），
+           没有归属才回首页。这样即使是从外部链接直接进到子页（没有历史层），
+           返回也是「按层级退一层」，而不是一下子跳到首页。 */
+        var r = null;
+        try { r = parseHash(location.hash || '#/'); } catch (e) { }
+        var pg = r && (P[r.name] || null);
+        var tabPath = pg && pg.tab ? TAB_PATH_OF[pg.tab] : '';
+        if (tabPath && tabPath !== here) { Router.go(tabPath); return true; }
         Router.go('/');
         return true;
       }
@@ -1533,6 +1541,11 @@
     定这份名单的判据是「底部导航栏上有没有它的位置」，不是「路径看起来短不短」。
   */
   var TAB_ROOTS = ['/', '/notifications', '/explore', '/search', '/profile'];
+  /* 标签名 → 标签根路径（返回时回「所属标签」用） */
+  var TAB_PATH_OF = {
+    home: '/', notifications: '/notifications', explore: '/explore',
+    search: '/search', profile: '/profile'
+  };
 
   /**
    * 这个路径是不是「某个仓库的 tab 层」—— /owner/repo 后面最多只跟一个 tab 名
@@ -1663,9 +1676,20 @@
       }
     },
     reload: function () { this.render(); },
-    /** 当前路由是否属于「标签根页面」（首页 / 通知 / 探索 / 搜索 / 我的） */
+    /** 当前路由是否属于「标签根页面」（首页 / 通知 / 探索 / 搜索 / 我的）
+     *
+     * 带查询串的不算根：`/explore?tab=trending`（热门仓库 / 精选列表）是
+     * 探索页再往里一层。以前这里把 query 裁掉再比 TAB_ROOTS，于是
+     * 「探索 → 发现 → 热门仓库」被当成横向切标签 replace 掉，历史里没留下
+     * 这一层；返回时深度为 0，handleBack 落到第 5 步兜底，人就被甩回首页。
+     */
     isRoot: function (path) {
-      var p = (path || '').replace(/^#/, '').split('?')[0];
+      var raw = (path || '').replace(/^#/, '');
+      /* 只有「?tab=…」这种标签页内部子视图才算往里一层。不能一律把带查询串的
+         都判成非根：搜索页每次改关键词/筛选都是 Router.go('/search?q=…')，
+         那样会把每次输入都压一条历史，返回键变成把搜索步骤倒着走一遍。 */
+      if (isTabSubView(raw)) return false;
+      var p = raw.split('?')[0];
       return p === '' || p === '/' || TAB_ROOTS.indexOf(p) >= 0;
     },
 
@@ -1743,7 +1767,10 @@
       var noTab = !!page.noTab;
       document.getElementById('tabbar').hidden = noTab;
       host.classList.toggle('no-tabbar', noTab);
-      App.showBack(!noTab && !(page.tab) && hash !== '#/' && !isTabPath(hash));
+      /* 只看「在不在标签根」：标签页不显示返回箭头，标签页往里的
+         `/explore?tab=…` 这类子页要显示 —— 以前多一个 `!(page.tab)`，
+         而 P.explore 整页都带 tab:'explore'，于是子页的箭头也被吞了。 */
+      App.showBack(!noTab && hash !== '#/' && !isTabPath(hash));
 
       var title = typeof page.title === 'function' ? page.title(r.ctx) : (page.title || 'GitLite');
       var sub = typeof page.subtitle === 'function' ? page.subtitle(r.ctx) : page.subtitle;
@@ -1791,9 +1818,22 @@
    * 名单直接复用 TAB_ROOTS，不另抄一份 —— 之前两处各写一遍，改了一处漏了
    * 另一处，就是「下载管理被当成底部标签」这类问题的温床。
    */
+  /* `/explore?tab=trending` 这一类：标签根页 + `?tab=` 子视图，算「往里一层」。
+     与 Router.isRoot 共用同一判据，避免两处口径打架。 */
+  function isTabSubView(path) {
+    var raw = (path || '').replace(/^#/, '');
+    var q = raw.indexOf('?');
+    if (q < 0) return false;
+    if (TAB_ROOTS.indexOf(raw.slice(0, q)) < 0) return false;
+    return /(^|&)tab=/.test(raw.slice(q + 1));
+  }
+
   function isTabPath(hash) {
-    var h = (hash || '').replace(/^#/, '').split('?')[0];
-    return TAB_ROOTS.indexOf(h) >= 0;
+    var raw = (hash || '').replace(/^#/, '');
+    /* 与 Router.isRoot 同一口径：`/explore?tab=…` 不是标签页本身，是它下面
+       的一层，得给返回箭头（以前裁掉 query 再判，子页顶栏没有返回键）。 */
+    if (isTabSubView(raw)) return false;
+    return TAB_ROOTS.indexOf(raw.split('?')[0]) >= 0;
   }
 
   /* ---------------- 底部导航 ----------------
