@@ -67,13 +67,31 @@
      * + localStorage」双写，只清一边的话另一边还会把旧值读回来。
      * 令牌在 SecurePrefs（加密存储），这里完全没碰，所以登录态不会被踢掉。
      * ------------------------------------------------------------------ */
-    clearAllData: function () {
+    /**
+     * 「勾选类」设置：首页挑了哪几个仓库、探索页活动勾了哪几类。
+     *
+     * 这两项虽然存在 Store 里（和缓存同一套 key-value），但它们是**用户的选择**，
+     * 不是能重新拉回来的数据 —— 清一次就得回首页/活动页重新勾一遍。所以按设置
+     * 对待：默认保留，真要清得在「清除缓存」面板里单独勾一下（见 page-user.js）。
+     */
+    SETTING_KEYS: ['home_picks', 'explore_cats'],
+
+    /**
+     * @param {object} [opts]
+     * @param {boolean} [opts.picks] true = 连「勾选类设置」一起清（面板里显式勾选才为 true）
+     */
+    clearAllData: function (opts) {
+      opts = opts || {};
       var KEEP_KEYS = {
         'gh_settings': 1, 'gh_lang': 1,
         'gh_tr_auto': 1, 'gh_tr_engine': 1, 'gh_tr_target': 1,
         'gh_tr_order': 1, 'gh_tr_off': 1,
         'gh_tr_deepl_key': 1, 'gh_tr_deepl_host': 1
       };
+      /* 默认把两项勾选设置一起保下来；用户显式要求清时才从白名单里摘掉 */
+      if (!opts.picks) {
+        this.SETTING_KEYS.forEach(function (k) { KEEP_KEYS[k] = 1; });
+      }
       var KEEP_PREFIX = ['notif_done_v1_', 'starlists_migrated_v1_'];
       var keepPrefix = function (k) {
         for (var i = 0; i < KEEP_PREFIX.length; i++) {
@@ -118,7 +136,14 @@
           else if (typeof nb.clearCache === 'function') { nb.clearCache(); }
         } catch (e) { }
       }
-      return { dropped: dropped, freed: freed };
+      if (opts.picks) {
+        /* 内存里那两份也要清：Store 没有 remove，只能把缓存对象里的设置写回去 */
+        try {
+          window.Store.setJSON('home_picks', []);
+          window.Store.setJSON('explore_cats', []);
+        } catch (e) { }
+      }
+      return { dropped: dropped, freed: freed, picks: !!opts.picks };
     },
 
 

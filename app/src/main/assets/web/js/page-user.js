@@ -1489,12 +1489,26 @@ var ed = UI.$('#edit', host);
         }).join('') + '</div>';
     }
 
+    /*
+      「勾选类设置」开关：首页挑了哪几个仓库、探索页活动勾了哪几类。
+
+      这两项以前跟着缓存一起被清掉（它们和缓存存在同一套 key-value 里），
+      用户的意思很明确 —— 那是我的选择，不是能重新拉回来的数据，默认得留着。
+      所以默认不勾；勾了才在这次清除里一起重置。
+    */
+    var pickOpt = '<label class="set-row static" for="cc-picks" style="padding:10px 12px;margin-top:10px;gap:10px;align-items:flex-start">' +
+      '<input type="checkbox" id="cc-picks" style="width:17px;height:17px;flex:none;margin-top:2px">' +
+      '<span class="k" style="font-size:13px;line-height:1.45">' + window.I18n.t('同时清除勾选设置') +
+      '<span class="tiny muted" style="display:block;margin-top:3px;font-weight:400">' +
+      window.I18n.t('首页挑的仓库、探索页活动的分类勾选。默认保留，勾上才会重置。') +
+      '</span></span></label>';
+
     UI.sheet({
       title: window.I18n.t('清除缓存'),
       icon: 'trash',
       body: '<div style="font-size:13px;line-height:1.6">' +
         window.I18n.t("清除接口缓存、页面缓存、译文缓存、搜索历史、图片缓存、安装包副本与下载残留。") +
-        window.I18n.t("登录状态和所有设置项都会保留。") + '</div>' + detail,
+        window.I18n.t("登录状态和所有设置项都会保留（首页仓库选择、活动分类勾选也算设置）。") + '</div>' + pickOpt + detail,
       foot: '<button class="btn" data-no>' + window.I18n.t('取消') + '</button>' +
             '<button class="btn primary" data-yes>' + window.I18n.t('清除') + '</button>',
       onMount: function () {
@@ -1503,9 +1517,11 @@ var ed = UI.$('#edit', host);
         var yes = root.querySelector('[data-yes]');
         if (no) no.onclick = function () { UI.closeSheet(); };
         if (yes) yes.onclick = function () {
+          var cb = root.querySelector('#cc-picks');
+          var withPicks = !!(cb && cb.checked);
           UI.closeSheet();
           var res = null;
-          try { res = App.clearAllData(); } catch (e) {
+          try { res = App.clearAllData({ picks: withPicks }); } catch (e) {
          }
           /* WebView 那部分在 UI 线程异步清，等一拍再读一次，账才对得上 */
           setTimeout(function () {
@@ -1516,9 +1532,14 @@ var ed = UI.$('#edit', host);
               if (delta > freed) freed = delta;      // 以实际缩小量为准
             }
             if (freed < 0) freed = 0;
+            var tail = withPicks
+              ? window.I18n.t('，勾选设置也已重置')
+              : window.I18n.t('，登录状态与设置已保留');
             UI.toast(freed > 0
-              ? window.I18n.t('已清除 ') + fmt(freed) + window.I18n.t('，登录状态与设置已保留')
-              : window.I18n.t("缓存已清除，登录状态与设置已保留"));
+              ? window.I18n.t('已清除 ') + fmt(freed) + tail
+              : (withPicks
+                ? window.I18n.t("缓存已清除，勾选设置也已重置")
+                : window.I18n.t("缓存已清除，登录状态与设置已保留")));
           }, 900);
         };
       }
