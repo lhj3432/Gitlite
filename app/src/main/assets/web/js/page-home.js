@@ -2298,11 +2298,16 @@
   /** 一条 release 的活动行 */
   function releaseItem(rp, rel) {
     var tag = rel.tag_name || rel.name || '';
+    /* 标签本身也是可点的：点仓库名和点标签落到同一个地方（该版本的发布页），
+       但只有仓库名可点的时候，手指总是先落在标签上 —— 那就干脆两处都能点。 */
+    var tagHtml = '<a href="#/' + U.esc(rp.full_name) + '/releases?tag=' + encodeURIComponent(tag) +
+      '" class="mono">' + U.esc(tag) + '</a>';
     return {
-      cat: 'release', t: Date.parse(rel.published_at || rel.created_at) || 0,
+      cat: 'release', repo: rp.full_name,
+      t: Date.parse(rel.published_at || rel.created_at) || 0,
       html: '<div class="event"><div class="event-ico">' + window.icon('tag', 16) + '</div>' +
         '<div class="event-body"><div><a href="#/' + U.esc(rp.full_name) + '/releases?tag=' + encodeURIComponent(tag) + '">' +
-        U.esc(rp.full_name) + '</a> ' + window.I18n.t("发布了 ") + '<span class="mono">' + U.esc(tag) + '</span></div>' +
+        U.esc(rp.full_name) + '</a> ' + window.I18n.t("发布了 ") + tagHtml + '</div>' +
         (rel.name && rel.name !== tag ? '<div class="muted" style="margin-top:4px">' + U.esc(window.MD.excerpt(rel.name, 90)) + '</div>' : '') +
         '<div class="when">' + U.timeAgo(rel.published_at || rel.created_at) + '</div></div></div>'
     };
@@ -2436,7 +2441,7 @@
 
     现在：Star 列表按 `updated` 倒序翻页（发版会推 tag，仓库的 pushed_at / updated_at 会变新），
     用 `pushed_at` 落在窗口内的仓库去查 release，并**按 published_at 过滤** —— 只留窗口内真发过的。
-    `releases?per_page=5` 一次拿最近 5 个，够把窗口内的都取齐；每个仓库最多收 2 条，免得刷屏。
+    `releases?per_page=5` 一次拿最近 5 个，够把窗口内的都取齐；**每个仓库只留最新一条**，免得刷屏。
   */
   var STAR_PAGES = 2;      // Star 列表最多翻 2 页（200 个）
   var REL_CAP = 60;        // 最多查多少个仓库的 release
@@ -2489,17 +2494,19 @@
       function check(rp) {
         return window.API.get('/repos/' + rp.full_name + '/releases',
           { per_page: 5 }, { cache: 1800000 }).then(function (rr) {
-          var n = 0;
+          /* 一个仓库只留**最新的一条**：同一仓库连发几个版，时间线里读起来像重复刷屏，
+             而用户要看的是「这个仓库发新版了」，版本号他自己会点进去看。 */
+          var best = null;
           ((rr.data) || []).forEach(function (rel) {
-            if (n >= 2) return;
             var t = Date.parse(rel.published_at || rel.created_at) || 0;
             if (!t || t < since) return;
-            var k = 'rel|' + rp.full_name + '|' + (rel.tag_name || '');
-            if (seen[k]) return;
-            seen[k] = 1;
-            n++;
-            out.push(releaseItem(rp, rel));
+            if (!best || t > best.t) best = { rel: rel, t: t };
           });
+          if (!best) return;
+          var k = 'rel|' + rp.full_name;
+          if (seen[k]) return;
+          seen[k] = 1;
+          out.push(releaseItem(rp, best.rel));
         }).catch(function () { });
       }
 
@@ -2529,7 +2536,10 @@
               : (e.type === 'CreateEvent' || e.type === 'ForkEvent' || e.type === 'PublicEvent') ? 'repo'
                 : e.type === 'FollowEvent' ? 'follow' : '';
           if (!cat) return null;
-          return { cat: cat, t: Date.parse(e.created_at) || 0, html: renderEvent(e) };
+          return {
+            cat: cat, t: Date.parse(e.created_at) || 0, html: renderEvent(e),
+            repo: cat === 'release' ? (e.repo && e.repo.name) : ''
+          };
         }).filter(Boolean);
       }).catch(function () { return []; }));
 
@@ -2542,7 +2552,19 @@
       parts.forEach(function (a) { if (Array.isArray(a)) all = all.concat(a); });
       /* 建议没有时间（是「给你看的」，不是「刚发生的」），统一压到底部 */
       all.sort(function (a, b) { return (b.t || 0) - (a.t || 0); });
-      return all;
+      /* 发行版再收一次口：同一仓库只留最新一条。数据来自两处（我 Star 的仓库的 release、
+         关注的人的 ReleaseEvent），单独一处收口挡不住两边重复；这里按仓库名合并，
+         保留时间最大的那条，顺序已在上面排过。 */
+      var relSeen = {}, kept = [];
+      all.forEach(function (it) {
+        if (it.cat === 'release' && it.repo) {
+          var k = it.repo.toLowerCase();
+          if (relSeen[k]) return;
+          relSeen[k] = 1;
+        }
+        kept.push(it);
+      });
+      return kept;
     });
   }
 
