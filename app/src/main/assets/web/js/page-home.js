@@ -2302,13 +2302,17 @@
        但只有仓库名可点的时候，手指总是先落在标签上 —— 那就干脆两处都能点。 */
     var tagHtml = '<a href="#/' + U.esc(rp.full_name) + '/releases?tag=' + encodeURIComponent(tag) +
       '" class="mono">' + U.esc(tag) + '</a>';
+    /* 仓库名指向**仓库**，标签指向**这个版本**：一行里两处链接各管一件事，
+       想进仓库还是想看这个版本的说明，看手指落在哪半边。 */
+    var desc = rp.description ? U.esc(window.MD.excerpt(rp.description, 110))
+      : (rel.name && rel.name !== tag ? U.esc(window.MD.excerpt(rel.name, 110)) : '');
     return {
       cat: 'release', repo: rp.full_name,
       t: Date.parse(rel.published_at || rel.created_at) || 0,
       html: '<div class="event"><div class="event-ico">' + window.icon('tag', 16) + '</div>' +
-        '<div class="event-body"><div><a href="#/' + U.esc(rp.full_name) + '/releases?tag=' + encodeURIComponent(tag) + '">' +
+        '<div class="event-body"><div><a href="#/' + U.esc(rp.full_name) + '">' +
         U.esc(rp.full_name) + '</a> ' + window.I18n.t("发布了 ") + tagHtml + '</div>' +
-        (rel.name && rel.name !== tag ? '<div class="muted" style="margin-top:4px">' + U.esc(window.MD.excerpt(rel.name, 90)) + '</div>' : '') +
+        (desc ? '<div class="muted" style="margin-top:4px">' + desc + '</div>' : '') +
         '<div class="when">' + U.timeAgo(rel.published_at || rel.created_at) + '</div></div></div>'
     };
   }
