@@ -8,7 +8,6 @@
   var RESERVED = ['login', 'notifications', 'explore', 'search', 'settings', 'downloads', 'gists', 'gist', 'issues', 'pulls', 'orgs', 'topics', 'apps', 'sponsors', 'collections', 'trending', 'events', 'marketplace', 'about', 'profile', 'stats'];
 
   /* 右上角「下载管理」入口的当前按钮实例（角标刷新用；不在该页时为 null） */
-  var dlBtn = null;
 
   /*
    * 取身份，失败先静默重试几次再认输。
@@ -996,33 +995,16 @@
       var box = document.getElementById('appbar-actions');
       if (!box) return;
       var h = (location.hash || '').replace(/^#/, '').split('?')[0];
-      if (h === '/downloads') { dlBtn = null; return; }   // 已经在下载页，不必再给入口
+      if (h === '/downloads') return;                    // 已经在下载页，不必再给入口
       var b = document.createElement('button');
       b.className = 'icon-btn dl-action';
       b.setAttribute('aria-label', window.I18n.t('下载管理'));
       b.title = window.I18n.t('下载管理');
-      b.innerHTML = window.icon('archive', 22) + '<i class="dl-badge" hidden></i>';
+      b.innerHTML = window.icon('archive', 22);
       b.onclick = function () { Router.go('/downloads'); };
       box.appendChild(b);
-      dlBtn = b;
-      App.refreshDownloadBadge();
-    },
-
-    /** 右上角下载入口的角标：还在跑的任务数（成功/失败的不算） */
-    refreshDownloadBadge: function () {
-      if (!dlBtn) return;
-      var badge = dlBtn.querySelector('.dl-badge');
-      if (!badge) return;
-      var n = 0;
-      try {
-        var list = JSON.parse(window.NativeBridge.downloadStatus() || '[]') || [];
-        n = list.filter(function (t) {
-          return t.status !== 8 && t.status !== 16;   // 8=成功 16=失败
-        }).length;
-      } catch (e) {
-     return; }
-      if (n > 0) { badge.hidden = false; badge.textContent = n > 9 ? '9+' : String(n); }
-      else badge.hidden = true;
+      /* 按用户要求去掉角标：这里原本每 2/15 秒问一次原生「还有几个在跑」，
+         数字又只代表「进行中」，容易被读成「有 N 条没下完」。入口本身照旧。 */
     },
 
     /* 系统当前是不是深色。
@@ -2053,21 +2035,8 @@
         if (document.hidden) return;
         App.refreshBadge();
       }, 120000);
-      /*
-        下载角标：以前固定 2 秒一次，不管有没有任务都在调原生。
-        改成自适应：有下载在跑就 2 秒，没有就 15 秒；页面在后台直接跳过。
-        离开下载页时 dlBtn 为 null，函数自己立刻返回，也不会白跑。
-        用 setTimeout 自排而不是 setInterval，是为了让下一次间隔能跟着状态变。
-      */
-      (function badgeLoop() {
-        var active = false;
-        try {
-          var list = JSON.parse(window.NativeBridge.downloadStatus() || '[]') || [];
-          active = list.some(function (t) { return t.status !== 8 && t.status !== 16; });
-        } catch (e) {}
-        if (!document.hidden) App.refreshDownloadBadge();
-        setTimeout(badgeLoop, active ? 2000 : 15000);
-      })();
+      /* 下载角标连同它的轮询一起删了（用户要求）：右上角下载入口只剩图标，
+         不再定期调用 downloadStatus() 去算「还有几个在跑」。 */
 
       /* 按用户要求，本版删除了应用自身的更新检测（启动检查 / 回到前台复查 /
          设置里的「检查更新」都一并去掉）。App 不会再向任何更新源发起请求，

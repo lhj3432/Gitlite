@@ -2318,16 +2318,24 @@ var ed = UI.$('#edit', host);
    * ============================================================ */
   function aboutCheckLatest() {
     var box = document.getElementById('about-check');
+    var sec = document.getElementById('about-check-sec');
     if (!box) return;
     var REPO_SLUG = 'lhj3432/Gitlite';
     var t = function (k) { return window.I18n.t(k); };
     var local = String(appVer() || '').replace(/^v/i, '').trim();
 
-    function paint(html) { box.innerHTML = html; }
+    /* 显形：只有「确实有新版」和「检测失败（给重试）」两种情况会动这块地方 */
+    function show(html) {
+      box.innerHTML = html;
+      box.hidden = false;
+      if (sec) sec.hidden = false;
+    }
+    function hideAll() {
+      box.innerHTML = '';
+      box.hidden = true;
+      if (sec) sec.hidden = true;
+    }
 
-    /* 一行「按钮 + 复制」：
-       地址不再明文铺在面板上（一长串 releases/download/... 既难读、又把面板撑得很高），
-       要地址的人点右边的复制按钮，复制到剪贴板里看。 */
     function rowLink(text, url, isApk, ver) {
       return U.h`<div class="set-row" id="about-dl">
         <button class="btn primary" id="about-dlbtn" style="flex:1;min-height:38px">
@@ -2360,7 +2368,6 @@ var ed = UI.$('#edit', host);
       if (!dl) return;
       dl.onclick = function () {
         if (!isApk) {
-          /* 万一这一版没挂 APK（只发了源码），退回打开发布页，别给个点不动的行 */
           UI.closeSheet();
           if (window.NativeBridge && NativeBridge.openExternal) NativeBridge.openExternal(url);
           else window.open(url, '_blank');
@@ -2375,8 +2382,6 @@ var ed = UI.$('#edit', host);
         }
         UI.toast(ok ? t('已开始下载') : t('下载失败'));
       };
-      /* 长按也能复制：和仓库页「复制克隆地址」一个手感。
-         挂在整行上而不是按钮上 —— 按钮要留给「点一下就下载」。 */
       var row = document.getElementById('about-dl');
       if (row) {
         row.oncontextmenu = function (ev) {
@@ -2387,22 +2392,21 @@ var ed = UI.$('#edit', host);
       }
     }
 
-    paint(U.h`<div class="set-row static"><span class="k">${t('最新版本')}</span>
-      <span class="v" id="about-latest">${t('正在检测…')}</span></div>`);
-
-    /* 版本检测的取数顺序（按用户要求：官方优先）：
-       ① 先直连 api.github.com 问一次，8 秒不回就算失败 —— 官方是唯一权威，
-          加速通道可能缓存旧响应，读旧数据会误报「有新版本」；
-       ② 官方不通才轮换通道，每条 3 秒（api.js 的 CHANNEL_TIMEOUT），
-          读到的版本号照样能用，只是可能比官网晚几分钟；
-       ③ 全都不通就显示「检测失败 + 点此重试」，不猜版本、不给假结果。 */
+    /* 取数：**只用官方 api.github.com**（opts.official 关掉通道轮换），
+       已登录则自动带令牌（不再 anonymous）—— 带上令牌是 5000/小时，
+       匿名只有 60/小时，一刷新就撞限流，检测会莫名其妙变成「失败」。
+       8 秒不回就当官方这次不可用：宁可什么都不显示，也不拿代理的缓存
+       数据去和本地版本比（那会误报「有新版本」）。 */
     window.API.get('/repos/' + REPO_SLUG + '/releases/latest', null,
-      { anonymous: true, cache: 60000, cap: 8000 })
+      { cache: 60000, cap: 8000, official: true })
       .then(function (r) {
         var rel = (r && r.data) || {};
         var tag = String(rel.tag_name || '').trim();
         var ver = tag.replace(/^v/i, '');
-        if (!ver) throw new Error(t('检测失败'));
+        if (!ver) { hideAll(); return; }
+        /* 本地不比线上旧就什么都不显示：相等不用提示，本地更高（自编译测试版）
+           提示「有新版」是错的，提示「不必更新」又属于废话。 */
+        if (verCmp(local, ver) >= 0) { hideAll(); return; }
         var assets = Array.isArray(rel.assets) ? rel.assets : [];
         var apk = null;
         for (var i = 0; i < assets.length; i++) {
@@ -2418,34 +2422,19 @@ var ed = UI.$('#edit', host);
         var url = apk
           ? (apk.browser_download_url || ('https://github.com/' + REPO_SLUG + '/releases/download/' + tag + '/' + apk.name))
           : (rel.html_url || ('https://github.com/' + REPO_SLUG + '/releases/latest'));
-
-        if (ver === local) {
-          paint(U.h`<div class="set-row static"><span class="k">${t('最新版本')}</span>
-            <span class="v">v${ver}</span></div>
-            <div class="set-row static"><span class="k" style="color:var(--success,#3fb950)">
-            ${t('已是最新版')}</span></div>`);
-          return;
-        }
-        /* 版本不一致 —— 按需求直接给下载链接；本地比发布版还新时多写一句，
-           免得「开发版比线上新」被读成「有新版可用」。 */
-        var cmp = verCmp(local, ver);
-        /* 只报线上那一版；本地版本号上面「版本号」一行已经有了，不再重复 */
-        var head = U.h`<div class="set-row static"><span class="k">${t('最新版本')}</span>
-          <span class="v">v${ver}</span></div>`;
-        paint(head + rowLink(isApk ? t("下载最新版") : t("打开发布页"), url, isApk, ver) +
-          (cmp > 0 ? U.h`<div class="set-row static"><span class="k set-sub"
-            style="color:var(--fg-muted)">${t('本地版本高于该发布版')}</span></div>` : ''));
+        show(U.h`<div class="set-row static"><span class="k">${t('最新版本')}</span>
+          <span class="v">v${ver}</span></div>` + rowLink(isApk ? t("下载最新版") : t("打开发布页"), url, isApk, ver));
         bindDownload(url, isApk, ver);
       })
-      .catch(function (e) {
-        paint(U.h`<div class="set-row static"><span class="k">${t('最新版本')}</span>
-          <span class="v">${t('检测失败')}</span></div>
-          <button class="set-row" id="about-retry">
+      .catch(function () {
+        /* 失败才给一行：不然用户会对着一个没反应的面板猜「是不是在查」。
+           文案只讲事实，不猜版本，也不给假链接。 */
+        show(U.h`<button class="set-row" id="about-retry">
             <span class="ico">${U.raw(window.icon('sync', 16))}</span>
-            <span class="k">${t('点此重试')}</span>
+            <span class="k">${t('检测更新失败，点此重试')}</span>
           </button>`);
         var rb = document.getElementById('about-retry');
-        if (rb) rb.onclick = function () { aboutCheckLatest(); };
+        if (rb) rb.onclick = function () { hideAll(); aboutCheckLatest(); };
       });
   }
 
@@ -2487,13 +2476,12 @@ var ed = UI.$('#edit', host);
         /* 仓库地址：点一下进浏览器看源码与发布页。
            正文只留版本信息这条底线不变 —— 这里给的是「这软件在哪儿」，
            不放开源协议、反馈群、赞赏码那一套。 */
-        /* 版本检测：打开面板就自己去问一次仓库的最新发布标签，不再让用户
-           自己去发布页看（以前这一页只有本地版本号，等于「自己跟自己比」）。 */
-        '<div class="section"></div>' +
-        '<div class="set-group" id="about-check">' +
-        '<div class="set-row static"><span class="k">' + window.I18n.t("最新版本") + '</span>' +
-        '<span class="v" id="about-latest">' + window.I18n.t("正在检测…") + '</span></div>' +
-        '</div>' +
+        /* 版本检测（按用户要求改回「安静」）：
+           面板打开时照旧去问一次最新发布，但**默认什么都不显示** ——
+           已是最新版就没有任何多出来的行，更不会出现「正在检测…」这种
+           占位字。只有真检出比本地新的版本，才连同分隔线一起显形。 */
+        '<div class="section" id="about-check-sec" hidden></div>' +
+        '<div class="set-group" id="about-check" hidden></div>' +
         '<div class="set-group" style="margin-top:10px">' +
         '<button class="set-row" id="about-repo">' +
         '<span class="ico">' + window.icon('mark-github', 16) + '</span>' +

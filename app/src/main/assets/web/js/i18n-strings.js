@@ -207,6 +207,7 @@
     "评论 {path} 第 {n} 行": "Comment on {path}, line {n}",
     "命中 {n} 行": "{n} matching lines",
     "{n} 个文件": "{n} files",
+    "检测更新失败，点此重试": "Update check failed — tap to retry",
     "最新版本": "Latest version",
     "正在检测…": "Checking…",
     "检测失败": "Check failed",

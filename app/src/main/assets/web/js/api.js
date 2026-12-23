@@ -1322,6 +1322,10 @@
             /* ② 还是失败：按通道表轮流换通道重试；全试过仍失败就停手并复位 */
             .catch(function (e2) {
               if (!isNetError(e2)) throw e1;
+              /* opts.official：这条请求只认官方域名，不许落到代理通道上。
+                 关于页的版本检测就属于这种 —— 通道可能回缓存旧数据，
+                 拿它和本地版本比会误报「有新版本」。 */
+              if (opts.official) throw e1;
               return channelFailover(url, e1, function (u) { return attempt(u, true); });
             });
         });
@@ -1705,7 +1709,7 @@
      * 拿输出的哈希对「设置 → 关于 → 源码指纹」里显示的那串，
      * 一致就说明手上的包确实来自这份源码。
      */
-    SRC_SHA256: '0488421ebd5359d679c2d06771d27b02fe67a3e43045063caca454675c266ecd'
+    SRC_SHA256: '0445756f5d81569712d8157ba741910fd6a2868329d7850c66dacd54bb2d0ab6'
   };
 
   window.API = API;
