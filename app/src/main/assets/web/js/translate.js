@@ -2077,9 +2077,15 @@
    *   .repo-desc    —— 仓库首页那句简介
    *   .profile-bio  —— 个人主页简介
    *   .repo-blurb   —— 探索页 / 搜索结果等「仓库列表」条目里那行简介
+   *   .tr-body      —— 行式列表里**由用户写的正文**：议题 / PR 标题、
+   *                   活动流里别人发版的说明摘要。这些不是界面文案，
+   *                   是别人写的字，和 README 一样该翻。
    * 其余一律不碰：翻译是给「读内容」用的，不是给界面做本地化用的。
+   *
+   * 之所以单独开一个 .tr-body 而不是复用 .repo-blurb：.repo-blurb 的语义是
+   * 「仓库简介」，把它挂到议题标题上，以后谁按类名找仓库简介都会找错。
    * ------------------------------------------------------------------ */
-  var CONTENT_SEL = '.md, .repo-desc, .profile-bio, .repo-blurb';
+  var CONTENT_SEL = '.md, .repo-desc, .profile-bio, .repo-blurb, .tr-body';
 
   function inContent(p) {
     if (!p) return false;
@@ -2089,7 +2095,7 @@
       if (p.getAttribute) {
         var cn = ' ' + (p.className || '') + ' ';
         if (cn.indexOf(' md ') >= 0 || cn.indexOf(' repo-desc ') >= 0 ||
-            cn.indexOf(' profile-bio ') >= 0) return true;
+            cn.indexOf(' profile-bio ') >= 0 || cn.indexOf(' tr-body ') >= 0) return true;
       }
       p = p.parentElement;
     }

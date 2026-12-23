@@ -402,6 +402,11 @@
         /* 仓库卡片走全局委托（app.js 里 data-goto / data-p 那一套），
            议题行用的是自己绑的 onclick，这里都不用再逐个接 */
         bindEvents(host);
+        /* 首页是原地 innerHTML 重建的（不走 Router），翻译模块拿不到
+           pushState / hashchange 任何一个信号，只剩 MutationObserver 那 260ms
+           兜底 —— 于是「刚进首页，仓库简介还是英文」。这一声招呼让缓存里的
+           中文立刻回来，新段也马上进常规流程。 */
+        touchTran(host);
       }).catch(function (e) {
         if (epoch !== window.Router.viewEpoch) return;
         host.innerHTML = UI.errorBox(e);
@@ -520,7 +525,9 @@
     return '<button class="list-row" data-go="/' + U.esc(repo) + '/' + (isPR ? 'pull/' : 'issues/') + i.number + '">' +
       '<span style="margin-top:2px;color:var(--success)">' +
       window.icon(isPR ? 'git-pull-request' : 'issue-opened', 16) + '</span>' +
-      '<span class="row-main"><span class="row-title">' + U.esc(i.title) + '</span>' +
+      /* tr-body：议题标题是别人写的字，该翻；下面那行 repo #N · 多久前
+         是元信息（仓库名和数字翻了只会更难认），保持原样。 */
+      '<span class="row-main"><span class="row-title tr-body">' + U.esc(i.title) + '</span>' +
       '<span class="row-desc">' + U.esc(repo) + ' #' + i.number + ' · ' + U.timeAgo(i.updated_at) + '</span></span>' +
       (i.comments ? '<span class="row-meta" style="flex:none">' + window.icon('comment', 12) + i.comments + '</span>' : '') +
       '</button>';
@@ -640,11 +647,11 @@
       case 'IssuesEvent': iconName = 'issue-opened';
         head = whoHtml + ' ' + (p.action === 'closed' ? window.I18n.t('关闭') : p.action === 'reopened' ? window.I18n.t('重新打开') : window.I18n.t('创建')) + window.I18n.t(" 议题 ") +
           '<a href="#/' + U.esc(repo) + '/issues/' + (p.issue && p.issue.number) + '">#' + (p.issue && p.issue.number) + '</a> 于 ' + repoHtml;
-        if (p.issue) extra = '<div class="muted" style="margin-top:4px">' + U.esc(U.excerpt ? window.MD.excerpt(p.issue.title, 90) : p.issue.title) + '</div>';
+        if (p.issue) extra = '<div class="muted tr-body" style="margin-top:4px">' + U.esc(U.excerpt ? window.MD.excerpt(p.issue.title, 90) : p.issue.title) + '</div>';
         break;
       case 'IssueCommentEvent': iconName = 'comment';
         head = whoHtml + window.I18n.t(" 评论了议题 ") + '<a href="#/' + U.esc(repo) + '/issues/' + (p.issue && p.issue.number) + '">#' + (p.issue && p.issue.number) + '</a> 于 ' + repoHtml;
-        if (p.comment) extra = '<div class="muted" style="margin-top:4px">' + U.esc(window.MD.excerpt(p.comment.body, 110)) + '</div>';
+        if (p.comment) extra = '<div class="muted tr-body" style="margin-top:4px">' + U.esc(window.MD.excerpt(p.comment.body, 110)) + '</div>';
         break;
       case 'PullRequestEvent': iconName = p.payload ? 'git-pull-request' : 'git-pull-request';
         var pr = p.pull_request || {};
@@ -2304,6 +2311,8 @@
       '" class="mono">' + U.esc(tag) + '</a>';
     /* 仓库名指向**仓库**，标签指向**这个版本**：一行里两处链接各管一件事，
        想进仓库还是想看这个版本的说明，看手指落在哪半边。 */
+    /* 第二行是仓库简介（简介为空才退回 release name）。挂 repo-blurb，
+       翻译模块才认得这行是正文 —— 活动流里一半的信息量都在这行。 */
     var desc = rp.description ? U.esc(window.MD.excerpt(rp.description, 110))
       : (rel.name && rel.name !== tag ? U.esc(window.MD.excerpt(rel.name, 110)) : '');
     return {
@@ -2312,7 +2321,7 @@
       html: '<div class="event"><div class="event-ico">' + window.icon('tag', 16) + '</div>' +
         '<div class="event-body"><div><a href="#/' + U.esc(rp.full_name) + '">' +
         U.esc(rp.full_name) + '</a> ' + window.I18n.t("发布了 ") + tagHtml + '</div>' +
-        (desc ? '<div class="muted" style="margin-top:4px">' + desc + '</div>' : '') +
+        (desc ? '<div class="muted repo-blurb" style="margin-top:4px">' + desc + '</div>' : '') +
         '<div class="when">' + U.timeAgo(rel.published_at || rel.created_at) + '</div></div></div>'
     };
   }
@@ -2798,6 +2807,9 @@
       }
       box.innerHTML = html;
       bindEvents(box);
+      /* 活动流同样是原地重建：发版说明、仓库简介、议题摘要都要能立刻翻。
+         放在 bindEvents 之后 —— 翻译只改文本节点，不会碰事件绑定。 */
+      touchTran(box);
       /* 公告行是外链：站内没有对应路由，交给系统浏览器 */
       UI.$$('[data-web]', box).forEach(function (el) {
         el.onclick = function (ev) {
@@ -2865,11 +2877,12 @@
             return '<button class="list-row" data-go="/' + U.esc(repo) + '/' + (isPR ? 'pull/' : 'issues/') + i.number + '">' +
               '<span style="margin-top:2px;color:' + (i.state === 'open' ? 'var(--success)' : 'var(--done)') + '">' +
               window.icon(isPR ? 'git-pull-request' : (i.state === 'open' ? 'issue-opened' : 'issue-closed'), 16) + '</span>' +
-              '<span class="row-main"><span class="row-title">' + U.esc(i.title) + '</span>' +
+              '<span class="row-main"><span class="row-title tr-body">' + U.esc(i.title) + '</span>' +
               '<span class="row-desc">' + U.esc(repo) + ' #' + i.number + ' · ' + U.timeAgo(i.updated_at) + '</span>' +
               (i.comments ? '<span class="row-meta"><span>' + window.icon('comment', 12) + i.comments + '</span></span>' : '') + '</span></button>';
           }).join('') + '</div>';
           bindRepoCards(box);
+          touchTran(box);
         }).catch(function (e) { UI.$('#mlist', host).innerHTML = UI.errorBox(e); });
       }
     };

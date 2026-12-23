@@ -2326,7 +2326,7 @@
     return '<button class="list-row" data-go="/' + U.esc(repo.full_name) + '/' + num + '">' +
       '<span style="margin-top:2px;color:' + (isPR ? (it.merged ? 'var(--done)' : it.state === 'open' ? 'var(--success)' : 'var(--danger)') : (it.state === 'open' ? 'var(--success)' : 'var(--done)')) + '">' +
       window.icon(isPR ? (it.merged ? 'git-merge' : it.draft ? 'git-pull-request-draft' : 'git-pull-request') : (it.state === 'open' ? 'issue-opened' : 'issue-closed'), 16) + '</span>' +
-      '<span class="row-main"><span class="row-title">' + U.esc(it.title) + '</span>' +
+      '<span class="row-main"><span class="row-title tr-body">' + U.esc(it.title) + '</span>' +
       '<span class="row-desc">#' + it.number + ' ' + (it.state === 'open' ? window.I18n.t('由') : window.I18n.t('由')) + ' ' + U.esc((it.user && it.user.login) || '') + ' ' + (it.state === 'open' ? window.I18n.t('创建于') : window.I18n.t('创建于')) + ' ' + U.timeAgo(it.created_at) + '</span>' +
       (it.labels && it.labels.length ? '<span class="rowflex wrap mt8">' + it.labels.map(function (l) {
         return '<span class="label" style="' + U.labelStyle(l.color) + '">' + U.esc(l.name) + '</span>';
