@@ -1068,9 +1068,15 @@ html[data-theme="dark"] .toast { background: #30363d; }
 /* ============ 事件流 ============ */
 .event { display: flex; gap: 10px; padding: 12px 14px; border-bottom: 1px solid var(--border-muted); background: var(--bg); }
 .event-ico { flex: none; width: 28px; display: flex; justify-content: center; color: var(--fg-muted); }
-.event-body { flex: 1; min-width: 0; font-size: calc(13px * var(--ui-scale, 1)); }
+.event-body { flex: 1; min-width: 0; font-size: calc(14px * var(--ui-scale, 1)); }
 .event-body .who { font-weight: 600; }
 .event-body .what { color: var(--fg-muted); }
+/* 活动流字号对齐「我的仓库」列表：第一行 14px（与仓库名 .row-title 同号，
+   单行的条目也就落在这一档），第二行简介 / 摘要 13px（与 .row-desc 同号）,
+   时间戳仍是 12px，跟仓库卡片的 .row-meta 一致。 */
+.event-body .muted,
+.event-body .repo-blurb,
+.event-body .tr-body { font-size: calc(13px * var(--ui-scale, 1)); }
 .event-body .when { color: var(--fg-subtle); font-size: calc(12px * var(--ui-scale, 1)); margin-top: 2px; }
 .event-commits { margin-top: 6px; border-left: 2px solid var(--border); padding-left: 10px; }
 .event-commit { font-family: var(--mono); font-size: calc(12px * var(--ui-scale, 1)); color: var(--fg-muted); padding: 2px 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

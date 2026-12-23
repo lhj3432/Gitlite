@@ -651,7 +651,7 @@ public class MainActivity extends Activity {
                             + "官方签名：" + SignCheck.officialCertSha256().substring(0, 16) + "…")
                     .setCancelable(false)
                     .setPositiveButton("去下载官方版", (dlg, which) -> {
-                        openExternal("https://github.com/lhj3432/Gitlite/releases/tag/v1.2.40");
+                        openExternal("https://github.com/lhj3432/Gitlite/releases/tag/v1.2.41");
                         finish();
                     })
                     .setNegativeButton("退出", (dlg, which) -> finish())
