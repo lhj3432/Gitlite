@@ -531,8 +531,23 @@
             if (lid) {
               btn.onclick = function () {
                 if (SL.listsOf(full).indexOf(lid) >= 0) {
+                  var wasLast = SL.listsOf(full).length <= 1;
                   SL.removeRepo(lid, full);
-                  UI.toast(window.I18n.t("已移出收藏夹"));
+                  /* 最后一个勾就别再说「已移出收藏夹」了 —— 紧接着要取消 Star，
+                     两条提示叠在一起只会让人以为动了两次 */
+                  if (!wasLast) UI.toast(window.I18n.t("已移出收藏夹"));
+                  /* 勾全点掉了：这个仓库不再属于任何收藏夹。收藏夹就是 Star
+                     列表，所以这一步顺带取消 Star —— 否则会留下「一个列表都
+                     没进、星还亮着」的状态，用户下次看只会觉得没取消干净。
+                     面板同时关掉：继续留着，再点某个列表就又变回「在列表里
+                     却没 Star」，等于把刚修掉的分叉重新造一遍。 */
+                  if (SL.listsOf(full).length === 0 && window.RepoStar && window.RepoStar.unstar) {
+                    close();
+                    window.RepoStar.unstar(repo, null, window.I18n.t("已取消 Star，并从收藏夹移除"))
+                      .catch(function () { });
+                    if (onDone) onDone();
+                    return;
+                  }
                 } else {
                   SL.addRepo(lid, repo);
                   UI.toast(window.I18n.t("已加入收藏夹"));

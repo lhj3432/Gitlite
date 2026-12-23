@@ -354,7 +354,12 @@
     return 'default';
   }
   function paintFlags(host) {
+    host = host || document;    /* 从别的页面（收藏夹面板）取消 Star 时没有 host，按 id 全局找 */
     var st = UI.$('#star-txt', host), wt = UI.$('#watch-txt', host), wi = UI.$('#watch-ico', host);
+    /* 星星图标也要换：以前只改文字，取消后按钮还亮着实心星，看着像没取消掉 */
+    var sb = UI.$('#btn-star', host);
+    if (sb && st) sb.innerHTML = window.icon(state.starred ? 'star-fill' : 'star', 15) +
+      '<span id="star-txt">' + (state.starred ? window.I18n.t('已 Star') : 'Star') + '</span>';
     if (st) st.textContent = state.starred ? window.I18n.t('已 Star') : 'Star';
     if (wt) wt.textContent = state.watchMode === 'all' ? window.I18n.t('已关注')
       : state.watchMode === 'release' ? window.I18n.t('仅发布')
@@ -394,7 +399,46 @@
    *  - 已经 Star：取消 Star，并把它从所有列表和收藏名单里摘掉。只取消
    *    Star 却留在列表里，会留下「列表里躺着一个仓库、点进去显示未 Star」
    *    的怪状态 —— 收藏夹和 Star 在用户眼里是同一件事。
+   *
+   * 取消那一段抽成 unstar()，因为「收藏夹面板把勾全点掉」也要走同一条路。
    */
+  /**
+   * 取消 Star 的唯一实现：DELETE + 从所有收藏夹列表摘干净。
+   *
+   * 两处入口共用它 —— 仓库页的星按钮，以及「加入收藏夹」面板里把勾全点掉时
+   * 的自动取消。以前只有按钮里有这段，别处想取消 Star 只能自己再抄一遍，
+   * 抄出来的版本迟早和按钮不一致。
+   *
+   * host 可以不传（从别的页面调）：不传就只动数据、发提示，不画按钮。
+   */
+  function unstar(repo, host, msg) {
+    var full = repo.full_name;
+    return window.API.del('/user/starred/' + full).then(function () {
+      if (!state.repo || state.repo.full_name === full) { state.starred = false; paintFlags(host); }
+      repo.stargazers_count = Math.max(0, (repo.stargazers_count || 0) - 1);
+      /* 顺手从收藏夹摘干净；摘到东西就说清楚，别让人以为只是取消了 Star */
+      var removed = 0;
+      try { if (window.StarLists && window.StarLists.purge) removed = window.StarLists.purge(full); } catch (e) { }
+      if (host) touchRepoActivity(repo, host);
+      /* msg 由调用方给：从收藏夹面板过来时，那句「并已移出收藏夹」是这一动作
+         的直接后果，purge 却已经数不到东西了（勾是自己点的），所以由它自己说 */
+      UI.toast(msg || (removed
+        ? window.I18n.t('已取消 Star，并从收藏夹移除')
+        : window.I18n.t('已取消 Star')));
+      return true;
+    }).catch(function (e) {
+      /* 本来就没 Star 过（404）也算取消成功 —— 从收藏夹面板过来的场景里，
+         这个仓库可能压根没 Star 过，那就别报「操作失败」吓人 */
+      if (e && (e.status === 404 || e.notFound)) {
+        if (!state.repo || state.repo.full_name === full) { state.starred = false; paintFlags(host); }
+        if (host) UI.toast(window.I18n.t('已取消 Star'));
+        return true;
+      }
+      UI.toast(window.I18n.t('操作失败：') + e.message);
+      throw e;
+    });
+  }
+
   function toggleStar(repo, host) {
     if (!window.Session.isLogin) return UI.toast(window.I18n.t('请先登录'));
     var full = repo.full_name;
@@ -410,25 +454,11 @@
       }).catch(function (e) { UI.toast(window.I18n.t('操作失败：') + e.message); });
       return;
     }
-    window.API.del('/user/starred/' + full).then(function () {
-      state.starred = false; paintFlags(host);
-      repo.stargazers_count = Math.max(0, (repo.stargazers_count || 0) - 1);
-      /* 顺手从收藏夹摘干净；摘到东西就说清楚，别让人以为只是取消了 Star */
-      var removed = 0;
-      try { if (window.StarLists && window.StarLists.purge) removed = window.StarLists.purge(full); } catch (e) { }
-      touchRepoActivity(repo, host);
-      UI.toast(removed
-        ? window.I18n.t('已取消 Star，并从收藏夹移除')
-        : window.I18n.t('已取消 Star'));
-    }).catch(function (e) {
-      /* 本来就没 Star 过（404）也算取消成功 */
-      if (e && (e.status === 404 || e.notFound)) {
-        state.starred = false; paintFlags(host);
-        UI.toast(window.I18n.t('已取消 Star')); return;
-      }
-      UI.toast(window.I18n.t('操作失败：') + e.message);
-    });
+    unstar(repo, host);
   }
+
+  /* 给别的页面用（收藏夹面板勾选清空时自动取消 Star） */
+  window.RepoStar = { unstar: unstar };
   /**
    * 关注菜单 —— 对齐网页版 Watch 按钮的下拉菜单。
    *

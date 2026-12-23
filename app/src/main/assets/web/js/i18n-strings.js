@@ -1585,6 +1585,7 @@
     "排序：": "Sort: ",
     "提交 ": "Committed ",
     "收藏夹": "Favorites",
+    "全部收藏": "All favorites",
     "改权限": "Change permission",
     "文件 ": "File ",
     "新版 ": "New version ",

@@ -461,7 +461,10 @@ var ed = UI.$('#edit', host);
           { key: 'created', label: window.I18n.t("最近 Star") },
           { key: 'count', label: window.I18n.t('Star 数') }
         ], 'updated') +
-        UI.seg('fseg', [{ key: 'all', label: window.I18n.t('全部') }, { key: 'fav', label: window.I18n.t("收藏夹") }], 'all') +
+        /* 只有一个按钮：点一下只看「收了进收藏夹的那些」，再点回全部 Star。
+           以前这里是「全部 / 收藏夹」两个，左边那个其实就等于本页默认状态，
+           白占一格；而「全部收藏」才是真正想看的那份名单。 */
+        UI.seg('fseg', [{ key: 'fav', label: window.I18n.t('全部收藏') }], '') +
       '</div>' +
       /* 收藏夹里的分类隔层：切到「收藏夹」才出现（apply 里控制显隐）。
          全部收藏 / 各列表 / ＋新建，一排横滑 chips，样式全部复用 app.css。 */
@@ -849,10 +852,11 @@ var ed = UI.$('#edit', host);
 
     UI.$$('#fseg button', box).forEach(function (btn) {
       btn.onclick = function () {
-        UI.$$('#fseg button', box).forEach(function (x) { x.classList.remove('active'); });
-        btn.classList.add('active');
-        onlyFav = btn.getAttribute('data-v') === 'fav';
-        /* 重按「收藏夹」= 从某个隔层回到全部收藏 */
+        /* 单按钮开关：亮着 = 只看收藏夹里的（默认全部收藏，点某个列表名可收窄），
+           灭掉 = 回到全部 Star。不再有「全部」那个按钮。 */
+        onlyFav = !onlyFav;
+        btn.classList.toggle('active', onlyFav);
+        /* 每次打开都从「全部收藏」开始，别停在上次收窄的那个列表里 */
         if (onlyFav) curList = '';
         if (raw.length) apply(); else load();
       };
