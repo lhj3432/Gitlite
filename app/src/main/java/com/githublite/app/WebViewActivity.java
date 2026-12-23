@@ -119,16 +119,7 @@ public class WebViewActivity extends Activity {
         root.addView(bar, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(2)));
 
-        // 埋点三：应用内浏览器也要过一遍（它是 JS 桥之外的另一个入口）
-        Guard.Result g = Guard.verify(this);
-        if (!g.ok) {
-            App.sBrokenRing = g.brokenRing;
-            App.sBrokenDetail = g.detail;
-            App.sBrokenCode = g.code;
-            App.goBlocked(this);
-            finish();
-            return;
-        }
+        /* 防护链已整体删除：应用内浏览器不再做篡改判定。 */
 
         // ---- WebView ----
         /* 整套配置收在 makeWebView() 里：渲染进程被回收之后要按同一套规格

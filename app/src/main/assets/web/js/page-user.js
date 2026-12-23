@@ -104,7 +104,7 @@
 var ed = UI.$('#edit', host);
         if (ed) ed.onclick = function () {
           var url = 'https://github.com/settings/profile';
-          window.NativeBridge && NativeBridge.openExternal ? NativeBridge.openExternal(url) : window.open(url, '_blank');
+          window.openWeb(url);
         };
         var fb = UI.$('#follow', host);
         if (fb) {
@@ -134,7 +134,7 @@ var ed = UI.$('#edit', host);
               { icon: 'copy', label: window.I18n.t("复制主页链接"), key: 'copy' }
             ]).then(function (k) {
               var url = u.html_url;
-              if (k === 'web') NativeBridge.openExternal ? NativeBridge.openExternal(url) : window.open(url, '_blank');
+              if (k === 'web') window.openWeb(url);
               if (k === 'share') NativeBridge.share ? NativeBridge.share(url, login) : UI.copy(url, window.I18n.t('已复制'));
               if (k === 'copy') UI.copy(url, window.I18n.t('已复制'));
             });
@@ -1284,7 +1284,7 @@ var ed = UI.$('#edit', host);
               if (k === 'edit') return editGist(g);
               if (k === 'del') return deleteGist(ctx.id);
               if (k === 'star') window.API.put('/gists/' + ctx.id + '/star', {}).then(function () { UI.toast(window.I18n.t('已 Star')); }).catch(function (e) { UI.toast(window.I18n.t("已 Star 或失败")); });
-              if (k === 'web') NativeBridge.openExternal ? NativeBridge.openExternal(g.html_url) : window.open(g.html_url, '_blank');
+              if (k === 'web') window.openWeb(g.html_url);
               if (k === 'share') NativeBridge.share ? NativeBridge.share(g.html_url, g.description || 'Gist') : UI.copy(g.html_url);
               if (k === 'clone') UI.copy(g.git_pull_url, window.I18n.t('已复制'));
             });
@@ -1424,9 +1424,7 @@ var ed = UI.$('#edit', host);
             window.I18n.t("打开上传页")).then(function (ok) {
             if (!ok) return;
             var url = 'https://github.com/settings/profile';
-            if (window.openWeb) window.openWeb(url, window.I18n.t('更换头像'));
-            else if (window.NativeBridge && NativeBridge.openExternal) NativeBridge.openExternal(url);
-            else window.open(url, '_blank');
+            window.openWeb(url, window.I18n.t('更换头像'));
           });
         };
       };
@@ -1659,9 +1657,7 @@ var ed = UI.$('#edit', host);
         var av = root.querySelector('#ep_avatar');
         if (av) av.onclick = function () {
           var url = 'https://github.com/settings/profile';
-          if (window.openWeb) window.openWeb(url, window.I18n.t('更换头像'));
-          else if (window.NativeBridge && NativeBridge.openExternal) NativeBridge.openExternal(url);
-          else window.open(url, '_blank');
+          window.openWeb(url, window.I18n.t('更换头像'));
         };
 
         root.querySelector('[data-no]').onclick = function () { close(); };
@@ -2246,7 +2242,16 @@ var ed = UI.$('#edit', host);
   }
 
   function quota(host) {
-    window.API.rateLimit().then(function (r) {
+    /* GraphQL 点数：另一套配额（按「点」算，5000 点/小时），REST 的
+       /rate_limit 里看不到它，只能问 GraphQL 自己。未登录时跳过 ——
+       GraphQL 本来就要令牌。 */
+    var gqlP = window.Session && Session.token
+      ? window.API.graphql('query{rateLimit{limit remaining resetAt cost}}')
+          .then(function (d) { return (d && d.rateLimit) || null; })
+          .catch(function () { return null; })
+      : Promise.resolve(null);
+    Promise.all([window.API.rateLimit(), gqlP]).then(function (both) {
+      var r = both[0], g = both[1];
       /* 官方 /rate_limit 同时给 rate（主接口）和 resources.core，两者一般一样；
          以前只读 .rate，一旦那个字段缺失（或代理层裁过响应）就只弹一句
          「无法获取配额」，面板连标题都不出 —— 用户看到的是「点了没反应」。
@@ -2261,7 +2266,13 @@ var ed = UI.$('#edit', host);
           '<span style="position:absolute;left:0;top:0;bottom:0;width:' + (d.remaining / d.limit * 100) + '%;background:var(--success)"></span></div>' +
           '<div class="tiny muted">重置时间：' + new Date(d.reset * 1000).toLocaleString() + '</div>' +
           '</div>' +
-          '<div class="muted tiny" style="padding:0 4px">未登录时每小时 60 次；登录后提升至每小时 5000 次。搜索接口另有独立配额。</div>'
+          (g ? '<div class="card" style="padding:14px;margin-top:10px">' +
+            '<div class="rowflex" style="justify-content:space-between"><span>GraphQL 点数</span><b>' + g.remaining + ' / ' + g.limit + '</b></div>' +
+            '<div class="skel" style="height:6px;margin:10px 0;border-radius:3px;position:relative;overflow:hidden">' +
+            '<span style="position:absolute;left:0;top:0;bottom:0;width:' + (g.limit ? (g.remaining / g.limit * 100) : 0) + '%;background:var(--attention)"></span></div>' +
+            '<div class="tiny muted">重置时间：' + (g.resetAt ? new Date(g.resetAt).toLocaleString() : '—') + '　本次查询花费 ' + (g.cost || 0) + ' 点</div>' +
+            '</div>' : '') +
+          '<div class="muted tiny" style="padding:0 4px">未登录时每小时 60 次；登录后提升至每小时 5000 次。搜索接口另有独立配额，GraphQL 按「点」另算。</div>'
       });
     });
   }
@@ -2386,8 +2397,7 @@ var ed = UI.$('#edit', host);
       dl.onclick = function () {
         if (!isApk) {
           UI.closeSheet();
-          if (window.NativeBridge && NativeBridge.openExternal) NativeBridge.openExternal(url);
-          else window.open(url, '_blank');
+          window.openWeb(url);
           return;
         }
         /* 下载走统一入口：成功/失败的提示、桥上降级都在 api.js 里 */

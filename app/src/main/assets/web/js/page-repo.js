@@ -500,7 +500,7 @@
 
   function openSubscriptionPage(repo) {
     var url = 'https://github.com/' + repo.full_name + '/subscription';
-    if (window.NativeBridge && NativeBridge.openExternal) return NativeBridge.openExternal(url);
+    return window.openWeb(url);
     window.open(url, '_blank');
   }
 
@@ -765,7 +765,7 @@
       { icon: 'share-android', label: window.I18n.t("分享仓库"), key: 'share' }
     ]).then(function (k) {
       if (!k) return;
-      if (k === 'web') return window.NativeBridge && NativeBridge.openExternal ? NativeBridge.openExternal(repo.html_url) : window.open(repo.html_url, '_blank');
+      if (k === 'web') return window.openWeb(repo.html_url);
       if (k === 'share') return window.NativeBridge && NativeBridge.share ? NativeBridge.share(repo.html_url, repo.full_name) : UI.copy(repo.html_url, window.I18n.t('链接已复制'));
       if (k === 'analytics') return analyticsMenu(repo);
       if (k === 'starlists') return window.StarLists ? window.StarLists.picker(repo) : UI.toast(window.I18n.t("列表功能加载失败"));
@@ -1167,11 +1167,7 @@
       return;
     }
     /* 没有原生下载能力时（网页里调试、或桥上缺方法）退回浏览器打开 raw 地址 */
-    if (window.NativeBridge && typeof window.NativeBridge.openExternal === 'function') {
-      window.NativeBridge.openExternal(rawUrl);
-    } else {
-      window.open(rawUrl, '_blank');
-    }
+    window.openWeb(rawUrl);
   }
 
   function bindFileLongPress(repo, ref, entries, box) {
@@ -1887,8 +1883,7 @@
         window.Native.downloadFile(url, name);
         return;
       }
-      if (window.NativeBridge && NativeBridge.openExternal) NativeBridge.openExternal(url);
-      else window.open(url, '_blank');
+      window.openWeb(url);
     }
     /* 分享这个文件的网页地址 */
     function doShare() {
@@ -2754,8 +2749,7 @@
       if (k === 'del') return deleteRun(full, runId, after);
       if (k === 'web') {
         var u = 'https://github.com/' + full + '/actions/runs/' + runId;
-        if (window.NativeBridge && NativeBridge.openExternal) NativeBridge.openExternal(u);
-        else window.open(u, '_blank');
+        window.openWeb(u);
       }
     });
   }
@@ -6127,7 +6121,7 @@
     };
 
     UI.$('#s-web', box).onclick = function () {
-      openWeb(repo.html_url + '/settings');
+      window.openWeb(repo.html_url + '/settings');
     };
 
     var saveBtn = UI.$('#s-save', box);
@@ -6337,14 +6331,8 @@
       '<span class="v">' + U.esc(v) + '</span></div>';
   }
 
-  /** 统一的「在浏览器打开」：优先内置浏览器 */
-  function openWeb(url, title) {
-    if (window.Native && window.Native.openInApp) return window.Native.openInApp(url, title || 'GitHub');
-    if (window.NativeBridge && NativeBridge.openInApp) return NativeBridge.openInApp(url, title || 'GitHub');
-    if (window.NativeBridge && NativeBridge.openExternal) return NativeBridge.openExternal(url);
-    window.open(url, '_blank');
-  }
-  window.openWeb = openWeb;
+  /* 「在浏览器打开」的唯一实现已经搬到 api.js 的 window.openWeb：
+     这里不再留第二份，避免同一个链接在不同页面跳出不同行为。 */
 
   /* ============ 编辑器预览（样式与旧版完全一致，只保留加速） ============
    *

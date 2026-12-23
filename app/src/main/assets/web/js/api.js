@@ -772,6 +772,28 @@
   };
   window.Native = Native;
 
+  /**
+   * 统一外链入口（全应用唯一实现）：应用内浏览器优先。
+   *
+   * 以前每个页面各写一份「openExternal ? openExternal : window.open」，
+   * 结果是同一个链接在不同页面行为不一样：有的跳出去，有的留在应用里。
+   * 现在只留这一个 —— 想要系统浏览器的地方显式调用 openExternal。
+   *
+   * @param url   目标地址（http/https/mailto 都行，原生那边自己判断）
+   * @param title 内置浏览器标题栏文案
+   */
+  window.openWeb = function (url, title) {
+    if (!url) return;
+    if (window.Native && typeof window.Native.openInApp === 'function') {
+      window.Native.openInApp(url, title || 'GitHub');
+      return;
+    }
+    if (window.NativeBridge && typeof window.NativeBridge.openInApp === 'function') {
+      try { window.NativeBridge.openInApp(url, title || 'GitHub'); return; } catch (e) { }
+    }
+    window.open(url, '_blank');
+  };
+
   /* ---------- 设置 / 本地存储 ---------- */
   var SETTINGS_KEY = 'gh_settings';
   var defaults = {
@@ -1213,6 +1235,13 @@
     e.status = res.status;
     e.data = data;
     e.rateLimited = res.status === 403 && (!data || /rate limit/i.test(msg) || (res.headers && res.headers['x-ratelimit-remaining'] === '0'));
+    /* 重置时刻（epoch 秒 → 毫秒）：界面据此显示「N 秒后可重试」的倒计时，
+       而不是丢一句「频率已达上限」让用户自己掐表。搜索接口另有独立配额，
+       它回的也是这两个头。 */
+    if (e.rateLimited && res.headers) {
+      var rs = +res.headers['x-ratelimit-reset'] || 0;
+      if (rs > 0) e.resetAt = rs * 1000;
+    }
     if (res.status === 401) e.unauthorized = true;
     if (res.status === 404) e.notFound = true;
     return e;
@@ -1230,6 +1259,35 @@
     for (var i = 0, n = keys.length - CACHE_MAX; i < n; i++) delete cache[keys[i]];
   }
   var inflight = Object.create(null);
+  /* 后台再验证的去重表：同一 ckey 同时只跑一条，避免快速来回切页时叠请求 */
+  var warmBusy = Object.create(null);
+  /**
+   * 用缓存里的 ETag 做一次静默的条件请求。
+   *
+   * 只在「缓存命中且带 etag」时调用，写完缓存就结束，不通知任何页面 ——
+   * 页面这一帧已经用旧数据画好了，半路替换 DOM 会造成闪烁与滚动跳动。
+   */
+  function warmCache(ckey, url, headers, hit) {
+    if (warmBusy[ckey]) return;
+    warmBusy[ckey] = true;
+    var h = {};
+    for (var k in headers) h[k] = headers[k];
+    h['If-None-Match'] = hit.etag;
+    transport('GET', url, null, h).then(function (res) {
+      if (res.status === 304) { hit.t = Date.now(); return; }
+      if (res.status < 200 || res.status >= 300) return;
+      var data = parseJSON(res);
+      if (data === null) return;
+      cachePut(ckey, {
+        t: Date.now(),
+        v: { data: data, status: res.status, body: res.body,
+             link: parseLink(res.headers.link || res.headers.Link), headers: res.headers },
+        etag: res.headers.etag || res.headers.ETag || hit.etag
+      });
+    }).catch(function () {
+      /* 后台失败就失败：用户看的是缓存，不该因此弹任何东西 */
+    }).then(function () { delete warmBusy[ckey]; });
+  }
 
   /* 搜索接口的响应缓存时间。
    *
@@ -1277,6 +1335,13 @@
     /* revalidate：缓存只当 ETag 载体，每次都要真问一次（拿到 304 就是免费）。
        给「必须实时、但内容常常没变」的接口用，比如未读角标。 */
     if (hit && !opts.revalidate && Date.now() - hit.t < (opts.cache || 30000)) {
+      /* 命中就立刻返回（首帧不等网络），同时**在后台问一次**：
+         带 If-None-Match 的条件请求，304 不计入配额、也不回正文。
+         拿到 200 就把缓存换成新体 —— 这一次仍用旧的（不为几帧延迟买单），
+         下一次进同一个列表拿到的就是最新的。
+         这样「缓存 TTL」只决定「多快能看见」，不再决定「内容有多旧」。 */
+      /* 10 秒内刚验证过的不再问：来回切页时命中多次缓存，不该变成多次请求 */
+      if (hit.etag && !opts.__bg && Date.now() - hit.t > 10000) warmCache(ckey, url, headers, hit);
       return Promise.resolve(hit.v);
     }
     if (isGet && inflight[ckey] && opts.dedupe !== false) return inflight[ckey];
@@ -1752,7 +1817,7 @@
      * 拿输出的哈希对「设置 → 关于 → 源码指纹」里显示的那串，
      * 一致就说明手上的包确实来自这份源码。
      */
-    SRC_SHA256: 'f76ee6772dd1ac93d9ed91c91dc6290e48afc912a7b4ca17f3a565c1bea1189c'
+    SRC_SHA256: '9b28f5029b06ad2546137ca740475e5174d2f2a7f9620bf679fe1f956b47f35e'
   };
 
   window.API = API;
@@ -1787,6 +1852,16 @@
       return String(s === undefined || s === null ? '' : s)
         .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
         .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+    },
+    /* 头像缩略：GitHub 的 avatars CDN 支持 ?s= 指定边长，默认给的是 460px。
+       列表里 24px 的头像也去下 460px，一屏二十个就是几 MB —— 按 2 倍屏
+       取边（最多 460）能省下七成以上流量。私有图片（private-user-images）
+       带 jwt 签名，参数一动签名就失效，只能原样返回。 */
+    avSrc: function (url, px) {
+      var u = String(url || '');
+      if (!u || u.indexOf('avatars.githubusercontent.com') < 0) return u;
+      var n = Math.min(460, Math.max(32, Math.round(px || 64)));
+      return u + (u.indexOf('?') >= 0 ? '&' : '?') + 's=' + n;
     },
     num: function (n) {
       if (n === undefined || n === null) return '0';

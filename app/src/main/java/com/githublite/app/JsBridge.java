@@ -166,13 +166,6 @@ public class JsBridge {
         }
     }
 
-    /** 当前账号的 login；内置令牌或未登录返回空串 */
-    @JavascriptInterface
-    public String getCurrentLogin() {
-        String v = SecurePrefs.get(activity, CURRENT_KEY, "");
-        return v == null ? "" : v;
-    }
-
     /**
      * 加入或更新一个账号。同一个 login 视为同一个账号，覆盖旧记录。
      * 不在这里切过去 —— 登录成功时调用方自己决定是否切换，
@@ -1297,22 +1290,6 @@ public class JsBridge {
     /* ---------------- GitHub 通知的后台轮询 ---------------- */
 
     /**
-     * 后台通知提醒是否开启（默认开）。
-     *
-     * 为什么需要：GitHub 不会把通知推给第三方 App，只能 App 定时去问。
-     * 这里把开关交给用户 —— 有人就是不想要系统通知。
-     */
-    @JavascriptInterface
-    public boolean notifWatchEnabled() {
-        try { return NotifWatchReceiver.isEnabled(activity); } catch (Throwable ignored) { return true; }
-    }
-
-    @JavascriptInterface
-    public void setNotifWatch(boolean on) {
-        try { NotifWatchReceiver.setEnabled(activity, on); } catch (Throwable ignored) { }
-    }
-
-    /**
      * 立刻检查一次 GitHub 通知（不等待下一轮）。
      *
      * 给「通知页下拉刷新」用 —— 让用户能当场验证后台提醒到底有没有在工作，
@@ -1321,12 +1298,6 @@ public class JsBridge {
     @JavascriptInterface
     public void checkNotificationsNow() {
         try { NotifWatchReceiver.checkNow(activity); } catch (Throwable ignored) { }
-    }
-
-    /** 上次后台检查的时间戳（0 = 从没检查过），给设置页显示 */
-    @JavascriptInterface
-    public long notifWatchLastCheck() {
-        try { return NotifWatchReceiver.lastCheck(activity); } catch (Throwable ignored) { return 0; }
     }
 
     /* ---------------- 令牌 ---------------- */
@@ -1395,37 +1366,6 @@ public class JsBridge {
             ClipboardManager cm = (ClipboardManager) activity.getSystemService(Context.CLIPBOARD_SERVICE);
             if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("hub", text));
         });
-    }
-
-    /**
-     * 读系统剪贴板。
-     *
-     * 用在「两步验证器」的导入上：很多网站只给一串密钥、给不了能扫的二维码，
-     * 用户唯一的办法是复制过来粘进去。少一次「自己找地方粘贴」的折腾。
-     *
-     * Android 10+ 对剪贴板读取有隐私限制：仅当应用处于前台（有窗口焦点）时
-     * 才拿得到内容，后台读会返回空 —— 这是系统行为，不是这里能绕过的。
-     * 所以拿不到就返回空串，前端会退回到让用户手动粘贴，不会卡住。
-     */
-    @JavascriptInterface
-    public String getClipboard() {
-        try {
-            ClipboardManager cm = (ClipboardManager) activity.getSystemService(Context.CLIPBOARD_SERVICE);
-            if (cm == null || !cm.hasPrimaryClip()) return "";
-            ClipData clip = cm.getPrimaryClip();
-            if (clip == null || clip.getItemCount() == 0) return "";
-            CharSequence text = clip.getItemAt(0).coerceToText(activity);
-            return text == null ? "" : text.toString();
-        } catch (Throwable t) {
-            Diag.caught(Diag.NATIVE, t);
-            return "";
-        }
-    }
-
-    /** 当前 App 是否在前台（通知只在后台出现，前台不打扰） */
-    @JavascriptInterface
-    public boolean isAppForeground() {
-        return App.sForeground;
     }
 
     @JavascriptInterface
@@ -1894,8 +1834,10 @@ public class JsBridge {
                 java.util.Map<String, String> h = new java.util.HashMap<>();
                 h.put("Accept", accept);       /* 不带令牌 */
                 Http.RawResponse r = Http.requestRaw("GET", murl, h);
-                if (ok200(r)) return r;
+                if (ok200(r)) { noteChannelOk(murl); return r; }
+                noteChannelFail(murl);
             } catch (Throwable ignored) {
+                noteChannelFail(murl);
             }
         }
         return direct;
@@ -3578,6 +3520,8 @@ public class JsBridge {
                     Toast.LENGTH_LONG).show());
             return;
         }
+        /* 当前这条刚失败：记账，连续三次就把它在候选链里摘掉十分钟 */
+        noteChannelFail(t.urls.get(Math.min(t.idx, t.urls.size() - 1)));
         Diag.n(Diag.ALGO, "下载换道：" + t.channel() + " → 下一条（共 " + t.urls.size() + " 条）");
         t.idx++;
         t.slowStrikes = 0;
@@ -4119,16 +4063,19 @@ public class JsBridge {
             } catch (Throwable t) {
                 reason = t.getMessage() == null ? "连不上" : t.getMessage();
                 usedChannel = DownloadChannels.channelKey(cand);
+                noteChannelFail(cand);
                 st.done = 0;
                 continue;
             }
-            if (n <= 0) { reason = "内容是空的"; continue; }
+            if (n <= 0) { reason = "内容是空的"; noteChannelFail(cand); continue; }
             /* 免费代理偶尔会「200 + 一张 HTML 错误页」。大小对不上很难查，
                但文件头骗不了人 —— 认不出来的当这条通道失败，换下一条。 */
             if (!looksLikeFile(tmp, name)) {
                 reason = "通道返回的不是文件（多半是代理的错误页）";
+                noteChannelFail(cand);
                 continue;
             }
+            noteChannelOk(cand);
             /*
               要装的话，趁文件还在**私有缓存**里先拷一份给安装器。
               不能等落盘之后再去 Download/ 目录读 —— Android 10+ 分区存储下
@@ -4369,6 +4316,21 @@ public class JsBridge {
     private static final String KEY_ADVICE_OFF = "advice_off";
     /** 用户手动指定的下载通道；空 = 自动 */
     private static final String KEY_CH_PREF = "ch_pref";
+    /** 通道策略：auto（镜像优先）/ officialFirst（官方优先）/ official（只走官方） */
+    private static final String KEY_DL_POLICY = "dl_policy";
+    /** 同一条镜像通道连续失败几次就不再排进候选链 */
+    private static final int DL_FAIL_MAX = 3;
+    /** 剔除后多久复活（毫秒）：十分钟足够越过一次网络抖动 */
+    private static final long DL_COOL_MS = 10 * 60 * 1000L;
+    /** 下载失败账的锁：这几笔账在静态方法里读写（单文件兜底下载是静态的），
+     *  不能借用实例上的 probeLock。 */
+    private static final Object DL_LOCK = new Object();
+    /** 下载失败计数（按通道 key） */
+    private static final java.util.Map<String, Integer> dlFailCount =
+            new java.util.concurrent.ConcurrentHashMap<>();
+    /** 通道冷却截止时间（毫秒时间戳） */
+    private static final java.util.Map<String, Long> dlCoolUntil =
+            new java.util.concurrent.ConcurrentHashMap<>();
 
     /** 记录下载任务，便于完成后提示安装 APK / 卡住时换道重下 */
     private final java.util.Map<Long, DlTask> downloads = new java.util.concurrent.ConcurrentHashMap<>();
@@ -5142,6 +5104,103 @@ public class JsBridge {
         savePreferredChannel("");
     }
 
+    /** 通道策略；未设过 = auto（与 1.2.x 的历史行为一致） */
+    private String readDlPolicy() {
+        try {
+            String v = activity.getSharedPreferences(PREF_DL, Context.MODE_PRIVATE)
+                    .getString(KEY_DL_POLICY, "");
+            if (DownloadChannels.POLICY_OFFICIAL.equals(v)
+                    || DownloadChannels.POLICY_OFFICIAL_FIRST.equals(v)) return v;
+        } catch (Throwable t) {
+            Diag.caught(Diag.NATIVE, t);
+        }
+        return DownloadChannels.POLICY_AUTO;
+    }
+
+    @JavascriptInterface
+    public String getDownloadPolicy() {
+        return readDlPolicy();
+    }
+
+    /** 切换通道策略：auto / officialFirst / official，其它值一律落回 auto */
+    @JavascriptInterface
+    public boolean setDownloadPolicy(String policy) {
+        final String v = DownloadChannels.POLICY_OFFICIAL.equals(policy)
+                || DownloadChannels.POLICY_OFFICIAL_FIRST.equals(policy)
+                ? policy : DownloadChannels.POLICY_AUTO;
+        try {
+            activity.getSharedPreferences(PREF_DL, Context.MODE_PRIVATE)
+                    .edit().putString(KEY_DL_POLICY, v).apply();
+            return true;
+        } catch (Throwable t) {
+            Diag.caught(Diag.NATIVE, t);
+            return false;
+        }
+    }
+
+    /**
+     * 记一条「这条通道刚在真实下载里失败了」。
+     *
+     * <p>探活（probeState）只在「通道面板」打开时才跑，用户不点就不测；可
+     * 实际下载每次都会给出最诚实的判断 —— 连不上、404、返回 HTML 错误页。
+     * 这份证据以前用完就扔，死链下次还得再挨个耗一遍超时。现在折进一张
+     * 按时间过期的表：连续 {@link #DL_FAIL_MAX} 次进冷却 {@link #DL_COOL_MS}，
+     * 冷却期内 {@link #candidateUrls} 直接不排它，到点自动复活。
+     *
+     * <p>用时间而不是轮次：探活不跑的时候没人来递减计数器，按轮次冷却会
+     * 永久卡死。直连不参与 —— 它是最后的安全网，剔掉就彻底没路可走。
+     */
+    private static void noteChannelFail(String url) {
+        try {
+            final String key = DownloadChannels.channelKey(url);
+            if (key == null || DownloadChannels.DIRECT.equals(key)) return;
+            synchronized (DL_LOCK) {
+                int f = (dlFailCount.get(key) == null ? 0 : dlFailCount.get(key)) + 1;
+                if (f >= DL_FAIL_MAX) {
+                    dlFailCount.put(key, 0);
+                    dlCoolUntil.put(key, System.currentTimeMillis() + DL_COOL_MS);
+                    Diag.n(Diag.ALGO, "通道连续 " + DL_FAIL_MAX + " 次失败，冷却 "
+                            + (DL_COOL_MS / 60000) + " 分钟：" + key);
+                } else {
+                    dlFailCount.put(key, f);
+                }
+            }
+        } catch (Throwable t) {
+            Diag.caught(Diag.ALGO, t);
+        }
+    }
+
+    /** 下载成功一条，就把它的失败计数清零（活过一次就说明链路是通的） */
+    private static void noteChannelOk(String url) {
+        try {
+            final String key = DownloadChannels.channelKey(url);
+            if (key == null) return;
+            synchronized (DL_LOCK) {
+                dlFailCount.remove(key);
+                dlCoolUntil.remove(key);
+            }
+        } catch (Throwable ignored) { }
+    }
+
+    /** 这条通道是否在下载冷却期（冷却期内不排进候选链） */
+    private boolean channelCooling(String url) {
+        try {
+            final String key = DownloadChannels.channelKey(url);
+            if (key == null) return false;
+            synchronized (DL_LOCK) {
+                Long until = dlCoolUntil.get(key);
+                if (until == null) return false;
+                if (until <= System.currentTimeMillis()) {
+                    dlCoolUntil.remove(key);
+                    return false;
+                }
+                return true;
+            }
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
     /** 用户指定的通道 key；空 = 自动（按通道清单的固定顺序） */
     private String readPreferredChannel() {
         try {
@@ -5661,6 +5720,24 @@ public class JsBridge {
         return o;
     }
 
+    /**
+     * 摘掉冷却中的镜像通道。
+     *
+     * <p>直连永远留着：它是最后的安全网，哪怕某次失败过也不能删，
+     * 否则「所有通道都不可用」会直接变成「没有任何地址可试」。
+     * 摘完一条不剩时，直连自己就是那条候选。
+     */
+    private List<String> dropCooling(List<String> c) {
+        if (c == null || c.size() <= 1) return c;
+        List<String> keep = new ArrayList<>();
+        for (String u : c) {
+            if (DownloadChannels.DIRECT.equals(DownloadChannels.channelKey(u)) || !channelCooling(u)) {
+                keep.add(u);
+            }
+        }
+        return keep.isEmpty() ? c : keep;
+    }
+
     /** "https://ghfast.top/" -> "ghfast.top" */
     private static String hostOf(String mirrorPrefix) {
         try {
@@ -5683,7 +5760,9 @@ public class JsBridge {
      * 哪个通道」的落点。没挑过（自动）就保持固定顺序。
      */
     private List<String> candidateUrls(String url, boolean allowMirror) {
-        List<String> c = DownloadChannels.candidates(url, allowMirror);
+        /* 策略决定镜像与直连的先后；冷却中的通道先摘掉再说 */
+        List<String> c = DownloadChannels.candidates(url, allowMirror, readDlPolicy());
+        c = dropCooling(c);
         String pref = readPreferredChannel();
         if (pref == null || pref.isEmpty() || c.size() <= 1) return c;
 
@@ -6609,34 +6688,6 @@ public class JsBridge {
     }
 
     /**
-     * 诊断：把磁盘和内存两边的情况都摊出来。
-     *
-     * 加它是因为「历史记不住」排查了好几轮都没找到 —— 根因在运行时
-     * （apply 异步 + 装自己被杀进程），静态看代码完全正常。与其继续猜，
-     * 不如让 App 自己把真相说出来：磁盘上到底有几条、内存里几条、
-     * 最后一次写入是什么时候。
-     */
-    @JavascriptInterface
-    public String downloadHistoryDiag() {
-        synchronized (dlHistory) {
-            try {
-                String disk = activity.getSharedPreferences(PREF_DL, Context.MODE_PRIVATE)
-                        .getString(SP_DL_HISTORY, "[]");
-                int diskN = 0;
-                try { diskN = new org.json.JSONArray(disk).length(); } catch (Throwable ignored) { }
-                org.json.JSONObject o = new org.json.JSONObject();
-                o.put("diskCount", diskN);
-                o.put("diskBytes", disk == null ? 0 : disk.length());
-                o.put("memCount", dlHistory.length());
-                o.put("max", HISTORY_MAX);
-                return o.toString();
-            } catch (Throwable ignored) {
-                return "{}";
-            }
-        }
-    }
-
-    /**
      * 落盘。
      *
      * ⚠️⚠️ 必须用 commit()（同步），不能用 apply()（异步）。
@@ -7196,28 +7247,6 @@ public class JsBridge {
             · 万一以后还想开回来，改一行就行
         */
         return false;
-    }
-
-    /**
-     * 立刻同步一次再返回（进页面时用，不等 10 秒节流）。
-     *
-     * 页面刚打开时用户最想看到「现在磁盘上有什么」，等 10 秒会以为坏了。
-     */
-    @JavascriptInterface
-    public String downloadHistoryNow() {
-        String out;
-        synchronized (dlHistory) {
-            loadHistoryLocked();
-            /* 先把磁盘上真实存在的文件补回来（syncWithDiskLocked），
-               再剔除「uri 死了、路径也找不到」的那几条 —— 两步确认，
-               所以这里敢跳过节流：用户是主动打开页面的，他要的就是
-               「现在磁盘上有什么」。
-               例行轮询（downloadHistory）仍然走带节流的那条。 */
-            syncWithDiskLocked(true);
-            if (pruneMissingNow() > 0) saveHistoryLocked();
-            out = dlHistory.toString();
-        }
-        return out;
     }
 
     /**
@@ -8456,25 +8485,5 @@ public class JsBridge {
 
     /** 停放的安装包还在不在。 */
 
-
-    /**
-     * 立刻核对一遍下载历史：本地文件已经不在的，记录也清掉。
-     *
-     * 用在「用户在文件管理器里删了文件，App 里还留着记录」这个场景。
-     * 平时 downloadHistory() 会自己核对，但有 5 秒节流，而且有一条
-     * 安全网会拦 —— 所以给个手动入口，让用户可以当场核一次。
-     *
-     * @return 清掉了几条
-     */
-    @JavascriptInterface
-    public int pruneDownloadHistory() {
-        try {
-            int n = pruneMissingNow();
-            return n;
-        } catch (Throwable t) {
-            Diag.caught(Diag.NATIVE, t);
-            return 0;
-        }
-    }
 
 }

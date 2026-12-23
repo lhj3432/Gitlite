@@ -249,7 +249,7 @@
                 '<button class="btn mt12" id="opendev">打开 ' + U.esc(e.verify || 'github.com/login/device') + '</button>' +
                 '<div class="muted tiny mt12">完成后请重新点击「开始授权」。错误信息：' + U.esc(e.message || '') + '</div></div>';
               if (e.verify) UI.$('#opendev').onclick = function () {
-                window.NativeBridge && NativeBridge.openExternal ? NativeBridge.openExternal(e.verify) : window.open(e.verify, '_blank');
+                window.openWeb(e.verify);
               };
             });
         };
@@ -602,7 +602,9 @@
       var box = UI.$('#pubfeed', host);
       if (box) box.innerHTML = '<div class="empty">' + window.icon('alert', 36) +
         '<div class="t">加载失败</div>' +
-        '<div class="d">' + (e.rateLimited ? ' 未登录时接口频率限制较严，登录后可正常使用。' : '请检查网络后重试。') + '</div>' +
+        '<div class="d">' + (e.rateLimited
+          ? (UI.rateSpan && e.resetAt ? UI.rateSpan(e) : '未登录时接口频率限制较严，登录后可正常使用。')
+          : '请检查网络后重试。') + '</div>' +
         '<button class="btn mt12" id="hotretry">重试</button></div>';
       var rb = box && UI.$('#hotretry', box);
       if (rb) rb.onclick = function () { loadHotRepos(host); };
@@ -2321,9 +2323,31 @@
       .replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;/g, "'").trim();
   }
 
-  /** GitHub Changelog（公告）。取不到就空着，别影响其它几类。 */
+  /**
+   * GitHub Changelog（公告）。
+   *
+   * 这是全应用唯一还要出 GitHub 官方域名、且**不由 api.js 管**的请求：
+   * 它拉的是 github.blog 的 RSS，没有配额、没有 ETag 可用（走的是
+   * Http.requestRaw 那条裸通道）。以前每次进探索页都真拉一遍几万字节，
+   * 失败了还会在活动流里空一行。
+   *
+   * 现在改成 6 小时长缓存 + 失败静默：
+   *   · 缓存里有且未过期 → 直接用，连请求都不发；
+   *   · 过期了去拉，成功了替换缓存；
+   *   · 拉失败 → 退回上次的缓存（哪怕已过期），没有缓存就当这一分类为空。
+   * 公告的内容按天在变，6 小时完全够新，也不影响「30 天窗口」的口径。
+   */
+  var ANNOUNCE_KEY = 'changelog_feed';
+  var ANNOUNCE_TTL = 6 * 60 * 60 * 1000;
+
   function fetchAnnouncements() {
     var url = 'https://github.blog/changelog/feed/';
+    var stored = null;
+    try { stored = window.Store ? window.Store.getJSON(ANNOUNCE_KEY, null) : null; } catch (e) {
+     }
+    if (stored && stored.t && stored.items && Date.now() - stored.t < ANNOUNCE_TTL) {
+      return Promise.resolve(stored.items);
+    }
     var p;
     if (window.Native && window.Native.has && window.Native.has()) {
       p = window.Native.http('GET', url, null, {});
@@ -2334,7 +2358,8 @@
     }
     return p.then(function (res) {
       var xml = (res && (res.body || res.text)) || '';
-      if (!xml || xml.indexOf('<item') < 0) return [];
+      /* 拉回来不是 RSS（代理错误页 / 空体）→ 有旧缓存就用旧的，没有就空着 */
+      if (!xml || xml.indexOf('<item') < 0) return (stored && stored.items) || [];
       var out = [], re = /<item[^>]*>([\s\S]*?)<\/item>/gi, m;
       var since = Date.now() - OWN_WINDOW;
       while ((m = re.exec(xml)) && out.length < 8) {
@@ -2353,7 +2378,16 @@
             '<div class="when">' + U.timeAgo(date) + ' · GitHub Changelog</div></div></div>'
         });
       }
+      /* 缓存的是已经过完 30 天窗口的那几条：6 小时后重新拉时窗口会重新计算，
+         差这几小时不影响判断，省下的是一次几万字节的请求。 */
+      try {
+        if (window.Store) window.Store.setJSON(ANNOUNCE_KEY, { t: Date.now(), items: out });
+      } catch (e) {
+     }
       return out;
+    }).catch(function () {
+      /* 网络层直接抛（断网、DNS 挂）也不能让整条活动流跟着失败 */
+      return (stored && stored.items) || [];
     });
   }
 
@@ -2979,8 +3013,7 @@
         el.onclick = function (ev) {
           ev.preventDefault();
           var u = el.getAttribute('data-web');
-          if (window.NativeBridge && window.NativeBridge.openExternal) window.NativeBridge.openExternal(u);
-          else window.open(u, '_blank');
+          window.openWeb(u);
         };
       });
     }
@@ -3141,8 +3174,13 @@
   window.needLogin = needLogin;
 
   UI.errorBox = function (e) {
+    /* 限流时给倒计时（UI.rateSpan 里那个 [data-rate] 由全局 ticker 每秒刷新），
+       其余按 401 / 网络两类给话术。 */
+    var hint = e.rateLimited
+      ? (UI.rateSpan ? UI.rateSpan(e) : 'API 调用频率已达上限，登录可提升到 5000 次/小时。')
+      : e.status === 401 ? '令牌无效，请重新登录。' : '请检查网络后下拉重试。';
     return '<div class="empty">' + window.icon('alert', 36) + '<div class="t">' + U.esc(e.message || '加载失败') + '</div>' +
-      '<div class="d">' + (e.rateLimited ? 'API 调用频率已达上限，登录可提升到 5000 次/小时。' : e.status === 401 ? '令牌无效，请重新登录。' : '请检查网络后下拉重试。') + '</div>' +
+      '<div class="d">' + hint + '</div>' +
       '<button class="btn mt12" onclick="window.Router.reload()">重试</button></div>';
   };
 })();

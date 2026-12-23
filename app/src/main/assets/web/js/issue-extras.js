@@ -37,7 +37,6 @@
   ];
 
   function t(s) { return window.I18n.t(s); }
-  function esc(s) { return U.esc(String(s == null ? '' : s)); }
   function toast(s) { try { UI.toast(t(s)); } catch (e) {
      } }
   function reload() { try { window.Router.reload(); } catch (e) {
@@ -111,9 +110,9 @@
     UI.sheet({
       title: t('编辑议题'), full: true,
       body: '<div class="field"><label>' + t('标题') + '</label>' +
-        '<input class="input" id="ie-t" value="' + esc(it.title) + '"></div>' +
+        '<input class="input" id="ie-t" value="' + U.esc(it.title) + '"></div>' +
         '<div class="field"><label>' + t('正文（Markdown）') + '</label>' +
-        '<textarea class="textarea" id="ie-b" style="min-height:220px">' + esc(it.body || '') + '</textarea></div>',
+        '<textarea class="textarea" id="ie-b" style="min-height:220px">' + U.esc(it.body || '') + '</textarea></div>',
       foot: '<button class="btn" data-no>取消</button><button class="btn primary" data-yes>保存</button>',
       onMount: function () {
         root.querySelector('[data-no]').onclick = function () { UI.closeSheet(); };
@@ -164,8 +163,8 @@
         title: t('管理指派人'),
         body: '<div class="list">' + users.map(function (u) {
           var on = cur.indexOf(u.login) >= 0;
-          return '<button class="list-row" data-a="' + esc(u.login) + '" data-on="' + (on ? 1 : 0) + '">' +
-            '<span class="row-main"><span class="row-title">' + esc(u.login) + '</span></span>' +
+          return '<button class="list-row" data-a="' + U.esc(u.login) + '" data-on="' + (on ? 1 : 0) + '">' +
+            '<span class="row-main"><span class="row-title">' + U.esc(u.login) + '</span></span>' +
             '<span class="row-side" data-ck style="color:var(--accent)">' + (on ? window.icon('check', 18) : '') + '</span></button>';
         }).join('') + '</div>',
         foot: '<button class="btn" data-no>取消</button><button class="btn primary" data-yes>保存</button>',
@@ -210,8 +209,8 @@
         title: t('批量设置标签'),
         body: '<div class="list">' + ls.map(function (l) {
           var on = cur.indexOf(l.name) >= 0;
-          return '<button class="list-row" data-l="' + esc(l.name) + '" data-on="' + (on ? 1 : 0) + '">' +
-            '<span class="label" style="' + U.labelStyle(l.color) + '">' + esc(l.name) + '</span>' +
+          return '<button class="list-row" data-l="' + U.esc(l.name) + '" data-on="' + (on ? 1 : 0) + '">' +
+            '<span class="label" style="' + U.labelStyle(l.color) + '">' + U.esc(l.name) + '</span>' +
             '<span class="row-side" data-ck style="color:var(--accent)">' + (on ? window.icon('check', 18) : '') + '</span></button>';
         }).join('') + '</div>',
         foot: '<button class="btn" data-no>取消</button><button class="btn primary" data-yes>保存</button>',
@@ -395,9 +394,9 @@
     var root = document.getElementById('sheet-root');
     UI.sheet({
       title: t('从评论新建议题'), full: true,
-      body: '<div class="field"><label>' + t('标题') + '</label><input class="input" id="ie-ft" value="' + esc(title) + '"></div>' +
+      body: '<div class="field"><label>' + t('标题') + '</label><input class="input" id="ie-ft" value="' + U.esc(title) + '"></div>' +
         '<div class="field"><label>' + t('正文') + '</label><textarea class="textarea" id="ie-fb" style="min-height:200px">' +
-        esc(quote + '\n\n' + t('来自') + ' ' + (who ? '@' + who + ' ' : '') + t('在') + ' #' + n + t(' 的评论：') + ' https://github.com/' + full + '/issues/' + n) +
+        U.esc(quote + '\n\n' + t('来自') + ' ' + (who ? '@' + who + ' ' : '') + t('在') + ' #' + n + t(' 的评论：') + ' https://github.com/' + full + '/issues/' + n) +
         '</textarea></div>',
       foot: '<button class="btn" data-no>取消</button><button class="btn primary" data-yes>创建议题</button>',
       onMount: function () {
@@ -453,8 +452,8 @@
           a.map(function (x) {
             var num = x.number || x.issue_number || x.id;
             var ttl = x.title || ('#' + num);
-            return '<button class="list-row" data-goto="' + esc(String(num)) + '"><span class="row-main">' +
-              '<span class="row-title">#' + esc(String(num)) + ' ' + esc(ttl) + '</span></span>' +
+            return '<button class="list-row" data-goto="' + U.esc(String(num)) + '"><span class="row-main">' +
+              '<span class="row-title">#' + U.esc(String(num)) + ' ' + U.esc(ttl) + '</span></span>' +
               window.icon('chevron-right', 15) + '</button>';
           }).join('');
       }
@@ -720,13 +719,13 @@
 
   function renderSidebar(slot, full, n, it) {
     var chips = [];
-    chips.push('<span class="chip">' + window.icon(it.state === 'open' ? 'issue-opened' : 'issue-closed', 13) + esc(stateLine(it)) + '</span>');
+    chips.push('<span class="chip">' + window.icon(it.state === 'open' ? 'issue-opened' : 'issue-closed', 13) + U.esc(stateLine(it)) + '</span>');
     if (it.locked) chips.push('<span class="chip">' + window.icon('lock', 13) + t('会话已锁定') +
-      (it.active_lock_reason ? ' · ' + esc(it.active_lock_reason) : '') + '</span>');
+      (it.active_lock_reason ? ' · ' + U.esc(it.active_lock_reason) : '') + '</span>');
     if (it.pinned) chips.push('<span class="chip">' + window.icon('pin', 13) + t('已置顶') + '</span>');
-    if (it.milestone) chips.push('<span class="chip">' + window.icon('milestone', 13) + esc(it.milestone.title) + '</span>');
+    if (it.milestone) chips.push('<span class="chip">' + window.icon('milestone', 13) + U.esc(it.milestone.title) + '</span>');
     (it.assignees || []).forEach(function (a) {
-      chips.push('<span class="chip">' + window.icon('person', 13) + esc(a.login) + '</span>');
+      chips.push('<span class="chip">' + window.icon('person', 13) + U.esc(a.login) + '</span>');
     });
     slot.innerHTML = '<div class="rowflex wrap" style="gap:6px;padding:2px 12px 10px">' + chips.join('') + '</div>' +
       '<div id="ie-rel" class="rowflex wrap" style="gap:6px;padding:0 12px 10px"></div>';
@@ -763,7 +762,7 @@
     function chip(ico, label, go) {
       var b = document.createElement('button');
       b.className = 'chip';
-      b.innerHTML = window.icon(ico, 13) + esc(label);
+      b.innerHTML = window.icon(ico, 13) + U.esc(label);
       b.onclick = function () { try { window.Router.go(go); } catch (e) {
      } };
       return b;

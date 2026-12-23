@@ -11,8 +11,8 @@
  *      界面上的按钮、统计数字、列表元信息一概不碰（见 CONTENT_SEL）
  *   2. 段内先做掩码：行内代码、链接、@提及、#编号、commit sha、版本号、
  *      文件路径换成占位符再送翻，回来原样塞回；占位符丢了就不落地这一段
- *   3. 分批送到免费引擎：Bing → MyMemory → DeepL API → 设备端（有道和 DeepL
- *      已停用，见各自引擎上的 retired 说明），哪个能用用哪个，也可手动指定
+ *   3. 分批送给官方引擎：设备端 → MyMemory → DeepL API（要 Key）→ 自定义，
+ *      哪个能用用哪个，也可手动指定
  *   4. 流式上屏：批量引擎按 chunk、逐条引擎（设备端 / DeepL / MyMemory）
  *      按条回调，译出一段就换一段，不等整批跑完
  *   5. 只改文本节点的 nodeValue，不动 DOM 结构 —— 所以点击、长按、下拉刷新
@@ -119,12 +119,8 @@
   /* 同时进行的批次数。以前这个值定义了却没用上，组并发是写死的 3 ——
    * 两边不一致，改常量的人以为自己调了并发，其实一点没变。现在接上。
    *
-   * 3 对没有名额池的引擎（微软 / Google / MyMemory）是合适的：它们靠这个
-   * 值压住突发。对有道却是白白挨一刀 —— 有道自己有全局名额池
-   * （youdaoAcquire，上限 12），组并发压到 3 就等于把池子饿着：
-   * 一篇 51 组的 README 要排 17 波，实测整篇收工 2448ms，
-   * 放开到 6 之后 1726ms（再往上没有收益，池子才是真正的闸门）。
-   * 所以组并发改由引擎自己报（见 ENGINES.youdao.parallel）。 */
+   * 3 是给没有名额池的引擎（设备端 / MyMemory / DeepL API）留的保守值：
+   * 它们靠这个值压住突发。引擎可以自己覆盖（见 ENGINES.*.parallel）。 */
   var BATCH_PARALLEL = 3;             // 同时进行的批次数（引擎可以覆盖）
   /* 首屏竞速：最靠近视口的那几组，同时交给两个引擎，谁先回用谁。
    *
@@ -321,7 +317,7 @@
    * 「这条请求重发一次也无所谓，你可以复用长连接、也可以发现连接死了就换新的再来一遍」。
    *
    * 为什么值得为它多此一举 —— 翻译以前慢得离谱的真正原因不在引擎：
-   * aidemo.youdao.com 是个 HTTP/1.1 的服务，响应头里明明白白写着
+   * 翻译走的那家是 HTTP/1.1 服务，响应头里明明白白写着
    * Connection: keep-alive，可是 Http.java 里那句
    *     reusable = isGet && body == null
    * 只有 GET 能进连接池；翻译偏偏是 POST，于是**每个译文请求都要重开一次 TLS 握手**。
@@ -446,6 +442,11 @@
         })]);
       };
       return withTimeout(T.create({ sourceLanguage: src, targetLanguage: tgt }))
+        .catch(function (e) {
+          /* 手动点名的引擎同样会碰上「缺语言包」，这时候最需要一句人话 */
+          if (/not ?supported|unavailable|language|pack/i.test(String(e && e.message))) onDeviceNoPack = true;
+          throw e;
+        })
         .then(function (tr) {
           if (tr && tr.ready) return withTimeout(tr.ready).then(function () { return tr; });
           return tr;
@@ -464,505 +465,6 @@
     }
   };
 
-  /* --- 1. 微软 Edge 免费翻译 —— 已停用 ---
-   * 微软已经关掉了 Edge 浏览器翻译的公开令牌接口：
-   * https://edge.microsoft.com/translate/auth 现在直接返回 404，
-   * 拿不到 JWT 就调不动 api-edge 翻译接口 —— 所以真机上选中它是「HTTP 404」，
-   * 这不是代码写错了，是官方把免费门关了（同类工具如 Read Frog、pyVideoTrans
-   * 也在同一时间报一样的 404）。
-   * 实现留着、但从自动探测和手动选择里摘掉，免得你选中它只看到 404。
-   * 哪天微软重新开放，把下面这行 retired 改成 false 就回来了。 */
-  var edgeJwt = { v: '', t: 0 };
-  function edgeAuth() {
-    if (edgeJwt.v && Date.now() - edgeJwt.t < 8 * 60 * 1000) return Promise.resolve(edgeJwt.v);
-    // JWT 有有效期（约 10 分钟），缓存 8 分钟，过期静默重取
-    return request('GET', 'https://edge.microsoft.com/translate/auth', null, {})
-      .then(function (t) {
-        t = String(t || '').trim();
-        if (!t) throw new Error(window.I18n.t("取不到 Edge 令牌"));
-        edgeJwt = { v: t, t: Date.now() };
-        return t;
-      });
-  }
-  ENGINES.edge = {
-    label: window.I18n.t("微软 Edge（免费）"),
-    batch: true,
-    retired: true,                                   // 见上方说明：官方接口已 404
-    retiredWhy: window.I18n.t("已关闭免费接口，不再可用"),
-    translate: function (texts) {
-      return edgeAuth().then(function (jwt) {
-        var url = 'https://api-edge.cognitive.microsofttranslator.com/translate?api-version=3.0&to=' +
-          encodeURIComponent(TO) + (FROM ? '&from=' + encodeURIComponent(FROM) : '');
-        var body = JSON.stringify(texts.map(function (t) { return { Text: t }; }));
-        return request('POST', url, body, {
-          'Authorization': 'Bearer ' + jwt,
-          'Content-Type': 'application/json'
-        }).then(function (s) {
-          var arr = JSON.parse(s);
-          if (!Array.isArray(arr) || arr.length !== texts.length) throw new Error(window.I18n.t("返回结构不符"));
-          return arr.map(function (it, i) {
-            var t = it && it.translations && it.translations[0] && it.translations[0].text;
-            return t || texts[i];
-          });
-        });
-      });
-    }
-  };
-
-  /* --- Google 免费翻译（gtx 端点）已移除 ---
-   *
-   * 它需要海外网络：国内不是「慢」，而是每个请求都要等一次连接超时，
-   * 15 秒的 timeout 足以把整页拖垮；而它在自动协作池里本来就不参与，
-   * 实际只在海外用户手选时才用得上。按用户要求整条删除 ——
-   * 代码、菜单项、默认顺序、短名一起清掉，不留半截。
-   *
-   * 需要海外引擎的用户仍可用 DeepL API（自带 Key）或自定义接口。
-   */
-
-  /* --- 3. 有道翻译（aidemo 演示接口：国内直连、无需 key） ---
-   * 速度的关键在这里：aidemo 对换行拼批**原样保留换行**（实测进几行出几行），
-   * 所以能一次带十几段走一个请求。
-   *
-   * 单条请求的两个硬上限：实测 16 行仍成功、20 行报 103（内容过长），
-   * 行数取 12 留余量；字符上限 800 会在行数之前先兜住长句。
-   *
-   * 失败的 chunk **绝不退回逐条**（那会让频率雪崩），而是对半拆小再试；
-   * 拆到单行还失败就放弃，保持原文交给重试循环。
-   *
-   * ================= 限流模型（真机外实测，2026-09）=================
-   * 同样 13 个「8 行拼批」请求，四种发法对着测：
-   *
-   *   一次性并发 13 个       →   261ms   13/13 全成功
-   *   并发 4、波间 150ms     →  1108ms   12/13
-   *   并发 2、波间 300ms     →  2629ms   12/13
-   *   串行、间隔 300ms（旧）→  4639ms    6/13 ← 7 次被限流
-   *
-   * 25 个批次（≈200 段一页）一次性并发：308ms，24/25 成功。
-   *
-   * 结论反直觉但很稳定：**有道不怕并发，怕的是「持续不断地来」**。
-   * 短时间集中发完最安全；把请求摊开慢慢发反而最容易撞 411。
-   *
-   * 旧实现恰好是最吃亏的那种写法：全局一个 `youdaoNextAt` 时间戳，
-   * 每个请求都必须和上一个间隔 300~800ms。它同时踩了两条：
-   *   1) 慢 —— 40 段一页实际网络只要 5×51ms，节流却要收 2.3 秒；
-   *   2) 撞限流 —— 请求被摊到好几秒上，13 批里 7 批被拒，
-   *      那 7 批只能等补翻，用户看到的就是「特别特别慢，还翻不全」。
-   * 更糟的是撞了 411 之后自适应还会把间隔放宽到 1500ms，
-   * 于是更慢、摊得更长、更容易撞 —— 一个恶性循环。
-   *
-   * 现在改成：**并发发出（全局一个名额池）+ 撞限流才歇一下**。
-   * 并发数按实测反馈自适应：连续成功就加大，撞一次就减半并冷却。 */
-  /* 拼批上限到底卡在「行数」还是「字符数」——之前写的是 12 行，
-   * 依据是「16 行 OK、20 行 103」。可那次每行 200 字符（总 4000 字符），
-   * 卡的根本不是行数。这次拿真实接口逐档实测（每行 22 字符）：
-   *   12×22 =  275 字符 OK ｜ 20×22 =  459 OK ｜ 30×22 =  689 OK
-   *   40×18 =  759 OK     ｜ 60×12 =  779 OK ｜ 36×22 =  827 OK
-   *   41×22 =  942 OK     ｜ 46×22 = 1057 → 103 内容过长
-   * 也就是说：**60 行都不报错，1000 字符出头才报错** —— 真正的闸门是
-   * 字符数（约 1000），不是行数。README 的段虽然中位数只有 22 字符，
-   * 12 行却只装走 275 字符，等于每次请求白白浪费四分之三的容量。
-   * 顺便确认过一件事：闸门量的是**原文**长度，不是 URL 编码后的长度
-   * （900 字符、编码后 1270 字节照样 OK），所以按原文卡预算是对的。
-   *
-   * 放宽到 36 行 / 900 字符之后，同一篇 1813 段（实测 6.6 万字符）的 README
-   * 请求数从 154 次降到 98 次 —— 而 6.6 万 / 900 的理论下限是 74 次，
-   * 也就是说已经贴着上限在装了（剩下的差距是每批末尾那几段凑不满的零头）。
-   * 900 而不是 1000，是给中日韩之外的意外留 10% 余量：撞 103 要整批对半拆，
-   * 代价远大于少装 10%。 */
-  /* 实测结论（服务器端真实压测，2026-09-22）：
-   *   有道的限制是**字节数**，不是行数 ——
-   *     总字节 923 装 44 行  -> OK，回来 44 行
-   *     总字节 901 装 22 行  -> OK，回来 22 行
-   *     总字节 1010 装 15 行 -> 103（内容过长）
-   *   也就是说只要总字节压得住，行数多一倍它也吃得下、行数还能严格对齐。
-   *
-   * 以前行数卡 36 是双重误伤：想多装时字节早就不够了（880 字节装短句
-   * 能放 40 行，36 行根本不是瓶颈），等于平白多出一批请求。
-   * 现在行数放宽到 60（只是个“别把单 Request 撑成怪物”的保险），
-   * 真正把关的交给下面的字节上限。 */
-  var YOUDAO_BATCH_LINES = 60;        // 行数保险上限（不是真正的限制，见上）
-  /* 注意这里是字节数、不是字符数，且**不要低于 900**：
-   * 用真实长文档（system-design-primer，1096 段）算过 —— 段落中位 69 字节，
-   * 12~13 段就撑满 900，行数上限 36 / 60 两边都不会被碰到，
-   * 真正决定请求数的一直是这个字节上限。曾经试过压到 880「求稳」，
-   * 结果每包少装 20 字节，同样的文档反倒多出 4 个请求（127 -> 131）。
-   * 900 以下纯粹是自己吃亏；1010 以上又会稳定撞 103。 */
-  var YOUDAO_BATCH_CHARS = 900;       // 真实限制：总字节，实测 ~1010 起报 103
-
-  /** 有道数的是**字节**：CJK 一个字 3 字节，用 JS 的 .length 去卡
-   * 会把中日韩混排的批次算小了三倍，结果整批撞 103、再对半拆 —— 白跑一趟。
-   * 这里按 UTF-8 实际字节数算预算，ASCII 段不受影响。 */
-  function bytelen(s) {
-    var n = 0;
-    for (var i = 0; i < s.length; i++) {
-      var c = s.charCodeAt(i);
-      n += c < 0x80 ? 1 : (c < 0x800 ? 2 : 3);
-    }
-    return n;
-  }
-
-  /** 简单的等待（给引擎做节流用） */
-  function sleep(ms) {
-    return new Promise(function (res) { setTimeout(res, ms); });
-  }
-
-  /* 并发是怎么定死的 —— 同一批 300 段、每包 880 字节，只改并发：
-   *     并发  6 -> 24/24 全成功，1.01s（≈298 段/秒）
-   *     并发 10 -> 8/24  成功 <-- 断崖开始
-   *     并发 16 -> 2/24  成功
-   *     并发 24 -> 0/24  成功（全军覆没）
-   * 过 6 之后掉的不是「变慢」而是「直接失败」，失败的还要重排、重发，
-   * 净吞吐反而更低。所以 6 不是保守，是实测出来的甜点：
-   * MAX 就等于起步值，不再往上探。
-   *
-   * 顺带说清「为什么以前觉得有道特别慢」—— 以前这里写着：连续成功就
-   * +2，一路加到 12。按上面那张表，加到 10/12 必然撞 411/429，
-   * 然后又是一路减半、又把冷却翻倍堆到 1500ms，于是整页翻译的大半时间
-   * 都耗在「代码自己给自己罚站」上。引擎本身一次只要 134ms，
-   * 慢的是这套自我惩罚。现在把它拿掉：稳稳跑 6，撞了只短暂让一让。 */
-  var YOUDAO_PAR_MIN = 2;             // 并发下限（真的撞死了才退一步）
-  var YOUDAO_PAR_MAX = 6;             // 并发上限 = 实测甜点，不再加码
-
-  /* ------------------------------------------------------------------
-   * 熔断：这一轮改动的核心，也是「调完参数还是慢」的最后一块拼图
-   *
-   * 之前的处理是「撞一次退一格、冷却 200~800ms 再试」。这套逻辑的前提是
-   * 「限流是一阵一阵的脉冲，忍一下就过去」。把请求打下去看回包，会发现
-   * 完全不是这么回事（下面的数字是同一拨请求的连续时间轴）：
-   *
-   *   第 1~6 个包   -> OK（平均 50~55ms）
-   *   第 7 个包开始 -> 411，再往后连续 84 个全是 411，横跨 14 秒
-   *   411 的回包只要 39ms —— 服务器判你超速这件事它自己毫不费力
-   *
-   * 也就是说：它放进来一小撮，然后**长时间关门**。而 411 来得又快又便宜，
-   * 于是「冷却 800ms 再试一次」的真实效果是：
-   *   · 每 800ms 白送一次失败
-   *   · 让这段 411 期间一直有流量在上面压着
-   *   · 页面上看不到任何新译文，但程序一直在忙
-   * 这就是「感觉特别特别慢」的最后一段解释 —— 它不是慢，是在空转。
-   *
-   * 换成一个标准的熔断器：
-   *   1) 一旦撞到 411/429，立刻**合闸**：接下来的一段时间一个请求都不发
-   *   2) 每次撞就翻倍（2s -> 4s -> 8s），到上限为止；成功若干次才判定风头过去
-   *   3) 连着撞了 N 次还很糟 -> 判定「有道这会儿不能用」，**快速失败**：
-   *      不再占着连接干等，把失败立刻交回上层去换引擎 / 交给重试循环
-   *
-   * 第 3 条尤其重要。否则一页长文档能把请求挂在 15 秒的等待里，用户看到的
-   * 只有「点了翻译、没反应」；快速失败至少能让别的引擎有机会顶上。
-   * ------------------------------------------------------------------ */
-  /* 这两个数字不是拍脑袋来的 —— 拿上面那套「放行一小撮、然后长期关门」的
-   * 服务端形态做过对照模拟（虚时钟，60 秒预算，200 个待翻的包）：
-   *     旧策略（撞一次冷却 200~800ms）：译出 17 段，发出 200 个请求
-   *     合闸 2.5s 起、封顶 10s      ：译出 17 段，发出  26 个请求
-   *     合闸 3s 起、封顶 24s        ：译出 15 段，发出  23 个请求
-   * 看出结论了：中间的这组合得住 —— **产出一样，请求只有八分之一**。
-   * 白送的请求越少，把惩罚拖得越长的可能性就越小；封顶取 10s 而不是 24s，
-   * 是因为闸门拉太久会把服务端补令牌的那几个瞬间全部错过（24s 那组反而
-   * 少译 2 段）。让是要让的，但别让到自断粮。 */
-  var YOUDAO_CB_BASE = 2500;          // 第一次合闸的时长（原来是 200ms 的冷却）
-  var YOUDAO_CB_MAX = 10000;          // 合闸上限
-  var YOUDAO_OK_RESET = 8;            // 连续成功这么多次，判定风头已过
-
-  var youdaoPar = YOUDAO_PAR_MAX;     // 当前允许的并发请求数
-  var youdaoOpenUntil = 0;            // 合闸截止时刻：在此之前一个请求都不发
-  var youdaoCbMs = 0;                 // 本轮合闸时长（每撞一次翻倍）
-  var youdaoOkStreak = 0;             // 连续成功次数
-  var youdaoCooldowns = 0;            // 本轮撞限流次数（重试柳暗花明用）
-  var youdaoInFlight = 0;             // 当前在飞的有道请求数
-  var youdaoQueue = [];               // 等名额的请求
-  /** 换页时把「上一页欠下的账」一笔勾销：新页面不该接着上一页的惩罚 */
-  function youdaoResetThrottle() {
-    youdaoOpenUntil = 0;
-    youdaoCbMs = 0;
-    youdaoOkStreak = 0;
-    youdaoPar = YOUDAO_PAR_MAX;   // 并发也一并复位到甜点档
-  }
-  /* 撞到限流：合闸。
-   *
-   * 「同一窗口内只算一次」是这里最要紧的一行。并发跑着的时候，闸一合，
-   * 天上飞着的那几个请求会在接下来几十毫秒里**接连**砸回来一堆 411 ——
-   * 它们其实是同一次「额度被撞爆」的结果，是合闸**之前**发出去的迟到回音。要是不加这个判断，一次撞墙瞬间就能把惩罚翻好几倍，
-   * 还会被误判成「引擎罢工」，结果一页下来一个字也没翻出来。
-   * 判据很简单：只有「闸门本来开着的时候」收到的失败，才算新的一次，
-   * 才算真的「我等过了、再试、还是不行」。 */
-  function youdaoTrip() {
-    var now = Date.now();
-    if (now >= youdaoOpenUntil) {
-      youdaoCbMs = Math.min(YOUDAO_CB_MAX, Math.max(YOUDAO_CB_BASE, youdaoCbMs * 2));
-      youdaoOpenUntil = now + youdaoCbMs;
-      youdaoOkStreak = 0;
-      youdaoPar = Math.max(YOUDAO_PAR_MIN, youdaoPar - 1);
-    }
-    youdaoCooldowns++;
-  }
-  /** 拿到译文：连续够多次就把闸重新合上，别让偶发的一次限流阴魂不散 */
-  function youdaoHallPass() {
-    if (++youdaoOkStreak >= YOUDAO_OK_RESET && youdaoCbMs) {
-      youdaoCbMs = 0;
-    }
-  }
-  function youdaoRelease() {
-    youdaoInFlight--;
-    /* 名额是全局共享的：组并发（BATCH_PARALLEL）叠上来也不会突破上限，
-     * 对半拆分多出来的请求同样走这个池子。 */
-    while (youdaoQueue.length && youdaoInFlight < youdaoPar) {
-      youdaoInFlight++;
-      youdaoQueue.shift()();
-    }
-  }
-  /** 申请一个并发名额；拿到之后还要等过合闸期（撞过限流才有） */
-  function youdaoAcquire() {
-    if (youdaoInFlight < youdaoPar) { youdaoInFlight++; return Promise.resolve(); }
-    return new Promise(function (res) { youdaoQueue.push(res); });
-  }
-  function youdaoWaitCool() {
-    var w = youdaoOpenUntil - Date.now();
-    if (w <= 0) return Promise.resolve();
-    return new Promise(function (res) { setTimeout(res, w); });
-  }
-  function youdaoRequest(q, abort) {
-    if (abort && abort()) return Promise.reject(new Error(window.I18n.t("已放弃（换页）")));
-    return youdaoAcquire()
-      .then(youdaoWaitCool)
-      .then(function () {
-        /* 拿到名额、也等过合闸期之后再问一次：请求可能是换页**之前**排进来的，
-         * 也可能是合闸期间排进来的（那时候还没轮到发） */
-        if (abort && abort()) throw new Error(window.I18n.t("已放弃（换页）"));
-        return request('POST', 'https://aidemo.youdao.com/trans',
-          'q=' + encodeURIComponent(q) +
-          '&from=' + (FROM || 'auto') +
-          '&to=' + (TO === 'zh-Hans' ? 'zh-CHS' : TO),
-          { 'Content-Type': 'application/x-www-form-urlencoded' });
-      })
-      .then(function (s) {
-        var d = JSON.parse(s);
-        if (d && d.errorCode && String(d.errorCode) !== '0') {
-          var code = String(d.errorCode);
-          /* 411 = 请求频率过快；429 是同类的限流。
-           * 旧实现靠「让每个请求之间隔得更久」来处理，实测证明那是反的：
-           * 摊得越长越容易撞。这里改成「降并发 + 冷却一会儿」——
-           * 少发、快发完、然后安静，比一直慢慢发更不容易被判成异常。
-           * 103（内容过长）靠拆小解决，不在这里加码。 */
-          if (code === '411' || code === '429') {
-            /* 撞到限流 = 合闸：整段时间不再发请求，而不是「退一档继续试探」。
-             * 理由见上面熔断那段注释 —— 411 之后连着几十个包都是 411，
-             * 这时候每一次「再试一次」都是纯亏，还会把惩罚拖得更长。 */
-            youdaoTrip();
-          }
-          throw new Error(window.I18n.t("有道错误 ") + code + (d.msg ? ' ' + d.msg : ''));
-        }
-        var v = d && d.translation && d.translation[0];
-        if (!v || !String(v).trim()) throw new Error(window.I18n.t("空译文"));
-        /* 顺利拿到译文 —— 风头正在过去，记一笔「连续成功」。
-         * 攒够 YOUDAO_OK_RESET 次才把熔断计数清零：一次成功可能是漏网，
-         * 连续十次才是真的通了。
-         *
-         * 但这里**刻意不把并发立刻拉回 MAX** —— 刚退下来的档位立刻弹回去
-         * 会形成「退一档、加回去、再撞」的锯齿。留着它，等换页时一并复位。
-         *
-         * 另外**不做**「连续成功就加大并发」：那是以前最大的坑
-         * （并发从 6 一路加到 12，必然撞限流，再排着队等自己的冷却）。 */
-        youdaoHallPass();
-        return String(v);
-      })
-      .then(function (v) { youdaoRelease(); return v; },
-            function (e) { youdaoRelease(); throw e; });
-  }
-  function youdaoOne(text, abort) {
-    return youdaoRequest(text, abort).then(norm);
-  }
-  /** 剥掉首尾空行：有道偶尔在译文前后各多给一个换行（真机抓到过）。
-   * 这种差异是无害的——行还在、顺序还在，只是多了两个空串。
-   * 以前拿它当「行数不符」处理，整批会一路对半拆到放弃，最后原文上屏，
-   * 用户看到的就是「这一段死活翻不出来」。 */
-  function trimBlankEdges(arr) {
-    var s = 0, e = arr.length;
-    while (s < e && !String(arr[s]).trim()) s++;
-    while (e > s && !String(arr[e - 1]).trim()) e--;
-    return arr.slice(s, e);
-  }
-  /** 413？不是，411 —— 限流。跟「内容太长」不是一回事：
-   *  411 是频率问题，把 chunk 拆小只会让请求更多、更挤，
-   *  正确做法是等冷却过去再原样重试。只有行数对不上 / 103 才该拆。 */
-  function isLimited(err) {
-    return !!err && /有道错误\s*(411|429)/.test(String(err.message || err));
-  }
-  /** 引擎明确回了 200、译文也拿到了，只是「译出来跟原文一模一样」——
-   *  这才是真的没得翻（路径、命令名、专有名词：solutions/、man bash、apt）。
-   *  记一笔，本轮剩下的块和 retryLoop 的 5 轮就别再为它发请求了。
-   *  只在这一支记账：失败兜底回来的原文绝不能算，否则限流的段会被永久跳过。 */
-  function noteNoops(chunk, lines) {
-    /* ⚠️ 整批一行都没翻动时**绝不能记账**。
-     *
-     * 引擎回了 200、行数也对，但每一行都是原文 —— 这**不是**「这些段
-     * 没得翻」，而是「引擎这次根本没干活」：限流边缘被拒、接口半瘫、
-     * 或者它在保护模式下原样吐回。真正的「没得翻」只可能是零星的
-     * 几段（专有名词、路径、命令名），不可能整批齐刷刷一个字没变。
-     *
-     * 以前不区分这两种情况，整批原样返回时每一行都被记成 noop，
-     * 于是这一批**永久**停在英文 —— 用户看到的就是「翻了一遍，
-     * 屏幕上还是一片英文，而且再也不会重试」。
-     *
-     * 单条批不好判断（一条本来就没得参照），保持原样。 */
-    var i, s, changed = 0;
-    if (chunk.length > 1) {
-      for (i = 0; i < lines.length && i < chunk.length; i++) {
-        s = norm(lines[i]);
-        if (s && s !== chunk[i]) changed++;
-      }
-      if (changed === 0) return;
-    }
-    for (i = 0; i < lines.length && i < chunk.length; i++) {
-      s = norm(lines[i]);
-      if (s && s === chunk[i]) markNoop(chunk[i]);
-    }
-  }
-
-  /** 翻一个 chunk：行数对不上或请求失败就对半拆小再试，别让译文错位。
-   *  撞上限流则先等冷却再原样重试一次（retried 防重复），仍不行才拆。
-   *  abort 为真时立刻收手（返回等长的空位），一个请求都不再发。 */
-  function youdaoChunk(chunk, depth, abort, retried) {
-    var giveUp = function () { return Promise.resolve(chunk.map(function () { return null; })); };
-    if (abort && abort()) return giveUp();
-    if (chunk.length === 1) {
-      /* 必须返回**数组**：调用方按下标往结果里填，返回字符串会被当成
-       * 字符序列逐字塞进去（探测那个单条分支就是这样翻车的一整轮都判成
-       * 「引擎不可用」）。以前用 acc.concat(...) 恰好把这个差异吞掉了。 */
-      return youdaoOne(chunk[0], abort).then(function (v) {
-        if (v === chunk[0]) markNoop(chunk[0]);   // 单条也走同一套记账
-        return [v];
-      },
-        function (err) {
-          if (!retried && isLimited(err)) {
-            return youdaoWaitCool().then(function () { return youdaoChunk(chunk, depth, abort, true); });
-          }
-          return [chunk[0]];    // 放弃：保持原文等重试
-        });
-    }
-    var split = function () {
-      if (abort && abort()) return giveUp();
-      if (depth >= 2) return Promise.resolve(chunk.slice());               // 放弃：保持原文等重试
-      var mid = Math.ceil(chunk.length / 2);
-      return Promise.all([
-        youdaoChunk(chunk.slice(0, mid), depth + 1, abort),
-        youdaoChunk(chunk.slice(mid), depth + 1, abort)
-      ]).then(function (p) { return p[0].concat(p[1]); });
-    };
-    return youdaoRequest(chunk.join('\n'), abort).then(function (out) {
-      var lines = out.split('\n');
-      if (lines.length !== chunk.length) {
-        // 先假设只是首尾多了空行，剥掉再比一次；真对不上才拆
-        var t = trimBlankEdges(lines);
-        if (t.length !== chunk.length) return split();
-        noteNoops(chunk, t);
-        return t.map(function (l, i) { return norm(l) || chunk[i]; });
-      }
-      noteNoops(chunk, lines);
-      return lines.map(function (l, i) { return norm(l) || chunk[i]; });
-    }, function (err) {
-      if (!retried && isLimited(err)) {
-        /* 限流：拆小是反的。等冷却过完再原样发一次 —— 冷却时长本身
-         * 已经在 youdaoRequest 里按「撞一次翻一倍」调过了。 */
-        return youdaoWaitCool().then(function () {
-          if (abort && abort()) return giveUp();
-          return youdaoChunk(chunk, depth, abort, true);
-        });
-      }
-      return split();
-    });
-  }
-  /* 【已停用】有道这个 aidemo 演示接口以前免登录，现在直接回
-   * {"code":401,"msg":"not login"} —— 官方收口成「必须登录/申请应用」了。
-   * 免账号这条路已经走不通，所以整条引擎停用（实现保留，方便哪天恢复）。
-   * 现在的主力是下面的 Bing（同样是免登录网页匿名链路）。 */
-  ENGINES.youdao = {
-    label: window.I18n.t("有道翻译（免费，国内直连）"),
-    retired: true,
-    retiredWhy: window.I18n.t("官方演示接口已要求登录，不再可用"),
-    batch: true,
-    maxItems: YOUDAO_BATCH_LINES,   // 一组 = 一条请求，别再让引擎自己切第二刀
-    parallel: 6,                    // 组并发：有道有名额池兜底，不必压到默认的 3
-    share: 5,                       // 协作权重：匿名口子额度小，别给它太多
-    resetThrottle: function () { youdaoResetThrottle(); },
-    /* 撞了限流、正在合闸的这段时间，主动告诉协作池「别给我派活」。
-     * 没有这一句的时候，合闸的 2.5~10 秒里新批照样往有道身上落，
-     * 每一批都要先等满冷却 —— 整页就陪着它一起卡住（实测 800 段只翻出 440 段）。
-     * 报了冷却之后，这些批会立刻转给池里下一个还精神的引擎。 */
-    cooling: function () { return Date.now() < youdaoOpenUntil; },
-    translate: function (texts, opts) {
-      /* 按行数 + 字符数双上限切片。**不再串行发** —— 全部一起排队，
-       * 实际并发由 youdaoAcquire 的全局名额池统一控制（池子是跨组共享的，
-       * 所以组并发叠上来、或对半拆分多出请求，都不会突破上限）。 */
-      opts = opts || {};
-      var abort = opts.abort, onPartial = opts.onPartial;
-      var chunks = [], cur = [], len = 0;
-      texts.forEach(function (t) {
-        var bl = bytelen(t) + 1;
-        if (cur.length && (cur.length >= YOUDAO_BATCH_LINES || len + bl > YOUDAO_BATCH_CHARS)) {
-          chunks.push(cur); cur = []; len = 0;
-        }
-        cur.push(t); len += bl;
-      });
-      if (cur.length) chunks.push(cur);
-
-      var starts = [], base = 0;
-      chunks.forEach(function (c) { starts.push(base); base += c.length; });
-      var out = new Array(texts.length);
-      function runOne(idx) {
-        if (abort && abort()) {
-          // 中止：后面的 chunk 一个都不发，位置用空位补齐（长度不能变）
-          for (var k = 0; k < chunks[idx].length; k++) out[starts[idx] + k] = null;
-          return Promise.resolve();
-        }
-        return youdaoChunk(chunks[idx], 0, abort).then(function (arr) {
-          for (var k = 0; k < arr.length; k++) out[starts[idx] + k] = arr[k];
-          /* 流式上屏：这个 chunk 一译完就先写进节点，不等其他 chunk。 */
-          if (onPartial && !(abort && abort())) {
-            try { onPartial(starts[idx], arr.slice()); } catch (e) {
-    }
-          }
-        });
-      }
-      var idxs = chunks.map(function (_, i) { return i; });
-      return mapLimit(idxs, Math.max(1, YOUDAO_PAR_MAX), runOne, abort).then(function () {
-        return out.map(function (r, i) { return r || texts[i]; });
-      });
-    }
-  };
-
-  /* --- 4. DeepL（网页版 jsonrpc 接口：免费无需 key，质量最好） ---
-   * 没有官方免费 key，走的是网页版同款接口；公共 IP 偶尔被限流（429），
-   * 失败的段落兜底回原文，不影响整页。对频率敏感，并发压低到 3。 */
-  var deeplId = Math.floor(Date.now() / 1000) * 1000;
-  function deeplOne(text) {
-    deeplId++;
-    var body = JSON.stringify({
-      jsonrpc: '2.0',
-      method: 'LMT_handle_texts',
-      params: {
-        splitting: 'newlines',
-        lang: {
-          target_lang: TO === 'zh-Hans' ? 'ZH' : String(TO).toUpperCase(),
-          source_lang_user_selected: (FROM || 'auto')
-        },
-        texts: [{ text: text, requestAlternatives: 0 }]
-      },
-      id: deeplId
-    });
-    return request('POST', 'https://www2.deepl.com/jsonrpc', body,
-      { 'Content-Type': 'application/json' }).then(function (s) {
-        var d = JSON.parse(s);
-        if (d && d.error) throw new Error('DeepL ' + (d.error.code || '') + ' ' + (d.error.message || ''));
-        var v = norm(d && d.result && d.result.texts && d.result.texts[0] && d.result.texts[0].text);
-        if (!v) throw new Error(window.I18n.t("空译文"));
-        /* 网页版接口对旧版调用会回一段「请更新 App」的多语言提示：
-         * HTTP 200、没有 error 字段、还自带中文，不能当成译文。 */
-        if (looksLikeServiceNotice(v, text)) {
-          throw new Error(window.I18n.t("引擎返回了服务提示，不是译文"));
-        }
-        return v;
-      });
-  }
   /* ------------------------------------------------------------------
    * 逐条引擎的流式上屏
    *
@@ -983,157 +485,9 @@
   }
 
   /* ------------------------------------------------------------------
-   * 新增：微软 Bing（网页版匿名链路，免账号、国内直连）
-   *
-   * 官方那条 Edge 免费接口（edge.microsoft.com/translate/auth）已经 404，
-   * 但 Bing 翻译网页版自己用的匿名通道还活着，参考「无感自动翻译」脚本的做法：
-   *
-   *   ① GET https://www.bing.com/translator
-   *      （会 302 到 cn.bing.com；页里带 IG、data-iid、以及
-   *        params_AbusePreventionHelper=[key, token, 有效期ms] 三个值）
-   *   ② POST https://<该页面自己的域名>/ttranslatev3?isVertical=1&IG=…&IID=…
-   *      body: fromLang=auto-detect&text=…&token=…&key=…&to=…&tryFetchingGenderDebiasedTranslations=true
-   *      headers: 表单类型 + Referer 指回 /translator
-   *
-   * 实测（2026-12，cn.bing.com）：
-   *   · token 可以连续复用，有效期约 1 小时，这里缓存 50 分钟
-   *   · 不带 cookie 也能翻；带了更稳，所以有 set-cookie 就顺手存下来
-   *   · 域名必须对上：打到 www.bing.com 会被 302 到 cn.bing.com，
-   *     拿到的是一段跳转 HTML 而不是 JSON —— 所以从 canonical 里取真域名
-   *   · IG/IID 少一个就 400，不能省
-   * ------------------------------------------------------------------ */
-  var BING_PAGE = 'https://www.bing.com/translator';
-  var BING_TTL = 50 * 60 * 1000;
-  var BING_PARALLEL = 4;
-  var bingS = { cfg: null, at: 0, pending: null, cookies: '' };
-
-  /** Bing 的目标语言写法：中文认 zh-Hans，其余按 BCP-47 原样给 */
-  function bingTarget() {
-    return TO === 'zh-Hans' ? 'zh-Hans' : String(TO || 'en');
-  }
-
-  /** 从响应头里捞 cookie（Java 侧只保留每个 header 的最后一条，够用） */
-  function bingCookies(headers) {
-    if (!headers) return '';
-    var sc = headers['set-cookie'] || headers['Set-Cookie'];
-    if (!sc) return '';
-    var list = Array.isArray(sc) ? sc : String(sc).split(/,(?=\s*[A-Za-z0-9_\-]+=)/);
-    var out = [];
-    for (var i = 0; i < list.length; i++) {
-      var kv = String(list[i]).split(';')[0].trim();
-      if (kv && kv.indexOf('=') > 0) out.push(kv);
-    }
-    return out.join('; ');
-  }
-
-  function bingParsePage(html) {
-    var ig = /IG:"([^"]+)"/.exec(html);
-    var iid = /data-iid="([^"]+)"/.exec(html);
-    var helper = /params_AbusePreventionHelper\s*=\s*(\[[^\]]*\])/.exec(html);
-    if (!ig || !iid || !helper) throw new Error(window.I18n.t("Bing 页面结构变了"));
-    var arr;
-    try { arr = JSON.parse(helper[1]); } catch (e) {
-      throw new Error(window.I18n.t("Bing 令牌解析失败"));
-    }
-    if (!arr || !arr[0] || !arr[1]) throw new Error(window.I18n.t("Bing 令牌为空"));
-    /* 真域名从 canonical 里取：bing.com 会按地区 302，但前端拿不到最终 URL */
-    var host = 'cn.bing.com';
-    var can = /<link[^>]+rel="canonical"[^>]+href="https?:\/\/([^\/:"']+)/i.exec(html);
-    if (can) host = can[1];
-    return { ig: ig[1], iid: iid[1], key: String(arr[0]), token: String(arr[1]), host: host };
-  }
-
-  function bingEnsure(force) {
-    if (!force && bingS.cfg && (Date.now() - bingS.at) < BING_TTL) return Promise.resolve(bingS.cfg);
-    if (bingS.pending) return bingS.pending;
-    bingS.pending = rawRequest('GET', BING_PAGE + '?_=' + Date.now(), null, { 'Accept': 'text/html,*/*' })
-      .then(function (res) {
-        if (!res || res.status !== 200 || !res.body) {
-          throw new Error(window.I18n.t("取不到 Bing 页面"));
-        }
-        var ck = bingCookies(res.headers);
-        if (ck) bingS.cookies = ck;
-        var cfg = bingParsePage(res.body);
-        bingS.cfg = cfg;
-        bingS.at = Date.now();
-        return cfg;
-      });
-    /* 成功失败都要把 pending 清掉，否则一次失败会让后面每次调用都拿到同一个坏 promise */
-    bingS.pending.then(function () { bingS.pending = null; },
-                       function () { bingS.pending = null; });
-    return bingS.pending;
-  }
-
-  function bingPost(cfg, text) {
-    var url = 'https://' + cfg.host + '/ttranslatev3?isVertical=1&IG=' +
-      encodeURIComponent(cfg.ig) + '&IID=' + encodeURIComponent(cfg.iid);
-    var body = 'fromLang=auto-detect&text=' + encodeURIComponent(text) +
-      '&token=' + encodeURIComponent(cfg.token) +
-      '&key=' + encodeURIComponent(cfg.key) +
-      '&to=' + encodeURIComponent(bingTarget()) +
-      '&tryFetchingGenderDebiasedTranslations=true';
-    var h = {
-      'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
-      'Referer': 'https://' + cfg.host + '/translator'
-    };
-    if (bingS.cookies) h.Cookie = bingS.cookies;
-    return request('POST', url, body, h).then(function (s) {
-      var d;
-      try { d = JSON.parse(s); } catch (e) {
-        throw new Error(window.I18n.t("Bing 响应解析失败"));
-      }
-      /* 触发反爬时它会回 {"ShowCaptcha":true}，这不是“没译出来”而是“被拦了” */
-      if (d && !Array.isArray(d) && d.ShowCaptcha) {
-        throw new Error(window.I18n.t("Bing 要求验证码，稍后再试"));
-      }
-      var t = d && d[0] && d[0].translations && d[0].translations[0] &&
-        d[0].translations[0].text;
-      if (!t || !String(t).trim()) throw new Error(window.I18n.t("空译文"));
-      return norm(t);
-    });
-  }
-
-  /** 令牌会过期（401/403）：重取一次再来，别第二次还失败就认了 */
-  function bingOne(text, cfg, retried) {
-    return bingPost(cfg, text).catch(function (err) {
-      var m = String((err && err.message) || '');
-      if (!retried && /(^|\D)40[13](\D|$)/.test(m)) {
-        return bingEnsure(true).then(function (c) { return bingOne(text, c, true); });
-      }
-      throw err;
-    });
-  }
-
-  ENGINES.bing = {
-    label: window.I18n.t("微软 Bing（免登录，国内直连）"),
-    batch: false,                 // 它的接口一次只吃一段文本
-    maxItems: 8,                  // 一组 8 条：并发 4，两轮就完
-    parallel: 4,
-    share: 6,                     // 免账号里最稳的一家，多分点活
-    translate: function (texts, opts) {
-      var abort = opts && opts.abort;
-      /* 先拿令牌（拿过一次就 50 分钟不再拿）。拿不到就把原文原样交回去，
-       * 让池子直接换下一家 —— 不要整页卡在这一家的握手上。 */
-      return bingEnsure().then(function (cfg) {
-        return mapLimit(texts, BING_PARALLEL, function (t, idx) {
-          if (abort && abort()) return Promise.resolve(null);
-          return bingOne(t, cfg, false).then(function (r) {
-            /* 逐条流式：译一条上一条 */
-            if (r) partialOne(opts, abort, idx, r);
-            return r;
-          }, function () { return null; });
-        }, abort).then(function (out) {
-          return out.map(function (r, i) { return r || texts[i]; });
-        });
-      }, function () { return texts.slice(); });
-    }
-  };
-
-  /* ------------------------------------------------------------------
    * 新增：DeepL 官方 API（免费档每月 50 万字符，Key 由用户自填）
    *
-   * 为什么不用网页版：网页版 jsonrpc 有客户端版本闸门（见下面 retired 的 deepl）。
-   * 官方 API 才是稳定入口 —— 免费档的 Key 以 `:fx` 结尾、域名 api-free.deepl.com；
+   * 只有官方 API 这一条路：网页版 jsonrpc 有客户端版本闸门，已经整条删掉了。 —— 免费档的 Key 以 `:fx` 结尾、域名 api-free.deepl.com；
    * Pro 的 Key 打到免费域名会被 403 拒，响应体里写着该用哪个域名，
    * 这里识别它、自动换域名重试一次并把域名记下来，用户不用自己分辨。
    *
@@ -1229,31 +583,7 @@
     }
   };
 
-  ENGINES.deepl = {
-    label: window.I18n.t("DeepL（免费，质量最佳）"),
-    batch: false,
-    /* 【已停用】网页版 jsonrpc 现在对「旧客户端」一律回一段服务提示
-     * （"You're using an older version of DeepL..."，见 looksLikeServiceNotice），
-     * 换新版 payload、加 timestamp / commonJobParams 都绕不过去 —— 这是它的
-     * 版本闸门，不是我们参数写错了。实测 2026-12 仍然如此，所以从自动池和
-     * 菜单里摘掉；哪天它放开，把 retired 去掉即可。 */
-    retired: true,
-    retiredWhy: window.I18n.t("网页版接口已按客户端版本拦截，不再可用"),
-    share: 4,
-    timeoutMs: SLOW_TIMEOUT,
-    overseas: true,            // 同 Google：默认不进自动协作池
-    translate: function (texts, opts) {
-      var abort = opts && opts.abort;
-      return mapLimit(texts, 3, function (t, idx) {
-        if (abort && abort()) return Promise.resolve(null);
-        return deeplOne(t).then(function (r) {
-          /* 这条一回来就上屏，不等同批的另外几十条 */
-          if (r) partialOne(opts, abort, idx, norm(r) || t);
-          return r;
-        });
-      }, abort).then(function (out) { return out.map(function (r, i) { return r || texts[i]; }); });
-    }
-  };
+;
 
   /* --- 5. MyMemory（兜底，全球可达，匿名有日配额，单条限 ~500 字节） --- */
 
@@ -1390,16 +720,11 @@
    * DeepL（质量最佳但可能限流）→ Google（需海外网络）→ MyMemory（兜底）
    * 哪个先探测成功用哪个，后面的不再试。
    *
-   * 自动选择的尝试顺序，按真机反馈定的原则：
-   * 1) 有道放第一：国内网络直连最稳
-   * 2) 免费无限额的优先；MyMemory 有每日匿名配额，永远垫底
-   * 3) 设备端翻译离线无限额，但依赖系统语言包，能不能用看机器
-   * 4) DeepL / Google 质量好，但国内网络大概率不可达（不是代码问题）
-   * 5) 微软 Edge 已从列表移除：官方关闭了免费令牌接口（auth 返回 404），
-   *    留着只会让每次探测白等一次失败。ENGINES.edge 的实现仍在，可随时恢复。
+   * 自动选择的尝试顺序：设备端（离线、无限额，但要语言包）→ MyMemory
+   * （全球可达、按天限额）→ DeepL API（要 Key、质量最好）→ 自定义接口。
    *
-   * 按用户要求，所有「要自己填 API 密钥」的引擎（有道开放平台 / 百度 / 小牛）
-   * 已整体删除，现在的池子里只剩免密钥的那几家 —— 装上就能翻，不用注册任何账号。
+   * 池子里只剩官方引擎：四条靠抓网页的非官方链路（Bing / 微软 Edge /
+   * 有道 aidemo / DeepL 网页版）已按用户要求整体删除，实现和常量都不在了。
    *
    * **顺序现在是可配的**（见下面的 orderList）：转轮按用户排的次序展开，
    * share 只决定一家在转轮里占几格（吞吐权重），不再抢前排。 */
@@ -1411,15 +736,10 @@
    *   gh_tr_order  —— 顺序数组，就是「自动」时的调用顺序
    *   gh_tr_off    —— 停用的引擎数组
    * 管理入口在翻译菜单 →「翻译引擎管理」：上下移动、启用/停用、填 Key。
-   *
-   * 默认顺序：Bing（免登录、国内直连、最稳）→ MyMemory（全球可达、按天限额）
-   *          → DeepL API（要 Key）→ 设备端（要语言包）→ 自定义接口
-   * 有道（aidemo 401 not login）和 DeepL 网页版（版本闸门）已 retired，
-   * 不在池里也不在菜单里；手动选中它们会提示一次并自动回到「自动」。
    * ------------------------------------------------------------------ */
   var KEY_ORDER = 'gh_tr_order';
   var KEY_OFF = 'gh_tr_off';
-  var DEFAULT_ORDER = ['bing', 'mymemory', 'deeplapi', 'ondevice', 'custom'];
+  var DEFAULT_ORDER = ['ondevice', 'mymemory', 'deeplapi', 'custom'];
 
   function jsonArr(v) {
     /* Store.getJSON 可能直接递回来一个数组（它自己解析过），
@@ -1441,14 +761,14 @@
     var out = [];
     var saved = jsonArr(prefGet(KEY_ORDER, '[]'));
     saved.forEach(function (k) {
-      if (ENGINES[k] && !ENGINES[k].retired && out.indexOf(k) < 0) out.push(k);
+      if (ENGINES[k] && out.indexOf(k) < 0) out.push(k);
     });
     DEFAULT_ORDER.forEach(function (k) {
-      if (ENGINES[k] && !ENGINES[k].retired && out.indexOf(k) < 0) out.push(k);
+      if (ENGINES[k] && out.indexOf(k) < 0) out.push(k);
     });
     /* 以后新增的引擎（老用户的存档里没有）自动排在末尾，不用手改存档 */
     Object.keys(ENGINES).forEach(function (k) {
-      if (!ENGINES[k].retired && out.indexOf(k) < 0) out.push(k);
+      if (out.indexOf(k) < 0) out.push(k);
     });
     _orderCache = out;
     return out;
@@ -1474,7 +794,7 @@
     prefSet(KEY_OFF, JSON.stringify(a));
     _offCache = null;
   }
-  var SHORT = { bing: 'Bing', ondevice: window.I18n.t("设备端"), edge: window.I18n.t("微软"), youdao: '有道', deepl: 'DeepL', deeplapi: 'DeepL API',
+  var SHORT = { ondevice: window.I18n.t("设备端"), deeplapi: 'DeepL API',
                 mymemory: 'MyMemory', custom: window.I18n.t("自定义") };
 
   /* ================= 引擎是否可用 / 多引擎协作 ================= */
@@ -1482,7 +802,7 @@
   /** 这个引擎现在能不能上：退役的、缺地址的、自报没准备好的，一律不算数 */
   function isReady(k) {
     var e = ENGINES[k];
-    if (!e || e.retired) return false;
+    if (!e) return false;
     if (isOff(k)) return false;   // 用户在「翻译引擎管理」里停用的，不参与自动协作
     if (e.needUrl && !prefGet(KEY_CUSTOM, '')) return false;
     if (e.ready && !e.ready()) return false;
@@ -1507,9 +827,8 @@
    * 效果上等于把「一个口子」变成「几条车道」：总吞吐是各引擎之和，
    * 单个引擎限流不再等于整页卡住。
    * ------------------------------------------------------------------ */
-  var poolWheel = [];        // 本轮的分摊转轮：['baidu','youdao','youdao',...]
+  var poolWheel = [];        // 本轮的分摊转轮：['ondevice','mymemory','mymemory',...]
   var poolHealth = {};       // name -> { ok, fail, down }
-  var poolResetAt = 0;
 
   function resetPool() {
     poolWheel = [];
@@ -1579,12 +898,6 @@
     }
     return wheel;
   }
-  /** 引擎自己报「我现在正在冷却，先别给我派活」。
-   *  只有撞过限流、正在等合闸的引擎会返回 true（见 ENGINES.youdao.cooling）。 */
-  function isCooling(name) {
-    var e = ENGINES[name];
-    return !!(e && e.cooling && e.cooling());
-  }
   /**
    * 取第 i 批该给谁：从转轮的 i 位开始往后找，三轮筛选
    *   1) 没被判死、也不在冷却的（最优）
@@ -1600,7 +913,7 @@
     var k, name;
     for (k = 0; k < n; k++) {
       name = poolWheel[(i + k) % n];
-      if (exclude.indexOf(name) >= 0 || poolDown(name) || isCooling(name)) continue;
+      if (exclude.indexOf(name) >= 0 || poolDown(name)) continue;
       return name;
     }
     for (k = 0; k < n; k++) {
@@ -1670,9 +983,9 @@
 
       本地复现（复刻本函数的过滤链）：
 
-        场景1 什么都没发生        → ["youdao","mymemory"]
-        场景2 MyMemory 撞过配额   → ["youdao"]
-        场景3 配额 + 有道被标坏   → null   ← 就是这个
+        场景1 什么都没发生        → ["ondevice","mymemory"]
+        场景2 MyMemory 撞过配额   → ["ondevice"]
+        场景3 配额 + 设备端被标坏 → null   ← 就是这个
 
       ══ 为什么不能简单粗暴地全部放宽 ══
 
@@ -1807,6 +1120,11 @@
    *  'downloadable' 也先放弃 —— 真去下载会卡住首次翻译，得不偿失。
    *  实测部分 WebView 里 availability() 会永久挂起（8 秒都不响应），
    *  不加超时的话整个自动选择会被它卡死 —— 必须race 一个超时。 */
+  /* 系统没装中英离线语言包：只影响提示文案，不参与选引擎。
+     记下来的意义在于 —— 否则用户看到的永远是一句「没有可用的翻译引擎」，
+     而真正的原因是「手机上缺一个语言包，装一下就好了」。 */
+  var onDeviceNoPack = false;
+
   function probeOnDevice(ms) {
     if (!onDeviceReady()) return Promise.resolve(false);
     var av;
@@ -1818,8 +1136,11 @@
       setTimeout(function () { rej(new Error(window.I18n.t("探测超时"))); }, ms || PROBE_TIMEOUT);
     });
     return Promise.race([
-      av.then(function (a) { return a === 'available' ? realProbe(ENGINES.ondevice) : false; },
-              function () { return false; }),
+      av.then(function (a) {
+        /* 'downloadable' / 'unavailable' 都是「缺语言包」的两种说法 */
+        if (a !== 'available') onDeviceNoPack = (a === 'downloadable' || a === 'unavailable');
+        return a === 'available' ? realProbe(ENGINES.ondevice) : false;
+      }, function () { return false; }),
       timeout
     ]).catch(function () { return false; });
   }
@@ -1835,20 +1156,7 @@
   function ensureEngine(tried) {
     tried = tried || [];
     var cur = currentEngine();
-    /* 手动选的引擎如果已经停用（微软 Edge），不能因为「用户选过」就硬着头皮用：
-     * 用户当年选它是因为它能用，现在它不能用了，替用户换掉才是尊重他的本意。
-     * 提示一次，之后按自动选择走。 */
-    if (cur !== 'auto' && ENGINES[cur] && ENGINES[cur].retired) {
-      if (!ensureEngine._told) {
-        ensureEngine._told = {};
-      }
-      if (!ensureEngine._told[cur]) {
-        ensureEngine._told[cur] = true;
-        toast('「' + (SHORT[cur] || cur) + '」' + (ENGINES[cur].retiredWhy || window.I18n.t("已不可用")) +
-          window.I18n.t("，已自动改用其他引擎"));
-      }
-      cur = 'auto';
-    }
+    /* 引擎表里已经没有「停用但留着实现」的项了，手动选的直接按可用性判断。 */
     if (cur !== 'auto' && isReady(cur) && tried.indexOf(cur) < 0) {
       return Promise.resolve(cur);
     }
@@ -1884,7 +1192,7 @@
    * 并行之后总耗时 ≈ 最快那个引擎的响应时间 —— 顺带还自动选出了最快的。
    * 低优先级引擎稍微延后一点再发，避免浪费请求。
    * 全部失败返回 null（调用方负责提示），不再硬塞一个默认引擎——
-   * 以前全挂时兜底 edge，真机上就是「微软 HTTP 404」的来源。
+   * 以前全挂时会兜底抓网页的那几条链路，真机上就是各种 404 / 服务提示。
    */
   function probeFastest(candidates) {
     /* 拉黑名单里的不再探测：探测它们只会白占一个网络线程一整个连接超时 */
@@ -1993,52 +1301,6 @@
     scheduleCacheFlush();
   }
 
-  /* ------------------------------------------------------------------
-   * 「翻不出来的段」记账（只在内存里，不落盘）
-   *
-   * 一整句请求**成功了**、但译回来跟原文一模一样，说明引擎对这段确实
-   * 没有对应译文 —— 路径、命令名、专有名词（solutions/、man bash、apt…
-   * 实测一篇长文里有一两百段）。它跟「请求失败」不是一回事：
-   * 失败走 catch，压根到不了记账这一步；所以记这一笔不会误伤限流。
-   *
-   * 不记的话会怎样：retryLoop 有 5 轮（1.2s 起，总共 28 秒），
-   * 每轮都会把这些段再翻一遍 —— 几百次注定空手的请求，
-   * 而且每轮都要占住 busy、把 seq 顶上去，
-   * 用户这时候往下滚触发的翻译反而被挤到后面排队。
-   *
-   * 只在本轮有效、只认当前引擎 + 目标语言，换引擎或换语言就清空：
-   * 换个引擎说不定就翻得出来了，不能替人家把门关死。
-   * ------------------------------------------------------------------ */
-  var noop = Object.create(null);
-  var noopN = 0;
-  var NOOP_MAX = 4000;
-  /* 「翻不出来」不是永久结论。
-   *
-   * 以前这里存的是 1（只表示「记过」），一旦某段被判成 noop，
-   * 本次会话里**换多少页都不再重试** —— resetState 清了引擎的坏标记、
-   * 清了有道的节流，唯独没清 noop。而判定依据只是「引擎这次把原文
-   * 原样送回来了」，限流边缘、接口半瘫、混排 emoji 都会触发它。
-   * 于是用户看到的就是：翻过一遍，屏幕上还留着几段英文，
-   * 而且再也不会有人去补（截图里 14~19 名那几段就是这样）。
-   *
-   * 现在存**记账时刻**，过了 NOOP_TTL 就当作没记过，再给一次机会。
-   * 真没得翻的段（路径、命令名、专有名词）多花一次请求而已，
-   * 误判的段却能自愈 —— 这笔账怎么算都划算。 */
-  var NOOP_TTL = 10 * 60 * 1000;
-  function resetNoop() { noop = Object.create(null); noopN = 0; }
-  function markNoop(t) {
-    if (!t) return;
-    var k = (state.engine || '') + '|' + TO + '|' + hash(t);
-    if (noop[k]) return;
-    if (noopN >= NOOP_MAX) resetNoop();
-    noop[k] = Date.now(); noopN++;
-  }
-  function isNoop(t) {
-    if (noopN <= 0) return false;
-    var at = noop[(state.engine || '') + '|' + TO + '|' + hash(t)];
-    if (!at) return false;
-    return (Date.now() - at) < NOOP_TTL;
-  }
   /* 这几个时机必须立刻落盘，不能等去抖计时器：
    * App 被切后台、页面被回收、用户手动还原原文/关总开关，晚一步就丢这一轮的译文。 */
   function installCacheFlushHooks() {
@@ -2417,8 +1679,6 @@
          可识别文字，needTranslate 直接判 false，连请求都不发。 */
       var pr = protect(n.nodeValue);
       if (!needTranslate(pr.text)) continue;
-      /* 这一轮已经确认「引擎翻不出别的花样」的段，别再排进来了 */
-      if (isNoop(norm(n.nodeValue))) continue;
       if (p && p.getBoundingClientRect) {
         var r = rects.get(p);
         if (!r) { r = p.getBoundingClientRect(); rects.set(p, r); }
@@ -2580,14 +1840,6 @@
      * getBoundingClientRect —— 在真机 WebView 上那是**强制排版**，
      * 一篇长文分 3 块就是 3 次全篇强制排版，全都落在主线程上。
      * 上一块已经把清单排好序了，剩下的直接切下来接着翻就行。 */
-    /* Bing 的令牌要先抓一次页面（300~600ms）。等第一段真要翻的时候再抓，
-     * 这段时间就是纯白等；这里提前打一枪。拿过了（50 分钟内）是同步返回，
-     * 几乎没有开销；失败也不管，真正用的时候还会再试一次。 */
-    try {
-      var curEng = currentEngine();
-      if (curEng === '' || curEng === 'auto' || curEng === 'bing') bingEnsure().catch(function () {});
-    } catch (e) {
-    }
     var nodes = opts.items ||
       collect(opts.root || root(), true, opts.whole ? Infinity : undefined);
     /* 整篇模式：这一轮只翻前 WHOLE_CHUNK 段，剩下的留给下一块。
@@ -2695,11 +1947,11 @@
            * 或者请求根本没成功、兜底把原文填了回来（限流 / 拆到放弃）。
            * 两者在 commit 里长得一模一样，在这里记账会把**被限流的段**
            * 误判成「翻不出来」，于是整轮都不再重试 —— 那才是真的翻不出来了。
-           * 记账只放在引擎明确收到成功响应的那一支（见 youdaoChunk）。 */
+           * 记账只放在引擎明确收到成功响应的那一支。 */
           if (!s || s === src) return null;
           /* 引擎回了 200、字段也齐、内容其实是「服务提示 / 报错页」时，
            * 既不能上屏也不能进共享缓存 —— 否则换引擎接力、换页、关开
-           * 开关都会把它反复贴回来。deeplOne 那道更早更精确，这里兜底。 */
+           * 开关都会把它反复贴回来。 */
           if (looksLikeServiceNotice(s, src)) return null;
           /* 占位符丢了（引擎把 @用户 / 路径 吞了）：这段译文不要，也不进缓存，
            * 留在 pending 里让下一个引擎补 —— 宁可这段还是英文。 */
@@ -2976,7 +2228,18 @@
         var tip = /所有引擎都不可用/.test(msg)
           ? window.I18n.t("没有可用的翻译引擎，请检查网络后重试（本版全部引擎都无需密钥）")
           : msg;
-        toast(window.I18n.t("翻译失败：") + tip);
+        /* 两条「知道原因就能自己修」的补充。以前只有一句「没有可用的引擎」，
+           用户既不知道是语言包缺了，也不知道 MyMemory 的日额度用完了。 */
+        var extra = '';
+        if (onDeviceNoPack) {
+          extra += window.I18n.t("设备端离线翻译缺中英语言包，可在系统设置里下载（或安装「Google 翻译」后重试）。");
+        }
+        if (mmQuotaExhausted()) {
+          extra += window.I18n.t("MyMemory 的当日免费额度已用完，UTC 零点自动恢复；也可以改用 DeepL（需 Key）或自定义接口。");
+        }
+        /* toast 用的是 textContent，换行符不会被渲染 —— 用空格连起来，
+           由 CSS 自动折行（.toast 没有 white-space:nowrap）。 */
+        toast(window.I18n.t("翻译失败：") + tip + (extra ? ' ' + extra : ''), extra ? { ms: 7000 } : undefined);
       } else if (typeof console !== 'undefined') console.log('[translate] 翻译失败', msg);
       // 异常退出同样排队重试（理由同上：抖一下不该让页面停在英文）
       if (prefGet(KEY_AUTO, false)) retryLoop(mySeq, 1);
@@ -3468,7 +2731,7 @@
         applyEngine(k, k === 'auto' ? window.I18n.t("已设为自动选择，马上重翻本页") : window.I18n.t("已切换到 ") + ENGINES[k].label + window.I18n.t("，马上重翻本页"));
       });
     } else {
-      var v = prompt('引擎：auto/youdao/ondevice/deepl/deeplapi/bing/mymemory/custom');
+      var v = prompt('引擎：auto/ondevice/deeplapi/mymemory/custom');
       if (v) applyEngine(v.trim(), window.I18n.t("已切换"));
     }
   }
@@ -3639,19 +2902,13 @@
   function resetState() {
     /* seq 自增会把上一页还在飞的批次作废，避免旧译文写到新页面上。
      * 注意「作废」不只是丢结果：translatePage 给每个引擎都传了 abort 回调
-     * （见 runGroup），seq 一变，旧链上还没发出的请求就一个都不发了，
-     * 有道那条全局节流队列也在这里清零 —— 新页面不必排在旧页面的时间槽后面。 */
+     * （见 runGroup），seq 一变，旧链上还没发出的请求就一个都不发了。 */
     /* 落盘挪到下一个宏任务：整份缓存（上限 600 条）序列化 + 跨桥写入是同步的，
      * 放在跳转这一帧里就是「点进去先顿一下」。丢失风险由 pagehide /
      * visibilitychange 那两个钩子兜着（见 installCacheFlushHooks）。 */
     setTimeout(function () { try { flushCache(); } catch (e) {
     } }, 0);
-    youdaoResetThrottle();
     resetPool();               // 新页面重新分摊：上一页谁挂了不代表这一页也挂
-    /* 「某段翻不出来」也是上一页的结论 —— 换页必须一起作废。
-     * 以前漏了这一句：引擎的坏标记清了、有道的节流清了，
-     * 唯独 noop 留着，于是被误判的那几段换到任何一页都不再重试。 */
-    resetNoop();
     state.seq++;
     state.nodes = [];
     state.done = false;
@@ -3849,7 +3106,7 @@
       cacheInfo: trCacheInfo,
       _order: function () { return orderList().slice(); },
       _off: function () { return offList().slice(); },
-      /* 引擎短名（Bing / DeepL API / 设备端…）。设置页那行副标题只有一行的
+      /* 引擎短名（设备端 / DeepL API / MyMemory…）。设置页那行副标题只有一行的
          位置，塞 engines[k].label 这种「微软 Bing（免登录，国内直连）」进去
          一定会换行 —— 短名是给人扫一眼的，不是用来解释的。 */
       _short: function (k) { return SHORT[k] || ((ENGINES[k] || {}).label || '') || String(k || ''); },

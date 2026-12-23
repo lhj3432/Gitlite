@@ -298,8 +298,7 @@
 
           var go = host.querySelector('#pg-open');
           if (go) go.onclick = function () {
-            if (window.NativeBridge && NativeBridge.openExternal) NativeBridge.openExternal(d.html_url);
-            else window.open(d.html_url, '_blank');
+            window.openWeb(d.html_url);
           };
         });
       }).catch(function (e) {

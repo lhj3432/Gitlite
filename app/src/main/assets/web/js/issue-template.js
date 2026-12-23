@@ -31,7 +31,6 @@
   var MAX_FILES = 8;          // 一次最多读 8 个模板，别为开个议题打十几个请求
   var CACHE_MS = 5 * 60 * 1000;
 
-  function esc(s) { return window.Util ? window.Util.esc(s) : String(s == null ? '' : s); }
 
   function b64(s) {
     try {
@@ -274,10 +273,10 @@
         : '仓库维护者预设了议题模板，选一个会自动填好标题、正文和标签') + '</div>';
     tpls.forEach(function (t, i) {
       inner += '<button type="button" class="itpl-card" data-i="' + i + '" style="' + card + '">' +
-        '<strong>' + esc(t.name) + '</strong>' +
-        (t.about ? '<span style="' + sub + '">' + esc(t.about) + '</span>' : '') +
+        '<strong>' + U.esc(t.name) + '</strong>' +
+        (t.about ? '<span style="' + sub + '">' + U.esc(t.about) + '</span>' : '') +
         (t.labels && t.labels.length
-          ? '<span style="' + sub + '">' + esc(t.labels.join(' · ')) + '</span>' : '') +
+          ? '<span style="' + sub + '">' + U.esc(t.labels.join(' · ')) + '</span>' : '') +
         '</button>';
     });
     if (data.blank !== false) {
@@ -286,9 +285,9 @@
         '<span style="' + sub + '">' + window.I18n.t('不使用模板，自己从零写') + '</span></button>';
     }
     contacts.forEach(function (c) {
-      inner += '<button type="button" class="itpl-card" data-contact="' + esc(c.url) + '" style="' + card + '">' +
-        '<strong>' + esc(c.name) + ' ↗</strong>' +
-        (c.about ? '<span style="' + sub + '">' + esc(c.about) + '</span>' : '') + '</button>';
+      inner += '<button type="button" class="itpl-card" data-contact="' + U.esc(c.url) + '" style="' + card + '">' +
+        '<strong>' + U.esc(c.name) + ' ↗</strong>' +
+        (c.about ? '<span style="' + sub + '">' + U.esc(c.about) + '</span>' : '') + '</button>';
     });
 
     /* 折叠头：整行可点。默认合拢（列表 display:none），箭头与 aria 同步。
@@ -335,7 +334,7 @@
         if (b.hasAttribute('data-contact')) {
           var u = b.getAttribute('data-contact');
           if (window.openWeb) window.openWeb(u, cName(b));
-          else if (window.NativeBridge && NativeBridge.openExternal) NativeBridge.openExternal(u);
+          else window.openWeb(u);
           return;   // 外链不算「选中分类」，头部状态不动
         }
         var i = b.getAttribute('data-i');

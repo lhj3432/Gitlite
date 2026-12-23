@@ -1,6 +1,8 @@
 package com.githublite.app;
 
 import android.content.Context;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.util.Log;
 
 import android.webkit.WebResourceRequest;
@@ -498,6 +500,16 @@ public final class ImageProxy {
         Hit hit = new Hit();
         hit.data = r.body;
         String ct = r.header("Content-Type");
+        /* 大图在**存缓存之前**压一次：README 里 2~4MB 的 PNG 截图很常见，
+           而它们在手机屏上最多显示成 1080px 宽。压完存 webp，磁盘、流量、
+           后续解码开销三样一起降；小图（<=300KB）和本来就够小的不动。 */
+        try {
+            Shrunk sh = shrink(r.body, mimeOf(ct, url));
+            if (sh != null) {
+                hit.data = sh.data;
+                ct = sh.mime;
+            }
+        } catch (Throwable ignored) { }
         /* 入缓存前就纠正：.type 侧标里存着 text/plain 的话，
          * 24 小时内每一次读缓存都得再纠一遍。 */
         hit.mime = saneMime(mimeOf(ct, url), url);
@@ -566,6 +578,72 @@ public final class ImageProxy {
             if (!ct.isEmpty()) return ct;
         }
         return mimeByExt(url);
+    }
+
+    /** 压缩结果：字节 + 对应的 MIME */
+    private static final class Shrunk {
+        byte[] data;
+        String mime;
+    }
+
+    /** 超过这个体积才值得重新编码（解码 + 编码本身要 50~200ms） */
+    private static final int SHRINK_MIN_BYTES = 300 * 1024;
+    /** 长边上限：手机上 1080 已经比屏幕宽，再大就是纯浪费 */
+    private static final int SHRINK_MAX_SIDE = 1600;
+
+    /**
+     * 把大 PNG / JPEG 重编码成 WebP。
+     *
+     * <p>为什么不按请求里的尺寸参数来压：WebView 取图的 URL 是页面里写死的
+     * 原地址，我们这一层只看得见「这张图」，看不见「它要显示多大」。
+     * 所以按「长边 1600」这个通用档处理 —— 手机屏最宽 1440dp×3 也到不了这个数。
+     *
+     * <p>几种一律原样放行：SVG / GIF（矢量和动图重编码就毁了）、
+     * 已经是 WebP 的、解码失败的、压完反而更大的。
+     */
+    private static Shrunk shrink(byte[] data, String mime) {
+        if (data == null || data.length < SHRINK_MIN_BYTES) return null;
+        if (mime == null) return null;
+        String m = mime.toLowerCase(Locale.US);
+        if (!(m.equals("image/png") || m.equals("image/jpeg") || m.equals("image/jpg"))) return null;
+
+        BitmapFactory.Options o = new BitmapFactory.Options();
+        o.inJustDecodeBounds = true;
+        BitmapFactory.decodeByteArray(data, 0, data.length, o);
+        if (o.outWidth <= 0 || o.outHeight <= 0) return null;
+        int maxSide = Math.max(o.outWidth, o.outHeight);
+        if (maxSide <= SHRINK_MAX_SIDE && data.length < 800 * 1024) return null;
+
+        int sample = 1;
+        while (maxSide / sample > SHRINK_MAX_SIDE * 2) sample *= 2;
+
+        BitmapFactory.Options d = new BitmapFactory.Options();
+        d.inSampleSize = sample;
+        d.inPreferredConfig = Bitmap.Config.ARGB_8888;
+        Bitmap bmp;
+        try {
+            bmp = BitmapFactory.decodeByteArray(data, 0, data.length, d);
+        } catch (Throwable t) {
+            return null;
+        }
+        if (bmp == null) return null;
+
+        byte[] out = null;
+        try {
+            java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream(data.length / 2);
+            /* 82 是肉眼几乎看不出差别的一档；PNG 截图这类大片纯色压得尤其狠 */
+            bmp.compress(Bitmap.CompressFormat.WEBP, 82, bos);
+            out = bos.toByteArray();
+        } catch (Throwable t) {
+            out = null;
+        } finally {
+            try { bmp.recycle(); } catch (Throwable ignored) { }
+        }
+        if (out == null || out.length == 0 || out.length >= data.length) return null;
+        Shrunk s = new Shrunk();
+        s.data = out;
+        s.mime = "image/webp";
+        return s;
     }
 
     private WebResourceResponse wrap(Hit hit) {

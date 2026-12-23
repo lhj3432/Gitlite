@@ -94,7 +94,8 @@
         category: 'release'
       })) return true;
       UIi.toast('下载器不可用，已改为在浏览器打开');
-      if (Ni.openExternal) Ni.openExternal(url);
+      /* 走统一入口：应用内浏览器优先（默认），它自己会处理降级 */
+      if (window.openWeb) window.openWeb(url);
       else window.open(url, '_blank');
       return true;
     } catch (e) {
@@ -206,7 +207,7 @@
         if (!k) return;
         try { if (window.IssueExtras && window.IssueExtras.dispatch(k, full, n, it)) return; } catch (e) {
      }
-        if (k === 'web') { var u = it.html_url; return window.NativeBridge && NativeBridge.openExternal ? NativeBridge.openExternal(u) : window.open(u, '_blank'); }
+        if (k === 'web') { var u = it.html_url; return window.openWeb(u); }
         if (k === 'state') return toggleState(full, n, it);
         if (k === 'labels') return pickLabels(full, n, it);
         if (k === 'assign') return pickAssignees(full, n);
@@ -360,6 +361,150 @@
     return ({ dirty: window.I18n.t('存在冲突'), blocked: window.I18n.t('被分支保护规则阻止'), behind: window.I18n.t('分支落后'), unstable: window.I18n.t('检查未通过'), draft: window.I18n.t('草稿状态'), clean: window.I18n.t('可合并') })[s] || s;
   }
 
+  /* ---- 时间线：一次 GraphQL 拿全，失败退回 REST ----
+   *
+   * 以前一次会话要发两个请求：/comments 拿评论、/timeline 拿事件，然后按时间
+   * 归并。两边的数据本来是同一份时间线，GraphQL 的 timelineItems 一次就能给全，
+   * 而且 IssueComment 带 databaseId —— 那正是改/删评论要用的 REST id，所以
+   * 「合并成一个请求」不会丢掉编辑能力。
+   *
+   * 只在登录态走这条路：GraphQL 必须要令牌。任何失败（字段变更、点数用尽、
+   * 网络抖动）都静默退回原来那两个 REST 请求，页面表现不受影响。
+   */
+  var TL_FIELDS =
+    'timelineItems(first:100){nodes{' +
+    '__typename' +
+    ' ... on IssueComment{databaseId body createdAt author{login avatarUrl} authorAssociation}' +
+    ' ... on LabeledEvent{createdAt actor{login} label{name color}}' +
+    ' ... on UnlabeledEvent{createdAt actor{login} label{name color}}' +
+    ' ... on ClosedEvent{createdAt actor{login}}' +
+    ' ... on ReopenedEvent{createdAt actor{login}}' +
+    ' ... on AssignedEvent{createdAt actor{login} assignee{... on User{login avatarUrl}}}' +
+    ' ... on UnassignedEvent{createdAt actor{login} assignee{... on User{login avatarUrl}}}' +
+    ' ... on CrossReferencedEvent{createdAt actor{login}}' +
+    ' ... on ReferencedEvent{createdAt actor{login}}' +
+    ' ... on MilestonedEvent{createdAt actor{login} milestoneTitle}' +
+    ' ... on DemilestonedEvent{createdAt actor{login} milestoneTitle}' +
+    ' ... on LockedEvent{createdAt actor{login}}' +
+    ' ... on UnlockedEvent{createdAt actor{login}}' +
+    ' ... on PinnedEvent{createdAt actor{login}}' +
+    ' ... on UnpinnedEvent{createdAt actor{login}}' +
+    '}}';
+
+  var TL_PR_FIELDS =
+    'timelineItems(first:100){nodes{' +
+    '__typename' +
+    ' ... on IssueComment{databaseId body createdAt author{login avatarUrl} authorAssociation}' +
+    ' ... on LabeledEvent{createdAt actor{login} label{name color}}' +
+    ' ... on UnlabeledEvent{createdAt actor{login} label{name color}}' +
+    ' ... on ClosedEvent{createdAt actor{login}}' +
+    ' ... on ReopenedEvent{createdAt actor{login}}' +
+    ' ... on AssignedEvent{createdAt actor{login} assignee{... on User{login avatarUrl}}}' +
+    ' ... on UnassignedEvent{createdAt actor{login} assignee{... on User{login avatarUrl}}}' +
+    ' ... on CrossReferencedEvent{createdAt actor{login}}' +
+    ' ... on ReferencedEvent{createdAt actor{login}}' +
+    ' ... on MilestonedEvent{createdAt actor{login} milestoneTitle}' +
+    ' ... on DemilestonedEvent{createdAt actor{login} milestoneTitle}' +
+    ' ... on LockedEvent{createdAt actor{login}}' +
+    ' ... on UnlockedEvent{createdAt actor{login}}' +
+    ' ... on MergedEvent{createdAt actor{login} commit{oid}}' +
+    ' ... on ReviewRequestedEvent{createdAt actor{login} requestedReviewer{... on User{login}}}' +
+    ' ... on ReviewRequestRemovedEvent{createdAt actor{login} requestedReviewer{... on User{login}}}' +
+    ' ... on PullRequestReview{createdAt author{login avatarUrl} state}' +
+    ' ... on HeadRefForcePushedEvent{createdAt actor{login}}' +
+    ' ... on ReadyForReviewEvent{createdAt actor{login}}' +
+    ' ... on ConvertToDraftEvent{createdAt actor{login}}' +
+    ' ... on PullRequestCommit{commit{oid committedDate author{user{login}}}}' +
+    '}}';
+
+  /* GraphQL 的 __typename → 老 eventHtml 认识的那套 REST 事件名 */
+  function gqlEvent(node) {
+    var act = node.actor ? { login: node.actor.login } : null;
+    var at = node.createdAt || '';
+    switch (node.__typename) {
+      case 'LabeledEvent': return { event: 'labeled', label: node.label, actor: act, created_at: at };
+      case 'UnlabeledEvent': return { event: 'unlabeled', label: node.label, actor: act, created_at: at };
+      case 'ClosedEvent': return { event: 'closed', actor: act, created_at: at };
+      case 'ReopenedEvent': return { event: 'reopened', actor: act, created_at: at };
+      case 'AssignedEvent': return { event: 'assigned', assignee: node.assignee, actor: act, created_at: at };
+      case 'UnassignedEvent': return { event: 'unassigned', assignee: node.assignee, actor: act, created_at: at };
+      case 'CrossReferencedEvent': return { event: 'cross-referenced', actor: act, created_at: at };
+      case 'ReferencedEvent': return { event: 'referenced', actor: act, created_at: at };
+      case 'MilestonedEvent': return { event: 'milestoned', milestone: { title: node.milestoneTitle }, actor: act, created_at: at };
+      case 'DemilestonedEvent': return { event: 'demilestoned', milestone: { title: node.milestoneTitle }, actor: act, created_at: at };
+      case 'LockedEvent': return { event: 'locked', actor: act, created_at: at };
+      case 'UnlockedEvent': return { event: 'unlocked', actor: act, created_at: at };
+      case 'PinnedEvent': return { event: 'pinned', actor: act, created_at: at };
+      case 'UnpinnedEvent': return { event: 'unpinned', actor: act, created_at: at };
+      case 'MergedEvent': return { event: 'merged', commit_id: node.commit && node.commit.oid, actor: act, created_at: at };
+      case 'ReviewRequestedEvent':
+        return { event: 'review_requested', requested_reviewer: node.requestedReviewer, actor: act, created_at: at };
+      case 'ReviewRequestRemovedEvent':
+        return { event: 'review_requested_removed', requested_reviewer: node.requestedReviewer, actor: act, created_at: at };
+      case 'PullRequestReview':
+        /* 状态在 GraphQL 里是大写，eventHtml 认小写 */
+        return { event: 'reviewed', state: String(node.state || '').toLowerCase(),
+                 actor: node.author ? { login: node.author.login } : null, created_at: at };
+      case 'HeadRefForcePushedEvent': return { event: 'head_ref_force_pushed', actor: act, created_at: at };
+      case 'ReadyForReviewEvent': return { event: 'ready_for_review', actor: act, created_at: at };
+      case 'ConvertToDraftEvent': return { event: 'convert_to_draft', actor: act, created_at: at };
+      case 'PullRequestCommit': {
+        var c = node.commit || {};
+        var who = c.author && c.author.user ? { login: c.author.user.login } : null;
+        return { event: 'committed', commit_id: c.oid, actor: who, created_at: c.committedDate || '' };
+      }
+      default: return null;      // 没映射的类型直接不画，绝不给一行看不懂的英文
+    }
+  }
+
+  /** 登录态走 GraphQL 一次拿全；未登录或任何失败都退回原来那两个 REST 请求 */
+  function loadTimeline(full, n, isPR) {
+    function viaRest() {
+      return Promise.all([
+        window.API.get('/repos/' + full + '/issues/' + n + '/comments', { per_page: 100 }, { accept: FULL }),
+        window.API.get('/repos/' + full + '/issues/' + n + '/timeline', { per_page: 100 }).catch(function () { return { data: [] }; })
+      ]).then(function (rs) {
+        var comments = rs[0].data || [];
+        var events = (rs[1].data || []).filter(function (e) {
+          /* 与官方时间线对齐：补全锁定/置顶/订阅/重复/里程碑/关联分支等事件 */
+          return ['labeled', 'unlabeled', 'closed', 'reopened', 'assigned', 'unassigned', 'referenced', 'renamed', 'review_requested', 'review_requested_removed', 'reviewed', 'head_ref_force_pushed', 'merged', 'cross-referenced', 'milestoned', 'demilestoned', 'locked', 'unlocked', 'pinned', 'unpinned', 'subscribed', 'unsubscribed', 'marked_as_duplicate', 'unmarked_as_duplicate', 'converted_note_to_issue', 'connected', 'disconnected', 'mentioned', 'committed', 'convert_to_draft', 'ready_for_review', 'base_ref_changed', 'deployed', 'added_to_project', 'removed_from_project', 'moved_columns_in_project'].indexOf(e.event) >= 0;
+        });
+        return { comments: comments, events: events };
+      });
+    }
+    if (!(window.Session && window.Session.isLogin) || !window.API.graphql) return viaRest();
+    var parts = full.split('/');
+    var q = 'query($o:String!,$n:String!,$num:Int!){repository(owner:$o,name:$n){' +
+      (isPR ? 'pullRequest(number:$num){' + TL_PR_FIELDS + '}' : 'issue(number:$num){' + TL_FIELDS + '}') +
+      '}}';
+    return window.API.graphql(q, { o: parts[0], n: parts[1], num: Number(n) })
+      .then(function (d) {
+        var repo = d && d.repository;
+        var node = repo && (isPR ? repo.pullRequest : repo.issue);
+        var items = (node && node.timelineItems && node.timelineItems.nodes) || null;
+        /* 空时间线也是合法结果（新开的议题），但拿不到 nodes 说明结构不对 → 退回 REST */
+        if (!items) return viaRest();
+        var comments = [], events = [];
+        items.forEach(function (nd) {
+          if (!nd) return;
+          if (nd.__typename === 'IssueComment') {
+            comments.push({
+              id: nd.databaseId,
+              body: nd.body || '',
+              created_at: nd.createdAt,
+              author_association: nd.authorAssociation,
+              user: nd.author ? { login: nd.author.login, avatar_url: nd.author.avatarUrl } : null
+            });
+            return;
+          }
+          var ev = gqlEvent(nd);
+          if (ev) events.push(ev);
+        });
+        return { comments: comments, events: events };
+      })
+      .catch(viaRest);
+  }
+
   /* ---- 会话（正文 + 时间线） ---- */
   function renderConversation(full, n, it, box) {
     var isPR = !!it.head;
@@ -374,15 +519,9 @@
      * 打一声招呼，让翻译按整篇模式接上（详情见 ui.js 的 noticeRefresh）。 */
     if (window.UI) UI.noticeRefresh(UI.$('#main-body', box));
 
-    Promise.all([
-      window.API.get('/repos/' + full + '/issues/' + n + '/comments', { per_page: 100 }, { accept: FULL }),
-      window.API.get('/repos/' + full + '/issues/' + n + '/timeline', { per_page: 100 }).catch(function () { return { data: [] }; })
-    ]).then(function (rs) {
-      var comments = rs[0].data || [];
-      var events = (rs[1].data || []).filter(function (e) {
-        /* 与官方时间线对齐：补全锁定/置顶/订阅/重复/里程碑/关联分支等事件 */
-        return ['labeled', 'unlabeled', 'closed', 'reopened', 'assigned', 'unassigned', 'referenced', 'renamed', 'review_requested', 'review_requested_removed', 'reviewed', 'head_ref_force_pushed', 'merged', 'cross-referenced', 'milestoned', 'demilestoned', 'locked', 'unlocked', 'pinned', 'unpinned', 'subscribed', 'unsubscribed', 'marked_as_duplicate', 'unmarked_as_duplicate', 'converted_note_to_issue', 'connected', 'disconnected', 'mentioned', 'committed', 'convert_to_draft', 'ready_for_review', 'base_ref_changed', 'deployed', 'added_to_project', 'removed_from_project', 'moved_columns_in_project'].indexOf(e.event) >= 0;
-      });
+    loadTimeline(full, n, isPR).then(function (rs) {
+      var comments = rs.comments;
+      var events = rs.events;
       var all = comments.map(function (c) { return { t: 'c', d: c, at: c.created_at }; })
         .concat(events.map(function (e) { return { t: 'e', d: e, at: e.created_at }; }))
         .sort(function (a, b) { return Date.parse(a.at) - Date.parse(b.at); });
@@ -599,7 +738,10 @@
       case 'connected': ico = 'git-branch'; text = window.I18n.t('关联了拉取请求'); break;
       case 'disconnected': ico = 'git-branch'; text = window.I18n.t('取消关联'); break;
       case 'mentioned': ico = 'mention'; text = window.I18n.t('被提及'); break;
-      case 'committed': ico = 'git-commit'; text = window.I18n.t('引用了提交'); break;
+      case 'committed': ico = 'git-commit';
+        text = window.I18n.t('引用了提交') + ' <span class="mono">' +
+          U.esc(String(e.commit_id || '').substring(0, 7)) + '</span>';
+        break;
       case 'convert_to_draft': ico = 'git-pull-request-draft'; text = window.I18n.t('转为草稿'); break;
       case 'ready_for_review': ico = 'eye'; text = window.I18n.t('标记为可评审'); break;
       case 'review_requested_removed': ico = 'eye'; text = window.I18n.t('取消了评审请求'); break;
@@ -701,6 +843,97 @@
   window.commentBox = commentBox;
 
   /* ---- PR 各 Tab ---- */
+  /* ---- PR「检查」：一次 GraphQL 拿全 ----
+   *
+   * 以前这个 Tab 要发三个请求：先 GET /pulls/{n} 只为拿 head.sha，
+   * 再并行打 check-runs 与 status 两个接口。三个请求串起来，弱网下就是
+   * 骨架屏挂好几秒；而 StatusContext 与 CheckRun 本来就是同一棵树上的
+   * 两种节点，GraphQL 的 statusCheckRollup 一次全给。
+   *
+   * 未登录用户没有令牌、调不了 GraphQL，这时退回 REST 三连 ——
+   * 公开仓库的检查结果不登录也该看得到，不能为了省请求把这条路砍掉。 */
+  var CHECK_Q = 'query($owner:String!,$name:String!,$num:Int!){' +
+    'repository(owner:$owner,name:$name){pullRequest(number:$num){' +
+    'commits(last:1){nodes{commit{statusCheckRollup{contexts(first:100){nodes{' +
+    '__typename ... on CheckRun{name status conclusion detailsUrl}' +
+    ' ... on StatusContext{context state description targetUrl}' +
+    '}}}}}}}}}';
+
+  /** 统一成 REST 那套字段名，后面的渲染代码不用改 */
+  function checksData(full, n) {
+    var parts = String(full).split('/');
+    if (window.Session && Session.token) {
+      return window.API.graphql(CHECK_Q, { owner: parts[0], name: parts[1], num: n }).then(function (d) {
+        var pr = d && d.repository && d.repository.pullRequest;
+        var nodes = (pr && pr.commits && pr.commits.nodes) || [];
+        var roll = nodes.length && nodes[nodes.length - 1].commit && nodes[nodes.length - 1].commit.statusCheckRollup;
+        var ctxs = (roll && roll.contexts && roll.contexts.nodes) || [];
+        var runs = [], sts = [];
+        ctxs.forEach(function (c) {
+          if (!c) return;
+          if (c.__typename === 'CheckRun') {
+            runs.push({ name: c.name, status: c.status, conclusion: c.conclusion, html_url: c.detailsUrl, output: null });
+          } else {
+            sts.push({ context: c.context, state: String(c.state || '').toLowerCase(), description: c.description });
+          }
+        });
+        return { runs: runs, sts: sts };
+      }).catch(function () {
+        /* 令牌过期 / 权限不足 / 网络抖动：退回 REST，别让一个 Tab 白屏 */
+        return checksViaRest(full, n);
+      });
+    }
+    return checksViaRest(full, n);
+  }
+
+  function checksViaRest(full, n) {
+    return window.API.get('/repos/' + full + '/pulls/' + n).then(function (r) {
+      /* head 在极少数情况下会缺（PR 来自已删除的 fork），
+       * 以前直接 r.data.head.sha 会把整个 checks 页带崩。 */
+      var head = r.data && r.data.head;
+      var sha = head && head.sha;
+      if (!sha) throw new Error(window.I18n.t("取不到这次提交的校验值，可能分支已被删除"));
+      return Promise.all([
+        window.API.get('/repos/' + full + '/commits/' + sha + '/check-runs', { per_page: 100 }).catch(function () { return { data: { check_runs: [] } }; }),
+        window.API.get('/repos/' + full + '/commits/' + sha + '/status', {}).catch(function () { return { data: { statuses: [] } }; })
+      ]).then(function (rs) {
+        return {
+          runs: (rs[0].data && rs[0].data.check_runs) || [],
+          sts: (rs[1].data && rs[1].data.statuses) || []
+        };
+      });
+    });
+  }
+
+  function renderChecks(box, runs, sts) {
+    var b = UI.$('#ck', box); if (!b) return;
+    var html = '';
+    if (sts.length) {
+      html += '<div class="section-title">' + window.icon('check-circle-fill', 14) + ' 状态</div><div class="list">' +
+        sts.map(function (s) {
+          var ok = s.state === 'success';
+          return '<div class="list-row static"><span style="color:' + (ok ? 'var(--success)' : s.state === 'pending' ? 'var(--attention)' : 'var(--danger)') + '">' +
+            window.icon(ok ? 'check-circle-fill' : s.state === 'pending' ? 'dot-fill' : 'x-circle-fill', 16) + '</span>' +
+            '<span class="row-main"><span class="row-title tiny">' + U.esc(s.context) + '</span>' +
+            '<span class="row-desc">' + U.esc(s.description || s.state) + '</span></span></div>';
+        }).join('') + '</div>';
+    }
+    html += runs.length ? '<div class="section-title">' + window.icon('workflow', 14) + ' 检查（' + runs.length + '）</div><div class="list">' +
+      runs.map(function (r2) {
+        var c = r2.conclusion || r2.status;
+        var ok = c === 'success';
+        return '<div class="list-row static"><span style="color:' + (ok ? 'var(--success)' : c === 'failure' ? 'var(--danger)' : 'var(--attention)') + '">' +
+          window.icon(ok ? 'check-circle-fill' : c === 'failure' ? 'x-circle-fill' : 'dot-fill', 16) + '</span>' +
+          '<span class="row-main"><span class="row-title tiny">' + U.esc(r2.name) + '</span>' +
+          '<span class="row-desc">' + U.esc((r2.output && r2.output.title) || c) + '</span></span>' +
+          (r2.html_url ? '<button class="btn sm" data-web="' + U.esc(r2.html_url || '') + '">查看</button>' : '') + '</div>';
+      }).join('') + '</div>' : (html ? '' : UI.empty('check', window.I18n.t("没有检查记录"), window.I18n.t("该提交未触发任何 CI 检查")));
+    b.innerHTML = html;
+    UI.$$('[data-web]', b).forEach(function (x) {
+      x.onclick = function () { window.openWeb(x.getAttribute('data-web')); };
+    });
+  }
+
   function renderPRTab(tab, full, n, it, box) {
     if (tab === 'conversation') return renderConversation(full, n, it, box);
     if (tab === 'files') {
@@ -747,45 +980,8 @@
     }
     if (tab === 'checks') {
       box.innerHTML = '<div id="ck">' + UI.skeleton(3) + '</div>';
-      return window.API.get('/repos/' + full + '/pulls/' + n).then(function (r) {
-        /* head 在极少数情况下会缺（PR 来自已删除的 fork），
-         * 以前直接 r.data.head.sha 会把整个 checks 页带崩。 */
-        var head = r.data && r.data.head;
-        var sha = head && head.sha;
-        if (!sha) throw new Error(window.I18n.t("取不到这次提交的校验值，可能分支已被删除"));
-        return Promise.all([
-          window.API.get('/repos/' + full + '/commits/' + sha + '/check-runs', { per_page: 100 }).catch(function () { return { data: { check_runs: [] } }; }),
-          window.API.get('/repos/' + full + '/commits/' + sha + '/status', {}).catch(function () { return { data: { statuses: [] } }; })
-        ]).then(function (rs) {
-          var runs = (rs[0].data && rs[0].data.check_runs) || [];
-          var sts = (rs[1].data && rs[1].data.statuses) || [];
-          var b = UI.$('#ck', box); if (!b) return;
-          var html = '';
-          if (sts.length) {
-            html += '<div class="section-title">' + window.icon('check-circle-fill', 14) + ' 状态</div><div class="list">' +
-              sts.map(function (s) {
-                var ok = s.state === 'success';
-                return '<div class="list-row static"><span style="color:' + (ok ? 'var(--success)' : s.state === 'pending' ? 'var(--attention)' : 'var(--danger)') + '">' +
-                  window.icon(ok ? 'check-circle-fill' : s.state === 'pending' ? 'dot-fill' : 'x-circle-fill', 16) + '</span>' +
-                  '<span class="row-main"><span class="row-title tiny">' + U.esc(s.context) + '</span>' +
-                  '<span class="row-desc">' + U.esc(s.description || s.state) + '</span></span></div>';
-              }).join('') + '</div>';
-          }
-          html += runs.length ? '<div class="section-title">' + window.icon('workflow', 14) + ' 检查（' + runs.length + '）</div><div class="list">' +
-            runs.map(function (r2) {
-              var c = r2.conclusion || r2.status;
-              var ok = c === 'success';
-              return '<div class="list-row static"><span style="color:' + (ok ? 'var(--success)' : c === 'failure' ? 'var(--danger)' : 'var(--attention)') + '">' +
-                window.icon(ok ? 'check-circle-fill' : c === 'failure' ? 'x-circle-fill' : 'dot-fill', 16) + '</span>' +
-                '<span class="row-main"><span class="row-title tiny">' + U.esc(r2.name) + '</span>' +
-                '<span class="row-desc">' + U.esc((r2.output && r2.output.title) || c) + '</span></span>' +
-                (r2.html_url ? '<button class="btn sm" data-web="' + U.esc(r2.html_url || '') + '">查看</button>' : '') + '</div>';
-            }).join('') + '</div>' : (html ? '' : UI.empty('check', window.I18n.t("没有检查记录"), window.I18n.t("该提交未触发任何 CI 检查")));
-          b.innerHTML = html;
-          UI.$$('[data-web]', b).forEach(function (x) {
-            x.onclick = function () { NativeBridge.openExternal ? NativeBridge.openExternal(x.getAttribute('data-web')) : window.open(x.getAttribute('data-web'), '_blank'); };
-          });
-        });
+      return checksData(full, n).then(function (d) {
+        renderChecks(box, d.runs, d.sts);
       }).catch(function (e) { UI.$('#ck', box).innerHTML = UI.errorBox(e); });
     }
   }
@@ -1037,7 +1233,7 @@
               { icon: 'git-commit', label: window.I18n.t("浏览此版本的文件"), key: 'tree' }
             ]).then(function (k) {
               if (k === 'sha') UI.copy(c.sha, window.I18n.t('已复制'));
-              if (k === 'web') NativeBridge.openExternal ? NativeBridge.openExternal(c.html_url) : window.open(c.html_url, '_blank');
+              if (k === 'web') window.openWeb(c.html_url);
               if (k === 'tree') window.Router.go('/' + full + '/tree/' + c.sha);
             });
           }
@@ -1282,7 +1478,7 @@
           };
         });
         UI.$$('[data-web]', host).forEach(function (b) {
-          b.onclick = function () { var u = b.getAttribute('data-web'); NativeBridge.openExternal ? NativeBridge.openExternal(u) : window.open(u, '_blank'); };
+          b.onclick = function () { window.openWeb(b.getAttribute('data-web')); };
         });
         UI.$$('[data-log]', host).forEach(function (b) {
           b.onclick = function () {
@@ -1460,7 +1656,7 @@
                   completed_at: run.updated_at, steps: (jobs[0] && jobs[0].steps) || null });
               if (k === 'rerun') window.API.post('/repos/' + full + '/actions/runs/' + ctx.id + '/rerun', {}).then(function () { UI.toast(window.I18n.t("已触发")); }).catch(function (e) { UI.toast(e.message); });
               if (k === 'cancel') window.API.post('/repos/' + full + '/actions/runs/' + ctx.id + '/cancel', {}).then(function () { UI.toast(window.I18n.t('已取消')); window.Router.reload(); }).catch(function (e) { UI.toast(e.message); });
-              if (k === 'web') NativeBridge.openExternal ? NativeBridge.openExternal(run.html_url) : window.open(run.html_url, '_blank');
+              if (k === 'web') window.openWeb(run.html_url);
               if (k === 'del') {
                 /* 删除逻辑写在 page-repo.js 里（那边行尾的 ⋮ 也要用同一个函数）。
                    正常两个文件是一起加载的，这里防御的是window.I18n.t("详情页先于仓库页就绪")
@@ -2008,8 +2204,7 @@
           if (rt) rt.onclick = function () { load(); };
           var w = UI.$('#lg2-web', out);
           if (w) w.onclick = function () {
-            if (window.NativeBridge && window.NativeBridge.openExternal) window.NativeBridge.openExternal(webUrl);
-            else window.open(webUrl, '_blank');
+            window.openWeb(webUrl);
           };
           metaBox.textContent = '';
         }

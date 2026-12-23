@@ -707,7 +707,12 @@ public final class Http {
             all = InetAddress.getAllByName(host);
         } catch (Throwable t) {
             Diag.caught(Diag.NET, t);
-            return null;                        // 解析失败：交给系统按主机名再试一次
+            /* 系统解析器直接失败（DNS 挂了 / 被劫持成 NXDOMAIN）：再给 DoH 一次机会。
+               以前这条路什么都不做，于是「换 DoH 就能通」的网络里，App 只能干等
+               系统那套超时。只在失败时才走 —— 正常解析一次就返回，不额外加延迟。 */
+            InetAddress viaDoh = dohResolve(host);
+            if (viaDoh != null) return viaDoh;
+            return null;                        // 仍然没有：交给系统按主机名再试一次
         }
         InetAddress loopback = null;
         if (all != null) {
@@ -759,8 +764,13 @@ public final class Http {
      *
      * @return 真实 IP；拿不到返回 null
      */
+    /** DoH 连续失败后的冷却截止时间（毫秒）。断网时每个请求都去试一次的话，
+     *  首屏会平白多出好几次几秒的连接超时。 */
+    private static volatile long dohCoolUntil = 0L;
+
     private static InetAddress dohResolve(String host) {
         if (Boolean.TRUE.equals(IN_DOH.get())) return null;
+        if (System.currentTimeMillis() < dohCoolUntil) return null;
         IN_DOH.set(Boolean.TRUE);
         try {
             String[] endpoints = {
@@ -793,6 +803,8 @@ public final class Http {
         } finally {
             IN_DOH.set(Boolean.FALSE);
         }
+        /* 两个端点都没给出答案：5 分钟内不再重试，避免每个请求都等一轮超时 */
+        dohCoolUntil = System.currentTimeMillis() + 5 * 60 * 1000L;
         return null;
     }
 

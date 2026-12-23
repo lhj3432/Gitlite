@@ -710,6 +710,63 @@
       });
     },
 
+    /* ---------------- 通道策略（全应用一处定义） ----------------
+     *
+     * 三档：
+     *   auto          镜像优先，慢了自动换道 —— 默认，与 1.2.x 行为一致。
+     *                 国内直连 Release 附件（302 到 objects.githubusercontent.com）
+     *                 是最慢的一条，所以默认不把直连排前面。
+     *   officialFirst 官方直连优先，失败或太慢再走镜像 —— 海外网络、或本来
+     *                 就能直连的用户用这个，省掉绕道。
+     *   official      只走官方，一条镜像都不排 —— 对代理不放心时用。
+     *
+     * 值存在原生侧的 SharedPreferences（JsBridge 的 dl_policy），
+     * 读写在 readDlPolicy/setDownloadPolicy 里，这里只负责界面。
+     */
+    CHANNEL_POLICY: [
+      ['auto', '镜像优先（默认）', '国内最快；慢了自动换道'],
+      ['officialFirst', '官方优先', '先直连，失败或太慢再走镜像'],
+      ['official', '只走官方', '不使用任何镜像']
+    ],
+
+    /** 当前策略；原生桥不可用时按 auto 处理 */
+    channelPolicy: function () {
+      try {
+        var v = window.NativeBridge && window.NativeBridge.getDownloadPolicy && window.NativeBridge.getDownloadPolicy();
+        return v === 'officialFirst' || v === 'official' ? v : 'auto';
+      } catch (e) { return 'auto'; }
+    },
+
+    /** 策略的说明文字：「档位 · 一句话」，描述行与菜单项都从同一张表来 */
+    channelPolicyText: function (which) {
+      var v = App.channelPolicy();
+      for (var i = 0; i < App.CHANNEL_POLICY.length; i++) {
+        if (App.CHANNEL_POLICY[i][0] === v) {
+          var row = App.CHANNEL_POLICY[i];
+          return which === 'label' ? window.I18n.t(row[1]) : window.I18n.t(row[1]) + ' · ' + window.I18n.t(row[2]);
+        }
+      }
+      return '';
+    },
+
+    /** 三选一；选完立刻写回原生侧，onDone 用来就地刷新描述行 */
+    pickChannelPolicy: function (onDone) {
+      var cur = App.channelPolicy();
+      UI.choose(window.I18n.t('通道策略'),
+        App.CHANNEL_POLICY.map(function (row) {
+          return { key: row[0], label: window.I18n.t(row[1]) + ' · ' + window.I18n.t(row[2]) };
+        }),
+        cur,
+        function (k) {
+          try {
+            if (window.NativeBridge && window.NativeBridge.setDownloadPolicy) window.NativeBridge.setDownloadPolicy(k);
+          } catch (e) {
+          }
+          UI.toast(window.I18n.t('通道策略已更新'));
+          if (onDone) onDone();
+        });
+    },
+
     /* ---------------- 通道管理 / 新增通道 ----------------
      *
      * 通道原本是编译期写死的数组：某条镜像挂了、或者自己有台反代，
@@ -789,6 +846,14 @@
         '<span class="row-main"><span class="row-title">' + window.I18n.t('下载通道') + '</span>' +
         '<span class="row-desc" id="ch-pick-cur">' + U.esc(curChannelText(rows)) + '</span></span>' +
         '<span class="row-acts">' + window.icon('chevron-right', 16) + '</span>' +
+        '</div>' +
+        /* 通道策略紧跟在「下载通道」下面：一个是「走哪条」，一个是「按什么规矩
+           排先后」，两件事连在一起看才明白。三档的含义见 POLICY 注释。 */
+        '<div class="list-row ch-row" id="ch-policy">' +
+        '<span class="ch-ico">' + window.icon('server', 15) + '</span>' +
+        '<span class="row-main"><span class="row-title">' + window.I18n.t('通道策略') + '</span>' +
+        '<span class="row-desc" id="ch-policy-desc"></span></span>' +
+        '<span class="row-acts">' + window.icon('chevron-right', 16) + '</span>' +
         '</div></div>';
 
       UI.sheet({
@@ -830,6 +895,15 @@
           if (sampleRow) sampleRow.onclick = function () { closeFn(); App.openProbeSample(); };
           var pickRow = bodyEl.querySelector('#ch-pick');
           if (pickRow) pickRow.onclick = function () { closeFn(); App.openChannelPicker(); };
+          var polRow = bodyEl.querySelector('#ch-policy');
+          if (polRow) {
+            var polDesc = bodyEl.querySelector('#ch-policy-desc');
+            var paintPol = function () { if (polDesc) polDesc.textContent = App.channelPolicyText(); };
+            paintPol();
+            polRow.onclick = function () {
+              App.pickChannelPolicy(paintPol);
+            };
+          }
           var addBtn = root.querySelector('[data-add]');
           if (addBtn) addBtn.onclick = function () { closeFn(); App.openChannelEditor(null); };
           var resetBtn = root.querySelector('[data-reset]');
@@ -2000,6 +2074,7 @@
     try { if (window.I18n) window.I18n.applyDom(document); } catch (e) {
     }
     window.iconFill();
+    try { if (window.UI && UI.startRateTicker) UI.startRateTicker(); } catch (e) { }
     App.applySafeInsets(); // 必须先拿真实状态栏高度：顶栏高度和 #view 的让位量都依赖它
     App.detectGlassSupport(); // 玻璃能力要早于 applyNav，CSS 降级规则才能落在首帧
     App.applyTheme();

@@ -1,3 +1,130 @@
+# GitLite v1.2.54（通道策略挪进「通道管理」，就在「下载通道」下面）
+
+> 一处位置调整：三档通道策略从「下载通道」选择面板移到「通道管理」面板，
+> 紧跟在「下载通道」那一行下面。版本号 1.2.54 / versionCode 1002054。
+
+## 改动
+
+- 「通道策略」原来在**下载通道选择面板**的最上面（面板一打开先是策略、才是通道清单）。
+  现在挪到**通道管理面板**里，位置就在「下载通道」那一行下面 ——
+  一个是「这次走哪条」，一个是「按什么规矩排先后」，连在一起才看得懂。
+- 选择面板里不再有策略行，只剩提示、重测速、通道清单、新增通道，回到它本来的职责。
+- 三档的含义、存哪、怎么读都没变（`dl_policy` → `JsBridge.readDlPolicy/setDownloadPolicy`），
+  只是入口换了地方；公共实现收在 `App.CHANNEL_POLICY / channelPolicy / channelPolicyText /
+  pickChannelPolicy` 一处，描述行与菜单项共用同一张表，避免两处说法不一。
+
+## 验证
+
+- `node --check` 全部前端脚本通过；无头 Chromium 打开通道管理面板：
+  策略行存在、描述渲染为 `Official first · Direct connection first, mirrors only on failure`
+  （读的是已存的 `officialFirst`），选择面板里已无策略行。
+- 包内前端 32 个文件逐字节 0 问题；`aapt` 显示 `1002054 / 1.2.54`。
+
+# GitLite v1.2.53（翻译报错修复 + 审查清单里的优化项）
+
+> 修掉上一版翻译一按就报的那条错，并把上一轮审查列出的「可以优化的 8 项」
+> 与「外部依赖替代方案」逐条落地。版本号 1.2.53 / versionCode 1002053。
+> **本版未推送仓库、未建 Release。**
+
+## 修复
+
+- **翻译失败：BATCH_PARALLEL is not defined** —— 上一版删 youdao 引擎时替换了
+  `BATCH_PARALLEL` 上方那段注释，漏了收尾的 `*/`，于是 `var BATCH_PARALLEL = 3;`
+  被并进注释里，翻译一启动就抛「未定义」。补上闭合，并用脚本全仓扫了一遍
+  「未声明常量」「注释块不配对」，其余命中都是字符串/正则里的字面量。
+
+## 优化（原「三、可以优化的 8 项」）
+
+- **头像只取用得到的尺寸**：`Util.avSrc(url, px)` 给 `avatars.githubusercontent.com`
+  追加 `s=`（上限 460、下限 32），列表里的 24px 头像不再拉 460px 原图；
+  `private-user-images` 带签名参数的一律原样返回。
+- **限流提示改成倒计时**：`makeError()` 记下 `x-ratelimit-reset`，错误框渲染成
+  「接口频率已达上限，N 秒后可重试。」并由全局 1 秒 tick 自动走秒，到点解锁按钮。
+- **图片代理压缩**：`ImageProxy` 对 PNG/JPEG 超过 300KB 的图做 `inSampleSize`
+  降采样 + WebP q82 重编码，压不小就放弃；命中缓存的图直接变小，流量与解码都省。
+- **缓存命中也做后台再验证**：命中缓存立刻上屏，同时静默发一次 `If-None-Match`，
+  304 只续时间戳、200 就把缓存换新。TTL 从此只决定「多快能看见」，不决定「内容多旧」。
+  10 秒内刚验证过的不重复问。
+- **配额面板多一张 GraphQL 卡**：`rateLimit{limit remaining resetAt cost}`，
+  与核心接口分开显示，各自进度条。
+- **议题 / PR 会话合并成一次请求**：登录态走 `timelineItems`，评论与事件一起回来
+  （`IssueComment.databaseId` 保证改/删评论的 id 仍然可用）；未登录或任何失败
+  静默退回原来的 comments + timeline 两个 REST 请求。
+- **通知列表保持 REST**：GraphQL 里没有 notifications 字段（已验证：
+  `Field 'notifications' doesn't exist on type 'User'`），无可替换。
+- **仓库首屏不变**：首屏本来就只有 `GET /repos/{full}` 一个请求（缓存 5 分钟），
+  没有可合并的多余往返。
+
+## 外部依赖（原「五、外部依赖替代方案」）
+
+- **下载通道策略可切**：新增三档 —— 镜像优先（默认，国内最快）/ 官方优先 /
+  只走官方。以前「镜像在前、直连兜底」是写死的，海外网络白绕一圈也没法关掉。
+- **死通道自动剔除**：真实下载失败会记账（连不上、404、返回 HTML 错误页），
+  同一条镜像连续 3 次失败就冷却 10 分钟，冷却期内不排进候选链，到点自动复活；
+  下载成功一条就把账清掉。直连永不剔除 —— 它是最后的安全网。
+- **公告 RSS 6 小时长缓存**：成功存一份、失败退回上一次的（哪怕过期），
+  没有缓存就当这一分类为空；断网也不会让整条活动流跟着失败。
+- **DoH 只在失败时才用**：系统解析抛异常时补一次 DoH，两个端点都没答案就冷却
+  5 分钟，避免每个请求都白等一轮超时。
+- **翻译失败给可操作的两句**：缺中英语言包时说清楚去系统设置下载；
+  MyMemory 日额度用完时说明 UTC 零点恢复、可改 DeepL/自定义接口。
+- **外链统一走应用内浏览器**：`window.openWeb` 收成 api.js 里唯一一份实现，
+  原先散在 8 个文件里的 `openExternal ? … : window.open` 二十余处全部改走它；
+  只有明说「用系统浏览器打开」的那一处保留跳出去。
+
+## 验证
+
+- `node --check` 全部 48 个前端脚本通过；无未闭合注释、无未声明常量。
+- 无头 Chromium 跑 `#/explore`、仓库页、议题页、通知页：无 JS 异常；
+  通道面板的「通道策略」行渲染为 `Mirrors first (default) · Fastest in mainland China…`。
+- 包内前端逐字节核对：32 个文件 0 个有问题；`aapt` 显示 `1002053 / 1.2.53`。
+- 签名未变（证书 SHA-256 `d824a1d4…dd88`），可直接覆盖升级。
+
+# GitLite v1.2.52（能删则删：防护链、四条网页版翻译、517 条死文案）
+
+> 只做减法，不加功能：删掉 2 100 行没人走的代码，翻译引擎里只留官方接口。
+> 版本号 1.2.52 / versionCode 1002052。**本版未推送仓库、未建 Release。**
+
+## 改动
+
+- **防护链整块删除**：`Guard.java`（五环校验，`verify()` 早已恒放行）、
+  `GuardKeys.java`（证书指纹 / 包名前缀 / 链签名常量）、`BlockedActivity.java`
+  （强制下载页——它其实从未在 `AndroidManifest.xml` 里注册，`goBlocked()`
+  一调就抛 `ActivityNotFound` 被 `catch` 吞掉），连带 `App.java` 里的
+  `sBrokenRing/sBrokenDetail/sBrokenCode`、`check()`、`passed()`、`goBlocked()`
+  与 `WebViewActivity` 的那段校验一起删掉；`assets/guard/assets.sha` 也一并清掉。
+- **翻译引擎只留官方接口**：删掉四条抓网页的非官方链路 —— Bing（`www.bing.com`
+  页面 + `ttranslatev3`）、微软 Edge（`edge.microsoft.com/translate/auth`，早已 404）、
+  有道（`aidemo.youdao.com` 演示口，现回 401）、DeepL 网页版（`www2.deepl.com`
+  jsonrpc，有客户端版本闸门），以及它们专属的令牌抓取、名额池、合闸退避、
+  服务提示识别等约 767 行实现。`DEFAULT_ORDER` 改为
+  `ondevice → mymemory → deeplapi → custom`，引擎短名表、探测、引擎管理面板同步收窄；
+  `retired`/`isCooling`/`noop 记账`这些只为已删引擎服务的机制也一起清掉。
+- **死文案清理**：`i18n-strings.js` 里 517 条在任何脚本中都没有原样引用的键全部删除
+  （2 000 行 → 1 486 行，1 976 键 → 1 459 键），其中包括把 `<b>`、`</span>`
+  半截标签写进键里的坏条目；删的都是没人引用的，缺键只会回落显示键原文。
+- **重复实现合并**：`issue-extras.js` 与 `issue-template.js` 各自那份 `esc()`
+  包装删掉，统一走 `U.esc()`。
+- **未用的桥方法删除**：`JsBridge.java` 里 9 个前端从未调用的
+  `@JavascriptInterface`（`downloadHistoryDiag`/`downloadHistoryNow`/`getClipboard`/
+  `getCurrentLogin`/`isAppForeground`/`notifWatchEnabled`/`notifWatchLastCheck`/
+  `pruneDownloadHistory`/`setNotifWatch`）全部移除，8 480 行 → 8 350 行。
+- **PR「检查」从三次请求变一次**：登录态下改用一次 GraphQL `statusCheckRollup`
+  同时取回 CheckRun 与 StatusContext；未登录或 GraphQL 失败时自动退回原来的
+  REST 三连，公开仓库不登录也照旧能看。
+
+## 校验
+
+| 项 | 值 |
+| --- | --- |
+| 文件 | `GitLite-1.2.52-arm64-v8a.apk`（1 210 585 字节） |
+| APK SHA-256 | `079bbbb022b5df7e4d7a34c95718821a0428ec5bed0d6ca5f10555bff0db4b24` |
+| 包内源码指纹 SRC_SHA256 | `d9b653b4639de8329b84343791a839da476f21c87b4795fbc59604b044b1a4b6` |
+| 版本 / versionCode | 1.2.52 / 1002052 |
+| 签名 | 与 1.2.51 相同，可直接覆盖升级 |
+| 包内前端 | `verify-apk-web.py`：核对 32 个文件，0 个有问题 |
+| 无头巡检 | 登录态渲染 首页 / 探索 / 通知 / 我的 / 仓库页无 JS 报错；引擎表只剩 `ondevice,mymemory,deeplapi,custom` |
+
 # GitLite v1.2.51（同一件事只写一遍）
 
 > 不加功能，只做减法：提示、下载、键值行各自收口到一份实现。

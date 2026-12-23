@@ -305,11 +305,43 @@
     avatar: function (login, url, size, square, link) {
       var s = size || 32;
       var cls = 'avatar av-' + s + (square ? ' sq' : '');
-      var img = '<img class="' + cls + '" width="' + s + '" height="' + s + '" loading="lazy" src="' + U.esc(url || '') + '" alt="' + U.esc(login || '') + '" onerror="this.style.visibility=\'hidden\'">';
+      var src = U.avSrc ? U.avSrc(url, s * 2) : (url || '');
+      var img = '<img class="' + cls + '" width="' + s + '" height="' + s + '" loading="lazy" src="' + U.esc(src) + '" alt="' + U.esc(login || '') + '" onerror="this.style.visibility=\'hidden\'">';
       if (!link || !login) return img;
       return '<span class="av-link" data-go="/' + U.esc(login) + '" role="button" tabindex="0">' + img + '</span>';
     },
 
+    /* ---- 限流倒计时 ----
+     * 报错框里放一个 [data-rate] 的 span，这里统一按秒刷新它的文字，
+     * 到点后把同一段里的重试按钮解锁。放在全局而不是各页面自己起定时器：
+     * 错误框的注入点太多（十几个 catch），一处漏了就永远是「已达上限」。
+     */
+    rateSpan: function (e) {
+      if (!e || !e.rateLimited) return '';
+      var at = e.resetAt || 0;
+      if (!at || at <= Date.now()) return '接口频率已达上限，稍等片刻再试。';
+      return '<span data-rate="' + at + '">接口频率已达上限，' + Math.ceil((at - Date.now()) / 1000) + ' 秒后可重试。</span>';
+    },
+    startRateTicker: function () {
+      if (UI._rateTimer) return;
+      UI._rateTimer = setInterval(function () {
+        var els = document.querySelectorAll('[data-rate]');
+        for (var i = 0; i < els.length; i++) {
+          var el = els[i];
+          var at = +el.getAttribute('data-rate') || 0;
+          var left = Math.ceil((at - Date.now()) / 1000);
+          if (left > 0) {
+            el.textContent = '接口频率已达上限，' + left + ' 秒后可重试。';
+          } else {
+            el.textContent = '现在可以重试了。';
+            el.removeAttribute('data-rate');
+            var box = el.parentNode;
+            var btns = box ? box.querySelectorAll('button') : [];
+            for (var j = 0; j < btns.length; j++) btns[j].removeAttribute('disabled');
+          }
+        }
+      }, 1000);
+    },
     skeleton: function (n) {
       var s = '';
       for (var i = 0; i < (n || 5); i++) {

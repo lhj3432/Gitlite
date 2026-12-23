@@ -528,10 +528,36 @@ final class DownloadChannels {
      *                    传空串表示没有记录 —— 用户网络通常稳定，命中就能
      *                    省掉一轮「先慢后换」的等待
      */
+    /* ── 通道策略（用户可在「下载设置」里切换）────────────────────────
+     *
+     * auto          镜像优先，慢了自动换道 —— 默认。国内直连 GitHub 的
+     *               Release 附件（302 到 objects.githubusercontent.com）
+     *               是最慢的一条，所以默认不把直连排前面。
+     * officialFirst 官方直连优先，失败/慢再走镜像 —— 海外网络、或本来就
+     *               能直连的用户用这个，省掉绕道。
+     * official      只走官方，一条镜像都不排 —— 对代理不信任、或代理全被
+     *               自己删光时用。
+     */
+    static final String POLICY_AUTO = "auto";
+    static final String POLICY_OFFICIAL_FIRST = "officialFirst";
+    static final String POLICY_OFFICIAL = "official";
+
     static List<String> candidates(String url, boolean allowMirror) {
-        Diag.n(Diag.ALGO, "生成下载候选通道（allowMirror=" + allowMirror + "）");
+        return candidates(url, allowMirror, POLICY_AUTO);
+    }
+
+    /**
+     * 生成候选下载地址，按 policy 决定镜像与直连的先后。
+     *
+     * @param policy 见 {@link #POLICY_AUTO} 等三个常量；未知值按 auto 处理
+     */
+    static List<String> candidates(String url, boolean allowMirror, String policy) {
+        Diag.n(Diag.ALGO, "生成下载候选通道（allowMirror=" + allowMirror + "，policy=" + policy + "）");
         List<String> out = new ArrayList<>();
-        if (allowMirror && isMirrorable(url)) {
+        final boolean officialOnly = POLICY_OFFICIAL.equals(policy);
+        final boolean directFirst = officialOnly || POLICY_OFFICIAL_FIRST.equals(policy);
+        /* 「只走官方」：镜像表整段跳过，连拼地址都省掉 */
+        if (allowMirror && !officialOnly && isMirrorable(url)) {
             /*
               固定顺序，不再按「上次哪条通」重排。
 
@@ -540,12 +566,15 @@ final class DownloadChannels {
               而那条通道此刻未必还快。固定顺序的行为可预期：慢了就走
               switchChannel 换道，不靠猜。
             */
+            List<String> mirrors = new ArrayList<>();
             for (Ch c : list()) {
                 String u = buildUrl(c.prefix, url);
                 /* 云速对 Release 附件不适用，拼不出来就跳过 —— 放一条
                    必然 404 的地址进去只会白白浪费一轮换道。 */
-                if (u != null) out.add(u);
+                if (u != null) mirrors.add(u);
             }
+            if (directFirst) out.add(url);   /* 直连打头，镜像留在后面兜底 */
+            out.addAll(mirrors);
         }
         /*
           直连永远放在最后兜底。
@@ -566,7 +595,8 @@ final class DownloadChannels {
           永久改写全局顺序 —— 正是因为这个结论，「记住上次通道」那套机制
           在 1.2.15 被整个移除了。
         */
-        out.add(url);
+        /* 直连放在最后兜底（officialFirst 时它已经在最前面，别重复加） */
+        if (!out.contains(url)) out.add(url);
         return out;
     }
 }
