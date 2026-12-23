@@ -595,6 +595,8 @@
       { icon: 'issue-opened', label: window.I18n.t('议题'), key: 'issues' },
       { icon: 'git-pull-request', label: window.I18n.t('拉取请求'), key: 'pulls' },
       '-',
+      { icon: 'graph', label: window.I18n.t('仓库分析'), key: 'analytics' },
+      '-',
       { icon: 'git-commit', label: window.I18n.t("提交记录"), key: 'commits' },
       { icon: 'people', label: window.I18n.t('贡献者'), key: 'contributors' },
       { icon: 'git-branch', label: window.I18n.t('分支'), key: 'branches' },
@@ -605,16 +607,65 @@
       { icon: 'gear', label: window.I18n.t("仓库设置"), key: 'settings' },
       '-',
       { icon: 'link-external', label: window.I18n.t('在浏览器打开'), key: 'web' },
-      { icon: 'share-android', label: window.I18n.t("分享仓库"), key: 'share' },
-      { icon: 'copy', label: window.I18n.t("复制克隆地址"), key: 'clone' }
+      { icon: 'share-android', label: window.I18n.t("分享仓库"), key: 'share' }
     ]).then(function (k) {
       if (!k) return;
       if (k === 'web') return window.NativeBridge && NativeBridge.openExternal ? NativeBridge.openExternal(repo.html_url) : window.open(repo.html_url, '_blank');
       if (k === 'share') return window.NativeBridge && NativeBridge.share ? NativeBridge.share(repo.html_url, repo.full_name) : UI.copy(repo.html_url, window.I18n.t('链接已复制'));
-      if (k === 'clone') return UI.copy(repo.clone_url, window.I18n.t('克隆地址已复制'));
+      if (k === 'analytics') return analyticsMenu(repo);
       if (k === 'starlists') return window.StarLists ? window.StarLists.picker(repo) : UI.toast(window.I18n.t("列表功能加载失败"));
       state.navTo = k;   // 从「更多」里选的也是主动导航，同理滚进视野
       window.Router.go('/' + repo.full_name + '/' + k);
+    });
+  }
+
+  /**
+   * 仓库分析面板（流量 / 统计 / 社区健康度 / Pages）。
+   *
+   * 原来这四项钉在仓库设置页里，一个页面堆了八块、要滚很久才到底；
+   * 按用户要求把它们从设置页整块摘出，改从顶栏「更多」进 —— 设置页只留
+   * 真正会被改动的项（可见性、协作者、分支安全、归档删除），分析归「看看数据」。
+   *
+   * 四项各开各的面板，仍走 repo-tools.js 里现成的 RepoTools.*，
+   * 不复制实现，只是一层入口。
+   */
+  function analyticsMenu(repo) {
+    var X = window.RepoTools;
+    var rows = [
+      ['traffic', 'graph', window.I18n.t('流量分析'), window.I18n.t('最近 14 天的浏览、克隆、来源站点与热门页面')],
+      ['stats', 'pulse', window.I18n.t('仓库统计'), window.I18n.t('每周提交、提交时段分布、贡献者排行')],
+      ['community', 'people', window.I18n.t('社区健康度'), window.I18n.t('README / 许可证 / 贡献指南等必备文件齐全度')],
+      ['pages', 'globe', 'GitHub Pages', window.I18n.t('站点地址、发布来源与最近构建')]
+    ];
+    if (!X) {
+      UI.toast(window.I18n.t("分析功能加载失败"));
+      return;
+    }
+    UI.sheet({
+      title: window.I18n.t('仓库分析'),
+      icon: 'graph',
+      body: '<div class="card" style="padding:6px">' + rows.map(function (r) {
+        return '<button class="list-row" data-x="' + r[0] + '">' + window.icon(r[1], 15) +
+          '<span class="row-main"><span class="row-title">' + U.esc(r[2]) + '</span>' +
+          '<span class="row-desc">' + U.esc(r[3]) + '</span></span>' +
+          window.icon('chevron-right', 16) + '</button>';
+      }).join('') + '</div>',
+      onMount: function () {
+        var root = document.getElementById('sheet-root');
+        if (!root) return;
+        UI.$$('[data-x]', root).forEach(function (b) {
+          b.onclick = function () {
+            var k = b.getAttribute('data-x');
+            /* 先收面板再开下一个：两层 sheet 叠着，返回键会先关上层，
+               看着像「点了没反应」 */
+            UI.closeSheet();
+            if (k === 'traffic') X.traffic(repo);
+            else if (k === 'stats') X.stats(repo);
+            else if (k === 'community') X.community(repo);
+            else X.pages(repo);
+          };
+        });
+      }
     });
   }
 
@@ -5852,28 +5903,6 @@
         window.I18n.t(" 改为") + (repo.private ? window.I18n.t('公开') : window.I18n.t("私有")) + '</button>' : '') +
       '</div>' +
 
-      /* ---- 仓库分析（官方 traffic / stats / community / pages） ---- */
-      '<div class="section"></div>' +
-      '<div class="set-group-title">' + window.I18n.t('仓库分析') + '</div>' +
-      '<div class="card" style="padding:6px">' +
-      '<button class="list-row" id="x-traffic">' + window.icon('graph', 15) +
-      '<span class="row-main"><span class="row-title">' + window.I18n.t('流量分析') + '</span>' +
-      '<span class="row-desc">' + window.I18n.t('最近 14 天的浏览、克隆、来源站点与热门页面') + '</span></span>' +
-      window.icon('chevron-right', 16) + '</button>' +
-      '<button class="list-row" id="x-stats">' + window.icon('pulse', 15) +
-      '<span class="row-main"><span class="row-title">' + window.I18n.t('仓库统计') + '</span>' +
-      '<span class="row-desc">' + window.I18n.t('每周提交、提交时段分布、贡献者排行') + '</span></span>' +
-      window.icon('chevron-right', 16) + '</button>' +
-      '<button class="list-row" id="x-community">' + window.icon('people', 15) +
-      '<span class="row-main"><span class="row-title">' + window.I18n.t('社区健康度') + '</span>' +
-      '<span class="row-desc">' + window.I18n.t('README / 许可证 / 贡献指南等必备文件齐全度') + '</span></span>' +
-      window.icon('chevron-right', 16) + '</button>' +
-      '<button class="list-row" id="x-pages">' + window.icon('globe', 15) +
-      '<span class="row-main"><span class="row-title">GitHub Pages</span>' +
-      '<span class="row-desc">' + window.I18n.t('站点地址、发布来源与最近构建') + '</span></span>' +
-      window.icon('chevron-right', 16) + '</button>' +
-      '</div>' +
-
       /* ---- 分支与安全 ---- */
       '<div class="section"></div>' +
       '<div class="set-group-title">' + window.I18n.t('分支与安全') + '</div>' +
@@ -5931,10 +5960,6 @@
         var b = UI.$('#' + id, box);
         if (b) b.onclick = fn;
       };
-      bind('x-traffic', function () { X.traffic(repo); });
-      bind('x-stats', function () { X.stats(repo); });
-      bind('x-community', function () { X.community(repo); });
-      bind('x-pages', function () { X.pages(repo); });
       bind('x-protect', function () { X.protection(repo); });
       bind('x-refs', function () { X.refsManage(repo); });
     })();

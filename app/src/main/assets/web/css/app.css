@@ -834,40 +834,20 @@ html[data-theme="dark"] .toast { background: #30363d; }
 .lang-legend i { width: 8px; height: 8px; border-radius: 50%; display: inline-block; margin-right: 4px; }
 
 /*
-  .tabs 这一排（代码/议题/拉取请求/Actions/发布/更多）在窄屏上总宽超出视口，
-  必须横向滚动。原来只写了 overflow-x: auto，少了三件事：
+  .tabs 通用：用户页（概览/仓库/Star/Gist/动态/粉丝/关注/组织，最多八枚）
+  与 PR 详情页（会话/文件改动/提交/检查）仍然靠横向滚动兜住窄屏。
 
-    overscroll-behavior-x —— 没有它，横向滚到尽头后继续拖，滚动会「链式」
-      传给祖先 #view（scroll chaining），页面被带着动，观感就是「拉到头又
-      弹回来」。contain 把滚动锁在这一层里。
-    -webkit-overflow-scrolling: touch —— 让它走合成器线程，手指抬起后的惯性
-      滚动不掉帧（项目里 .sheet-body 等其它滚动容器都加了，这里漏了）。
-    will-change: scroll-position —— sticky + 自身又是滚动容器，这个组合在
-      WebView 里每次滚动都要重算层位置，提前提层可以避免滚动时反复重绘。
-
-  注意不要加 touch-action: pan-x —— 那会禁止在 tab 栏上竖向滚动页面，
-  手指落在这 44px 高的条上想上滑就会失灵，属于治好一个毛病换另一个。
-  横向手势的归属交给 app.js 里的方向判定去处理。
-
-  曾经这里还有一句 scroll-behavior: smooth，本意是「滑起来顺一点」，其实
-  是帮倒忙，而且正是「滚过去又弹回来」的元凶：
-    · 手指拖动 / 惯性滑动属于用户输入，CSS scroll-behavior 根本管不着，
-      加了对手感零收益；
-    · 但脚本赋值 scrollLeft 走的是这条通道 —— 本来是「一步到位」，被它
-      变成几百毫秒的动画。动画没跑完，接口回来触发的第二次渲染就把这一排
-      按钮整块重建（paint 里 host.innerHTML 是整块重写），新元素从 0 重新
-      开始 —— 用户看到的就是「滚过去一半又弹回最左」。接口快时必现，慢时
-      反而看不出来，正好对得上「有时候才回弹」。
-    · 动画期间 scroll 事件连着派发，中间值会被记成「用户滑到这儿」。
-  现在程序设置一律走 instant（见 page-repo.js 的 setTabScroll），所以这句
-  直接去掉：滚动手感由合成器线程保证，不依赖它。
+    overscroll-behavior-x: contain —— 滚到尽头不把滚动链式传给祖先 #view，
+      否则「拉到头又弹回来」；
+    -webkit-overflow-scrolling: touch —— 惯性滚动走合成器线程；
+    scroll-behavior: auto —— 别用 smooth：脚本设 scrollLeft 会被它变成动画，
+      接口回来的第二次渲染一重建，位置又跳回最左。
 */
 .tabs {
   display: flex; background: var(--bg); border-bottom: 1px solid var(--border);
   overflow-x: auto; scrollbar-width: none; position: sticky; top: 0; z-index: 10;
   overscroll-behavior-x: contain;
   -webkit-overflow-scrolling: touch;
-  will-change: scroll-position;
   scroll-behavior: auto;
 }
 .tabs::-webkit-scrollbar { display: none; }
@@ -878,6 +858,27 @@ html[data-theme="dark"] .toast { background: #30363d; }
 .tabs button.active { color: var(--fg); font-weight: 600; border-bottom-color: #fd8c73; }
 .tabs .cnt {
   background: var(--neutral-subtle); border-radius: 999px; padding: 1px 7px; font-size: calc(11px * var(--ui-scale, 1)); font-weight: 500;
+}
+
+/*
+  仓库页顶栏（#rtabs）：只四枚（代码 / Actions / 发布 / 更多），等分整行宽度。
+
+  以前这里有六枚（议题、拉取请求各占一枚），390dp 下总宽超出视口，只能横滑，
+  于是配了「记住滚到哪儿」「渲染后把当前 tab 滚进视野」一整套补丁。议题/拉取
+  请求收进「更多」后只剩四枚，一屏摆得下，这些补丁的前提消失了：
+
+    · flex: 1 1 0 —— 四枚各占 1/4，右侧不留空，也不需要再「滚到当前 tab」；
+    · min-width: 0 + 文字省略 —— 以后本地化成更长的词也不会把整行撑出视口；
+    · overflow: hidden —— 连「意外能滑」都不留，横滑手势不会被这条截走。
+
+  注意不要加 touch-action: pan-x —— 手指落在这 44px 高的条上想上滑翻页会失灵。
+*/
+#rtabs { overflow: hidden; }
+#rtabs button {
+  flex: 1 1 0; min-width: 0; justify-content: center; padding: 12px 6px;
+}
+#rtabs button > span {
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 
 /* 文件树 */
