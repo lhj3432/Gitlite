@@ -217,7 +217,8 @@ var ed = UI.$('#edit', host);
     box.innerHTML = (withFilter ? '<div class="filterbar">' +
       UI.seg('rseg', [{ key: 'updated', label: window.I18n.t('最近更新') }, { key: 'pushed', label: window.I18n.t('最近推送') }, { key: 'created', label: window.I18n.t('最新创建') }, { key: 'full_name', label: window.I18n.t('名称') }], 'updated') +
       newBtn + '</div><div class="search-bar"><div class="search-input">' + window.icon('search', 17) +
-      '<input id="rf" placeholder="' + window.I18n.t("筛选仓库…") + '"></div></div>' : '') + '<div id="rl">' + UI.skeleton(4) + '</div>';
+      '<input id="rf" placeholder="' + window.I18n.t("筛选仓库…") + '">' +
+      '<button class="clear" id="rfc" hidden>' + window.icon('x-circle-fill', 17) + '</button></div></div>' : '') + '<div id="rl">' + UI.skeleton(4) + '</div>';
     // 记住当前选的排序：筛选用的是同一个接口，打字时不能把排序键丢掉，
     // 否则选了「名称」再敲一下关键词，列表又跳回默认的「最近更新」
     var curSort = 'updated';
@@ -319,7 +320,10 @@ var ed = UI.$('#edit', host);
       };
     });
     var rf = UI.$('#rf', box);
-    if (rf) rf.oninput = U.debounce(function () { load(null, rf.value.trim()); }, 300);
+    var rfc = UI.$('#rfc', box);
+    var redo = U.debounce(function () { load(null, rf.value.trim()); }, 300);
+    if (rf) rf.oninput = function () { if (rfc) rfc.hidden = !rf.value; redo(); };
+    if (rfc && rf) rfc.onclick = function () { rf.value = ''; rfc.hidden = true; load(null, ''); rf.focus(); };
     bindNewRepo(box);
     return load();
   }
@@ -562,7 +566,8 @@ var ed = UI.$('#edit', host);
          全部收藏 / 各列表 / ＋新建，一排横滑 chips，样式全部复用 app.css。 */
       '<div class="chips" id="fav-chips" hidden></div>' +
       '<div class="search-bar"><div class="search-input">' + window.icon('search', 17) +
-        '<input id="sf" placeholder="' + window.I18n.t("筛选 Star 的仓库…") + '"></div></div>' +
+        '<input id="sf" placeholder="' + window.I18n.t("筛选 Star 的仓库…") + '">' +
+      '<button class="clear" id="sfc" hidden>' + window.icon('x-circle-fill', 17) + '</button></div></div>' +
       '<div id="sl">' + UI.skeleton(4) + '</div>';
 
     /**
@@ -977,7 +982,10 @@ var ed = UI.$('#edit', host);
     });
 
     var sf = UI.$('#sf', box);
-    if (sf) sf.oninput = U.debounce(function () { keyword = sf.value.trim().toLowerCase(); apply(); }, 300);
+    var sfc = UI.$('#sfc', box);
+    var sfilter = U.debounce(function () { keyword = sf.value.trim().toLowerCase(); apply(); }, 300);
+    if (sf) sf.oninput = function () { if (sfc) sfc.hidden = !sf.value; sfilter(); };
+    if (sfc && sf) sfc.onclick = function () { sf.value = ''; sfc.hidden = true; keyword = ''; apply(); sf.focus(); };
 
     return load();
   }
@@ -1053,7 +1061,7 @@ var ed = UI.$('#edit', host);
         /* 顶部筛选框：本地筛，不发请求，输入即生效（列表最多 100 条，逐行比对足够）
            匹配范围 = 描述 + 每个文件名，见 gistList 里每行的 data-q */
         '<div style="padding:8px 12px 10px"><div class="search-input">' + window.icon('search', 18) +
-        '<input id="gq" type="search" placeholder="' + window.I18n.t('按描述或文件名筛选') + '" autocomplete="off" spellcheck="false">' +
+        '<input id="gq" placeholder="' + window.I18n.t('按描述或文件名筛选') + '" autocomplete="off" spellcheck="false">' +
         '<button class="clear" id="gqc" hidden>' + window.icon('x-circle-fill', 17) + '</button></div></div>' +
         '<div id="gl">' + UI.skeleton(4) + '</div>';
       UI.$$('#gseg button', host).forEach(function (b) {

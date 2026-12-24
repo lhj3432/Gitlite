@@ -2410,7 +2410,10 @@ html[data-glass-support="0"][data-nav="glass"] .toast {
   font-size: calc(13px * var(--ui-scale, 1)); color: var(--fg-muted); line-height: 1.5;
 }
 .ref-pick .ref-hint b { color: var(--fg); }
-.ref-pick #refq::-webkit-search-cancel-button { -webkit-appearance: none; }
+/* 搜索框里的原生 × 一律禁用：清除按钮由页面自己画（.search-input .clear），
+   否则 type="search" 会自带一个，两个 × 并排出现，看起来像多出来一个错的 */
+input[type="search"]::-webkit-search-cancel-button,
+input[type="search"]::-webkit-search-decoration { -webkit-appearance: none; display: none; }
 
 /* 加载中：给个转圈 + 一句话。原来这里是一片空白，跟「这个仓库真没有标签」
    长得一模一样，用户分不清是在加载还是真的空。 */
