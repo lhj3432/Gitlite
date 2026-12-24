@@ -2509,13 +2509,24 @@
    * 重新发现、重新查缓存、重新写节点 —— 实测这段纯等待能到 3 秒，
    * 而真正的写入只花十几毫秒。这里先把它一次性写回去，之后常规流程
    * 只需要照顾真正的新段。
+   *
+   * 返回 { got, left }：写回去几段、还有几段没得写（left > 0 说明真要去请求）。
+   * 顺手记 left 是为了让「页面刚重画完」那一拍知道要不要立刻排队翻 ——
+   * 全都命中缓存就不要多开一轮。
+   *
+   * 两个必须一起看的细节：
+   *   ① 缓存 key 有两把。引擎自己那把（`deeplapi|zh-Hans|…`）+ 共享那把
+   *      （`*|zh-Hans|…`，见 runGroup 里的 cacheSet）。只查前一把的话，
+   *      **默认引擎是「自动选择」时永远查不到** —— 池里干活的引擎名字与
+   *      'auto' 对不上，这段回放逻辑等于从来没生效过。
+   *   ② 总开关关着时一段都不回放：关掉翻译就该看见原文，
+   *      不能因为页面刷了一下又把中文贴回来（那也是一种来回切换）。
    */
-  function applyCache(host) {
-    if (!host || currentEngine() === '') return 0;
+  function fillCache(host) {
+    var res = { got: 0, left: 0 };
+    if (!host || !prefGet(KEY_AUTO, false)) return res;
     var name = currentEngine();
-    var got = 0;
-    var eng = ENGINES[name];
-    if (!eng) return 0;
+    if (!name || (name !== 'auto' && !ENGINES[name])) return res;
     var wk = document.createTreeWalker(host, NodeFilter.SHOW_TEXT, null, false);
     var n, toWrite = [];
     while ((n = wk.nextNode())) {
@@ -2526,12 +2537,13 @@
       var pr = protect(raw);
       var s = norm(pr.text);
       if (!needTranslate(s)) continue;
-      var c = cacheGet(name + '|' + TO + '|' + hash(s));
+      var c = cacheGet(name + '|' + TO + '|' + hash(s)) ||
+              cacheGet('*|' + TO + '|' + hash(s));
       /* 旧版本把服务提示存进了缓存：回放时也要挡掉，否则关掉再开、
        * 换页回来还是那一坨。不 bump CACHE_VER，正常译文全保留。 */
-      if (!c || c === s || looksLikeServiceNotice(c, s)) continue;
+      if (!c || c === s || looksLikeServiceNotice(c, s)) { res.left++; continue; }
       var back = restore(c, pr.tokens);
-      if (!back || back === norm(raw)) continue;
+      if (!back || back === norm(raw)) { res.left++; continue; }
       toWrite.push({ node: n, text: s, out: back });
     }
     toWrite.forEach(function (it) {
@@ -2540,10 +2552,41 @@
       n2.nodeValue = it.out;
       n2.__tr_done = true;
       state.nodes.push(n2);
-      got++;
+      res.got++;
     });
-    if (got) { state.okCount = (state.okCount || 0) + got; }
-    return got;
+    if (res.got) { state.okCount = (state.okCount || 0) + res.got; }
+    return res;
+  }
+
+  /** 只要「写回去几段」这个数字的调用方用它（refresh 等） */
+  function applyCache(host) { return fillCache(host).got; }
+
+  /**
+   * 页面把一块内容原地重画了（骨架换成真数据、列表翻页、README 二次渲染），
+   * 新节点里躺着一屏英文 —— 而译文多半早就在缓存里。
+   *
+   * 在 MutationObserver 回调里同步写回去：回调跑在「这批 DOM 改动之后、
+   * 浏览器绘制之前」的那个微任务里，所以用户根本看不到「中文变回英文」
+   * 那一下。以前全靠 260ms 的兜底拍，屏幕上就是先闪一屏英文再变回来 ——
+   * 仓库页尤其明显，它有缓存时本来就要画两遍（先缓存、后真数据）。
+   *
+   * 返回还有几段没得写（0 = 这一屏全都从缓存补齐了，不用另开一轮）。
+   */
+  function reapplyAdded(records, view) {
+    var box = [];
+    for (var i = 0; i < records.length && box.length < 120; i++) {
+      var add = records[i].addedNodes;
+      for (var j = 0; j < add.length; j++) {
+        var el = add[j];
+        if (el.nodeType === 3) el = el.parentNode;   // 直接插进来的文本节点：看它爹
+        if (!el || el.nodeType !== 1) continue;
+        if (!view.contains(el)) continue;
+        box.push(el);
+      }
+    }
+    var left = 0;
+    for (var k = 0; k < box.length; k++) left += fillCache(box[k]).left;
+    return left;
   }
 
   /* ------------------------------------------------------------------
@@ -3245,20 +3288,29 @@
     var MO_SETTLE = 260;
     var tick = function () {
       // 页面里的东西被换掉了：先把悬空的引用扔掉，省得越攒越多
+      var had = state.nodes.length;
       dropDeadNodes();
       // 正在翻时等一轮再查（而不是放弃）：列表数据慢到达时经常撞上 busy
       if (state.busy) { t = setTimeout(tick, MO_SETTLE); return; }
-      // 已翻译的节点全都不在文档里了，说明整页被换掉了
-      var gone = state.nodes.length && !state.nodes.some(function (n) {
-        return document.contains(n);
-      });
-      if (gone) { onRouteChange(); return; }
+      /* 整块被原地重画过（转好的节点一个不剩）：先把缓存里已有的译文同步补回去，
+         别让这一屏停在英文等下一轮。以前这里是 "nodes 全死 = 换页" 的判据，
+         但上面 dropDeadNodes 已经把死节点清空了，那个判据永远为假 ——
+         真换页走 pushState/hashchange 就够了。 */
+      if (!state.nodes.length && had) fillCache(view);
+      invalidateCollect();
       // 开关开着时，后加载出来的内容（README、展开的评论）也要补上
       if (prefGet(KEY_AUTO, false) && peekCollect().length) translatePage(true);
     };
-    new MutationObserver(function () {
+    new MutationObserver(function (recs) {
+      /* 新节点进来的这一帧就把缓存里的译文写回去（见 reapplyAdded）：
+         这一步跑在浏览器绘制之前，用户看不到「中文变回英文」那一下。
+         以前全靠下面那 260ms 的兜底拍，屏幕上就是先闪一屏英文再变回来。 */
+      var left = prefGet(KEY_AUTO, false) ? reapplyAdded(recs, view) : 0;
+      invalidateCollect();
       clearTimeout(t);
-      t = setTimeout(tick, MO_SETTLE);
+      /* 缓存已经补齐的也要走一拍（可能有真新段），但不必等满：
+         260ms 是给「连续几次重排收敛」留的余量，这批 DOM 已经画完了。 */
+      t = setTimeout(tick, left ? 60 : MO_SETTLE);
     }).observe(view, { childList: true, subtree: true });
   }
 
