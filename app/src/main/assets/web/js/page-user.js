@@ -2308,24 +2308,17 @@ var ed = UI.$('#edit', host);
     } catch (e) { return ''; }
   }
 
+  /* 设置页那一行的副标题：现在只剩「固定顺序起步 + 共几条」。
+     手动指定通道的功能已经移除（见 app.js 的 openChannelPicker 注释），
+     所以这里不再读 getChannel —— 那套偏好连存档都删了。 */
   function chChannelText() {
     try {
       var NB = window.NativeBridge;
       if (!NB) return '';
-      var cur = '';
-      try { cur = NB.getChannel() || ''; } catch (e) {
-     }
       var list = [];
       try { list = JSON.parse(NB.channelsJson() || '[]') || []; } catch (e) {
      }
-      var name = window.I18n.t('自动（直连优先，慢了换道）');
-      if (cur && cur !== 'auto') {
-        name = cur;
-        list.forEach(function (r) {
-          if (r.id === cur || r.prefix === cur) name = r.label;
-        });
-      }
-      return name + window.I18n.t('· 共 {0} 条').replace('{0}', list.length);
+      return window.I18n.t('直连优先，慢了换道') + window.I18n.t('· 共 {0} 条').replace('{0}', list.length);
     } catch (e) { return ''; }
   }
 

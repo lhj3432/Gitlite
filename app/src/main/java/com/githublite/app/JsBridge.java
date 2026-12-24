@@ -4486,8 +4486,6 @@ public class JsBridge {
     private static final String PREF_DL = "GitLite_dl";
     /** 「下载慢」建议被用户永久关掉 */
     private static final String KEY_ADVICE_OFF = "advice_off";
-    /** 用户手动指定的下载通道；空 = 自动 */
-    private static final String KEY_CH_PREF = "ch_pref";
     /** 记录下载任务，便于完成后提示安装 APK / 卡住时换道重下 */
     private final java.util.Map<Long, DlTask> downloads = new java.util.concurrent.ConcurrentHashMap<>();
     /** 需要在下载完成后解压并安装的下载任务 */
@@ -5118,11 +5116,12 @@ public class JsBridge {
     /**
      * 真的提醒一次。
      *
-     * 三道闸，缺一个都会变成骚扰：
+     * 两道闸，缺一个都会变成骚扰：
      *   1) 用户点过「不再提示」 —— 永久不问（存盘）
      *   2) 刚提醒过 —— 静默 10 分钟
-     *   3) 用户**已经手动指定过通道** —— 他自己挑过了，再说就是废话
-     *      （这一条对应 komi-store 里「已经开了镜像就不再建议」）
+     *
+     * 原来还有第三道「用户已经手动指定过通道就不提」——「选下载通道」移除后
+     * 这条没有意义了（永远没人能指定），一起删掉。
      */
     private void fireSlowAdvice(long now) {
         try {
@@ -5130,8 +5129,6 @@ public class JsBridge {
                     activity.getSharedPreferences(PREF_DL, Context.MODE_PRIVATE);
             if (sp.getBoolean(KEY_ADVICE_OFF, false)) return;
             if (now < slowSnoozeUntil) return;
-            String pref = readPreferredChannel();
-            if (pref != null && !pref.isEmpty() && !"auto".equals(pref)) return;
             slowSnoozeUntil = now + SLOW_SNOOZE_MS;
             runJs("(function(){try{window.DlAdvice && window.DlAdvice.show();}catch(e){}})()");
         } catch (Throwable ignored) { }
@@ -5303,7 +5300,6 @@ public class JsBridge {
             probeCool.remove(id);
             probeFails.remove(id);
         }
-        if (id.equals(readPreferredChannel())) savePreferredChannel("");
         return true;
     }
 
@@ -5317,52 +5313,6 @@ public class JsBridge {
             probeCool.clear();
             probeFails.clear();
         }
-        savePreferredChannel("");
-    }
-
-    /** 用户指定的通道 key；空 = 自动（按通道清单的固定顺序） */
-    private String readPreferredChannel() {
-        try {
-            return activity.getSharedPreferences(PREF_DL, Context.MODE_PRIVATE)
-                    .getString(KEY_CH_PREF, "");
-        } catch (Throwable t) {
-            Diag.caught(Diag.NATIVE, t);
-            return "";
-        }
-    }
-
-    private void savePreferredChannel(String key) {
-        try {
-            activity.getSharedPreferences(PREF_DL, Context.MODE_PRIVATE)
-                    .edit().putString(KEY_CH_PREF, key == null ? "" : key).apply();
-        } catch (Throwable ignored) { }
-    }
-
-    /** 当前选中的通道 key（前端用来打勾）；空串 = 自动 */
-    @JavascriptInterface
-    public String getChannel() {
-        return readPreferredChannel();
-    }
-
-    /**
-     * 选定通道。
-     *
-     * key = "auto"：自动 —— 取当前测速结果里最快的那条；还没测过就清空，
-     * 走默认的固定顺序。
-     * key = 某条通道（如 "https://ghfast.top/" 或 "direct"）：锁定它。
-     */
-    @JavascriptInterface
-    public void setChannel(String key) {
-        if (key == null) key = "";
-        /*
-          自动模式存的就是 "auto" 这个**模式**，不是当时最快的那条通道。
-
-          以前是把当时最快的那条锁死写进 prefs —— 那不叫自动，那叫
-          「在某一瞬间自动了一次」，之后速度怎么变都跟它无关了。
-          存 "auto" 之后，每次发车都重新去查当前最快的那条，
-          实时数据变了，起步通道跟着变。
-        */
-        savePreferredChannel(key);
     }
 
     /* ═══════════ 测速的「产出」只有一条存档 ═══════════
@@ -5740,79 +5690,17 @@ public class JsBridge {
      * 生成候选下载地址。具体规则（哪些域名可加速、带令牌必须直连）
      * 都在 DownloadChannels 里，那边是纯逻辑、能单测。
      *
-     * 用户手动挑过通道的话，把那条顶到最前 —— 这是「客户选择哪个就走
-     * 哪个通道」的落点。没挑过（自动）就保持固定顺序。
+     * <p>顺序固定：官方直连打头、镜像按清单顺序兜底。这里以前还有一层
+     * 「用户手动指定过通道就把它顶到最前」的改写，随「选下载通道」一起移除了 ——
+     * 手动锁一条通道的代价是：那条哪天变慢或挂了，用户看到的就是「下载不好使」，
+     * 而换道机制明明能救。固定顺序 + 实测换道比「提前猜一条」可靠。
+     *
+     * <p>同理，也**不拿测速面板的成绩来排通道**：面板量的是几十 KB 的样本，
+     * 和这次要下的文件不是一回事；样本上快不代表这个文件在这条通道上快。
+     * 测速只负责「量给你看」。
      */
     private List<String> candidateUrls(String url, boolean allowMirror) {
-        /* 策略决定镜像与直连的先后 */
-        List<String> c = DownloadChannels.candidates(url, allowMirror);
-        String pref = readPreferredChannel();
-        if (pref == null || pref.isEmpty() || c.size() <= 1) return c;
-
-        /*
-          自动模式：**不拿测速样本的成绩来排通道**。
-
-          通道面板里的测速是「用户主动量尺子」，量的是那个几十 KB 的样本，
-          和这次要下的文件（几 MB 的包 / 一堆源码）不是一回事 —— 样本上快，
-          不代表这个文件在这条通道上快；拿它定起步通道，用户看到的就是
-          「面板说这条最快，结果起步就卡住，然后再换道」。
-
-          所以自动一律按策略顺序起步（镜像优先 / 官方优先），
-          真正慢不慢由下载过程自己判：watchTick 每 1 秒看一次实际进度，
-          慢了或卡死立刻换下一条。测速结果只留在面板里给人看。
-        */
-        final boolean isAuto = "auto".equals(pref);
-        if (isAuto) return c;
-
-        /*
-          ⚠️ 手动挑的通道可能**压根进不了候选链**：已停用、或策略是
-          「只走官方」时镜像整段被跳过。于是下面的循环一条都匹配不上，
-          什么都不做 —— 候选链保持原样，下载照常成功。
-
-          结果就是用户看到的怪事：明明选了某条通道，东西却下载下来了。
-          **因为压根没走它**。以前这里静默跳过，用户只能自己猜；现在
-          直接说清这次实际走的是哪条。
-        */
-        if (!isAuto && !c.isEmpty()) {
-            boolean hit = false;
-            for (String u : c) {
-                if (pref.equals(DownloadChannels.channelKey(u))) { hit = true; break; }
-            }
-            if (!hit) {
-                int ri = indexOfKey(c.get(0));
-                final String real = ri < 0 ? "直连"
-                        : DownloadChannels.list().get(ri).label;
-                activity.runOnUiThread(() -> Toast.makeText(activity,
-                        "已选通道这一轮没能进候选，本次改用" + real,
-                        Toast.LENGTH_LONG).show());
-                return c;
-            }
-        }
-
-        for (int i = 0; i < c.size(); i++) {
-            if (pref.equals(DownloadChannels.channelKey(c.get(i)))) {
-                String hit = c.remove(i);
-                c.add(0, hit);
-                break;
-            }
-        }
-        return c;
-    }
-
-    /**
-     * 候选链第一条在通道清单里的下标（用来取名字）；直连返回 -1。
-     *
-     * 注意传进来的已经是**拼好的**地址（mirror + 原 URL），所以只能拿
-     * host 反查 —— 再去拼前缀会变成「前缀 + 前缀 + 原地址」，一条都匹配不上。
-     */
-    private static int indexOfKey(String builtUrl) {
-        String h = hostOf(builtUrl);
-        if (h == null || h.isEmpty()) return -1;
-        java.util.List<DownloadChannels.Ch> l = DownloadChannels.list();
-        for (int i = 0; i < l.size(); i++) {
-            if (h.equals(hostOf(l.get(i).prefix))) return i;
-        }
-        return -1;
+        return DownloadChannels.candidates(url, allowMirror);
     }
 
     /**
