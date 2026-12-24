@@ -724,17 +724,17 @@
      * 读写在 readDlPolicy/setDownloadPolicy 里，这里只负责界面。
      */
     CHANNEL_POLICY: [
-      ['auto', '镜像优先（默认）', '国内最快；慢了自动换道'],
-      ['officialFirst', '官方优先', '先直连，失败或太慢再走镜像'],
+      ['auto', '镜像优先', '国内最快；慢了自动换道'],
+      ['officialFirst', '官方优先（默认）', '先直连，失败或太慢再走镜像'],
       ['official', '只走官方', '不使用任何镜像']
     ],
 
-    /** 当前策略；原生桥不可用时按 auto 处理 */
+    /** 当前策略；原生桥不可用时按默认的「官方优先」处理 */
     channelPolicy: function () {
       try {
         var v = window.NativeBridge && window.NativeBridge.getDownloadPolicy && window.NativeBridge.getDownloadPolicy();
-        return v === 'officialFirst' || v === 'official' ? v : 'auto';
-      } catch (e) { return 'auto'; }
+        return v === 'auto' || v === 'officialFirst' || v === 'official' ? v : 'officialFirst';
+      } catch (e) { return 'officialFirst'; }
     },
 
     /** 策略的说明文字：「档位 · 一句话」，描述行与菜单项都从同一张表来 */

@@ -530,7 +530,7 @@ final class DownloadChannels {
      */
     /* ── 通道策略（用户可在「下载设置」里切换）────────────────────────
      *
-     * auto          镜像优先，慢了自动换道 —— 默认。国内直连 GitHub 的
+     * auto          镜像优先，慢了自动换道。国内直连 GitHub 的
      *               Release 附件（302 到 objects.githubusercontent.com）
      *               是最慢的一条，所以默认不把直连排前面。
      * officialFirst 官方直连优先，失败/慢再走镜像 —— 海外网络、或本来就
@@ -543,16 +543,22 @@ final class DownloadChannels {
     static final String POLICY_OFFICIAL = "official";
 
     static List<String> candidates(String url, boolean allowMirror) {
-        return candidates(url, allowMirror, POLICY_AUTO);
+        /* 不指定策略时的默认值，和 JsBridge.readDlPolicy() 保持一致：官方优先 */
+        return candidates(url, allowMirror, POLICY_OFFICIAL_FIRST);
     }
 
     /**
      * 生成候选下载地址，按 policy 决定镜像与直连的先后。
      *
-     * @param policy 见 {@link #POLICY_AUTO} 等三个常量；未知值按 auto 处理
+     * @param policy 见 {@link #POLICY_AUTO} 等三个常量；未知值按 officialFirst 处理
      */
     static List<String> candidates(String url, boolean allowMirror, String policy) {
         Diag.n(Diag.ALGO, "生成下载候选通道（allowMirror=" + allowMirror + "，policy=" + policy + "）");
+        /* 未知值按默认策略走，与 JsBridge 的读法保持一致 */
+        if (!POLICY_AUTO.equals(policy) && !POLICY_OFFICIAL.equals(policy)
+                && !POLICY_OFFICIAL_FIRST.equals(policy)) {
+            policy = POLICY_OFFICIAL_FIRST;
+        }
         List<String> out = new ArrayList<>();
         final boolean officialOnly = POLICY_OFFICIAL.equals(policy);
         final boolean directFirst = officialOnly || POLICY_OFFICIAL_FIRST.equals(policy);

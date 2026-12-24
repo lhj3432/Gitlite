@@ -273,21 +273,6 @@
   P.feed = {
     tab: 'home',
     title: window.I18n.t("首页"),
-    menu: function () {
-      return [
-        { icon: 'sync', label: window.I18n.t('刷新'), key: 'refresh' },
-        { icon: 'person', label: window.I18n.t("我的主页"), key: 'me' },
-        { icon: 'gear', label: window.I18n.t('设置'), key: 'settings' }
-      ];
-    },
-    onMenu: function (key) {
-      // 刷新必须先清缓存再重画：这页 /user（60s）与 /user/repos（30s）都带
-      // 内存缓存，只 reload 的话请求全部命中旧缓存，内容原样闪一下 ——
-      // 用户看到的就是「点了刷新没反应」。清掉缓存才叫真的刷新。
-      if (key === 'refresh') { window.API.clearCache(); window.Router.reload(); }
-      if (key === 'me') window.Router.go('/' + (window.Session.user ? window.Session.user.login : ''));
-      if (key === 'settings') window.Router.go('/settings');
-    },
     render: function (ctx, host) {
       if (!window.Session.isLogin) return guestHome(ctx, host);
       var user = window.Session.user;

@@ -5104,17 +5104,19 @@ public class JsBridge {
         savePreferredChannel("");
     }
 
-    /** 通道策略；未设过 = auto（与 1.2.x 的历史行为一致） */
+    /** 通道策略；未设过 = officialFirst（官方直连优先，慢/失败才走镜像） */
     private String readDlPolicy() {
         try {
             String v = activity.getSharedPreferences(PREF_DL, Context.MODE_PRIVATE)
                     .getString(KEY_DL_POLICY, "");
-            if (DownloadChannels.POLICY_OFFICIAL.equals(v)
+            if (DownloadChannels.POLICY_AUTO.equals(v)
+                    || DownloadChannels.POLICY_OFFICIAL.equals(v)
                     || DownloadChannels.POLICY_OFFICIAL_FIRST.equals(v)) return v;
         } catch (Throwable t) {
             Diag.caught(Diag.NATIVE, t);
         }
-        return DownloadChannels.POLICY_AUTO;
+        /* 默认「官方优先」：先直连，失败或太慢才换镜像 */
+        return DownloadChannels.POLICY_OFFICIAL_FIRST;
     }
 
     @JavascriptInterface
@@ -5122,12 +5124,13 @@ public class JsBridge {
         return readDlPolicy();
     }
 
-    /** 切换通道策略：auto / officialFirst / official，其它值一律落回 auto */
+    /** 切换通道策略：auto / officialFirst / official，其它值一律落回 officialFirst */
     @JavascriptInterface
     public boolean setDownloadPolicy(String policy) {
-        final String v = DownloadChannels.POLICY_OFFICIAL.equals(policy)
+        final String v = DownloadChannels.POLICY_AUTO.equals(policy)
+                || DownloadChannels.POLICY_OFFICIAL.equals(policy)
                 || DownloadChannels.POLICY_OFFICIAL_FIRST.equals(policy)
-                ? policy : DownloadChannels.POLICY_AUTO;
+                ? policy : DownloadChannels.POLICY_OFFICIAL_FIRST;
         try {
             activity.getSharedPreferences(PREF_DL, Context.MODE_PRIVATE)
                     .edit().putString(KEY_DL_POLICY, v).apply();

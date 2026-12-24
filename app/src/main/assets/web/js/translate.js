@@ -2639,8 +2639,22 @@
     btn.title = on ? window.I18n.t("翻译已开启（点一下关闭）") : window.I18n.t("开启翻译");
   }
 
+  /* 这几页顶栏不放翻译按钮：它们的右上角各有各的用途（我的页是空顶栏、
+     设置与下载管理是自己的操作），多一枚白色地球图标只会抢位置。 */
+  var TR_NO_BTN = { '/profile': 1, '/settings': 1, '/downloads': 1 };
+
+  function trBtnAllowed() {
+    var h = (location.hash || '').replace(/^#/, '').split('?')[0];
+    return !TR_NO_BTN[h];
+  }
+
   function mount() {
     var box = document.getElementById('appbar-actions');
+    if (!trBtnAllowed()) {
+      /* 换到不放按钮的页面：已经挂上的那枚要摘掉（顶栏不是每次都整块重建） */
+      if (btn && btn.parentNode) btn.parentNode.removeChild(btn);
+      return;
+    }
     if (box) {
       if (btn && btn.parentNode === box) return;
       btn = document.createElement('button');

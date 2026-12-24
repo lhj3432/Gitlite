@@ -1047,9 +1047,15 @@ var ed = UI.$('#edit', host);
     title: window.I18n.t('我的 Gist'),
     render: function (ctx, host) {
       if (!window.Session.isLogin) return window.needLogin(host);
-      host.innerHTML = '<div style="padding:10px 12px">' +
+      host.innerHTML = '<div style="padding:10px 12px 0">' +
         UI.seg('gseg', [{ key: 'mine', label: window.I18n.t('我的') }, { key: 'starred', label: window.I18n.t('已 Star') }], ctx.query.type || 'mine') +
-        '</div><div id="gl">' + UI.skeleton(4) + '</div>';
+        '</div>' +
+        /* 顶部筛选框：本地筛，不发请求，输入即生效（列表最多 100 条，逐行比对足够）
+           匹配范围 = 描述 + 每个文件名，见 gistList 里每行的 data-q */
+        '<div style="padding:8px 12px 10px"><div class="search-input">' + window.icon('search', 18) +
+        '<input id="gq" type="search" placeholder="' + window.I18n.t('按描述或文件名筛选') + '" autocomplete="off" spellcheck="false">' +
+        '<button class="clear" id="gqc" hidden>' + window.icon('x-circle-fill', 17) + '</button></div></div>' +
+        '<div id="gl">' + UI.skeleton(4) + '</div>';
       UI.$$('#gseg button', host).forEach(function (b) {
         b.onclick = function () { window.Router.go('/gists?type=' + b.getAttribute('data-v')); };
       });
@@ -1057,7 +1063,38 @@ var ed = UI.$('#edit', host);
          从带 Fab 的页面切到「已 Star」列表时没人管它，会残留成可点的新建按钮 */
       document.getElementById('fab').hidden = true;
       var ep = ctx.query.type === 'starred' ? '/gists/starred' : '/gists';
-      gistList(ep, UI.$('#gl', host));
+      var listBox = UI.$('#gl', host);
+      var qEl = UI.$('#gq', host);
+      var clrEl = UI.$('#gqc', host);
+      var applyFilter = function () {
+        var q = String(qEl.value || '').trim().toLowerCase();
+        var rows = UI.$$('.list .list-row', listBox);
+        var hit = 0;
+        rows.forEach(function (el) {
+          var on = !q || (el.getAttribute('data-q') || '').indexOf(q) >= 0;
+          /* 用行内 display 而不是 hidden 属性：.list-row 自己有 display:flex，
+             会盖掉 [hidden] 的 display:none，写 hidden 等于没藏 */
+          el.style.display = on ? '' : 'none';
+          if (on) hit++;
+        });
+        clrEl.hidden = !q;
+        /* 一条都没命中时才插这行提示；有命中就撤掉，别留个空壳（同一个节点复用） */
+        var tip = listBox.querySelector('.gq-empty');
+        if (q && rows.length && !hit) {
+          if (!tip) {
+            tip = document.createElement('div');
+            tip.className = 'row-desc gq-empty';
+            tip.style.cssText = 'padding:18px 14px;text-align:center';
+            tip.textContent = window.I18n.t('没有匹配的 Gist');
+            listBox.appendChild(tip);
+          }
+        } else if (tip) tip.remove();
+      };
+      qEl.addEventListener('input', applyFilter);
+      clrEl.onclick = function () { qEl.value = ''; applyFilter(); qEl.focus(); };
+      var pending = gistList(ep, listBox);
+      /* 列表是异步画的：画完把当前关键词再筛一遍，免得切页/重载后筛选「自动失效」 */
+      if (pending && pending.then) pending.then(applyFilter, function () { });
 
       // 新建按钮只长在「我的」列表上；收藏列表里放它是给别人新建
       if (ctx.query.type !== 'starred') {
@@ -1298,7 +1335,9 @@ var ed = UI.$('#edit', host);
       cached = list;
       box.innerHTML = list.length ? '<div class="list">' + list.map(function (g, gi) {
         var files = Object.keys(g.files || {});
-        return '<button class="list-row" data-go="/gist/' + U.esc(g.id) + '" data-gi="' + gi + '">' + UI.avatar(g.owner ? g.owner.login : 'ghost', g.owner ? g.owner.avatar_url : '', 32) +
+        /* data-q：这一行能被搜到的全部文字（描述 + 每个文件名），筛选时只比对它 */
+        var hay = ((g.description || '') + ' ' + files.join(' ')).toLowerCase();
+        return '<button class="list-row" data-go="/gist/' + U.esc(g.id) + '" data-gi="' + gi + '" data-q="' + U.esc(hay) + '">' + UI.avatar(g.owner ? g.owner.login : 'ghost', g.owner ? g.owner.avatar_url : '', 32) +
           '<span class="row-main"><span class="row-title mono tiny">' + U.esc(files[0] || '(空)') + '</span>' +
           '<span class="row-desc">' + U.esc(g.description || (files.length > 1 ? files.length + window.I18n.t(' 个文件') : '无描述')) + '</span>' +
           '<span class="row-meta"><span>' + window.icon('comment', 12) + g.comments + '</span>' +
@@ -1394,8 +1433,6 @@ var ed = UI.$('#edit', host);
   P.profile = {
     tab: 'profile',
     title: window.I18n.t('我的'),
-    menu: function () { return [{ icon: 'gear', label: window.I18n.t('设置'), key: 'settings' }]; },
-    onMenu: function () { window.Router.go('/settings'); },
     render: function (ctx, host) {
       if (!window.Session.isLogin) {
         /* 未登录页（按用户要求）：登录卡之外，「设置」和「关于」始终在。
