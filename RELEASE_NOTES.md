@@ -1,3 +1,59 @@
+# GitLite v1.2.56（Gist 菜单恢复「克隆地址」并加「复制直链」，新增百度翻译引擎）
+
+> 两件事：Gist 的复制项按名字归位（克隆地址复制仓库地址、新增「复制直链」复制文件 raw 地址），
+> 翻译引擎多一家国内直连的百度翻译（自填 APP ID + 密钥），顺带修好一个真的会报错的调用。
+> 版本号 1.2.56 / versionCode 1002056。
+
+## 改动
+
+**1. Gist 菜单：名字与动作对得上**
+
+- 「复制地址」改回「**克隆地址**」（复制的仍是 `git_pull_url`，`git clone` 能直接用）。
+- 新增「**复制直链**」：复制文件本身的 raw 地址，点开就是纯文本。
+  单文件直接复制；多文件先弹一层「选一个文件」，不猜用户要哪一个。
+  地址优先取接口返回的 `raw_url`，没有就按 GitHub 的固定格式拼
+  `https://gist.githubusercontent.com/{owner}/{id}/raw/{file}`。
+- 详情页右上角与「我的 Gist」列表长按仍是同一个 `gistMenu`，一次改动两处同时生效。
+
+**2. 新增百度翻译引擎（官方接口，自填 APP ID + 密钥）**
+
+- 走 `https://fanyi-api.baidu.com/api/trans/vip/translate`，签名是
+  `md5(appid + q + salt + key)`；WebView 里没有 `crypto.md5`，所以 `translate.js`
+  自带一份小的 MD5（只在这一处用，UTF-8 正确，`md5('abc')` 与标准实现一致）。
+- 一次请求能带 20 段（`q` 用 `
+` 分隔，`trans_result` 按顺序对应，空白段换成空格以免条数错位），
+  只在这家自己的批大小上生效，不影响别家。
+- 错误码翻成人话：APP ID/密钥不对、频率限制、余额不足、语言方向不支持、服务未开通、超时。
+- 「填 Key」按钮按引擎分派：百度分两步问（先 APP ID 再密钥），存完当场用一句话验一次，
+  错在哪一步直接说出来。APP ID 与密钥只存本机。
+- 池子从两家变三家：MyMemory（默认主力）、DeepL API（填 Key）、百度翻译（填 APP ID + 密钥）；
+  默认顺序把百度排在最后，没填就不进池。
+
+**3. 顺手修掉一个会真报错的调用**
+
+`translate.js` 里有五处 `resetNoop()`，而这个名字**在文件里根本没有定义**
+（是某个已删除功能留下的尾巴）。清译文缓存、切目标语言、切引擎、保存 DeepL Key 时
+都会走到它 —— 抛 `ReferenceError`，后面的 `resetPool()` 与验证提示全被跳过，
+表现就是「保存了 Key 但没反应」。这五处已删除（它们想作废的状态本身早已不存在）。
+
+**4. 英文界面里几处露中文的引擎面板文案**
+
+「参与自动协作 / 未配置 / 启用 / 停用 / 填 Key / 已填 Key」等补了英文对照，
+百度与 DeepL 的短名也走 i18n，切英文界面不再中英混排。
+
+## 验证
+
+| 项 | 结果 |
+|---|---|
+| Gist 菜单（已 star 的 g1） | Actions / Edit / Delete / Unstar / **Clone URL** / **Copy raw link** / Open in browser / Share |
+| 复制直链 | 复制出 `https://gist.githubusercontent.com/lhj3432/g1/raw/a.md`，提示「Raw link copied」 |
+| 引擎面板 | 三家依次为 MyMemory / DeepL API / Baidu Translate，各带「Set key」 |
+| 百度签名 | 请求体 `sign` 为 32 位十六进制、`appid` / `to=zh` 正确；两段输入回两条译文且顺序一致 |
+| 端到端 | 页面上一段英文经引擎链翻成中文并上屏 |
+| 语法 | 全部前端 `node --check` 通过；`md5('abc')` = `900150983cd24fb0d6963f7d28e17f72` |
+| 包内前端 | 核对 32 个文件，0 个有问题 |
+| 包信息 | `aapt`：`1002056 / 1.2.56`；APK 1 221 341 字节，SHA-256 `f3fd9e89…d89d8ffbf` |
+
 # GitLite v1.2.55（Gist 菜单共用一份、清缓存多一行测速、精选列表下线）
 
 > 四件事：翻译引擎再收一家到两家（设备端与自定义接口整体删除）、

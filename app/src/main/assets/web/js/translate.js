@@ -626,9 +626,220 @@
     }
   };
 
-  /* 池子里只剩两家，都是官方接口：
+  /* ------------------------------------------------------------------
+   * 百度翻译开放平台（自填 APP ID + 密钥，通用文本翻译每月有免费额度）
+   *
+   * 只有官方接口。签名是 md5(appid + q + salt + key)，WebView 里没有
+   * crypto.md5，所以文件里自带一份小的（只在这一处用）。
+   * 一次能带多行（q 用 \n 分隔，返回的 trans_result 按顺序对应），
+   * 所以 batch 打开、一次最多 20 段。
+   *
+   * APP ID 与密钥只存本机（gh_tr_baidu_appid / gh_tr_baidu_key），
+   * 不上报、不写日志、不进译文缓存。
+   * ------------------------------------------------------------------ */
+  var KEY_BAIDU_APPID = 'gh_tr_baidu_appid';
+  var KEY_BAIDU_KEY = 'gh_tr_baidu_key';
+  var BAIDU_API = 'https://fanyi-api.baidu.com/api/trans/vip/translate';
+
+  function baiduAppid() {
+    var v = prefGet(KEY_BAIDU_APPID, '');
+    return typeof v === 'string' ? v.trim() : '';
+  }
+  function baiduKey() {
+    var v = prefGet(KEY_BAIDU_KEY, '');
+    return typeof v === 'string' ? v.trim() : '';
+  }
+
+  /* 百度自己的语言码跟别家不一样：日语是 jp、韩语是 kor、繁体是 cht */
+  function baiduLang(code) {
+    var c = String(code || '').toLowerCase();
+    if (!c || c === 'auto') return 'auto';
+    if (c.indexOf('zh') === 0) {
+      return (c.indexOf('hant') >= 0 || c === 'zh-tw' || c === 'zh-hk') ? 'cht' : 'zh';
+    }
+    var table = {
+      en: 'en', ja: 'jp', ko: 'kor', fr: 'fra', es: 'spa', de: 'de', ru: 'ru',
+      pt: 'pt', it: 'it', ar: 'ara', th: 'th', vi: 'vie', id: 'id', nl: 'nl',
+      tr: 'tr', pl: 'pl', ro: 'rom', el: 'el', hu: 'hu'
+    };
+    var base = c.split('-')[0];
+    return table[base] || base;
+  }
+
+  /* MD5（UTF-8），只给百度签名用 */
+  function md5hex(str) {
+    function rl(n, c) { return (n << c) | (n >>> (32 - c)); }
+    function au(a, b) { return (a + b) & 0xFFFFFFFF; }
+    function cmn(q, a, b, x, s2, t) { return au(rl(au(au(a, q), au(x, t)), s2), b); }
+    function ff(a, b, c, d, x, s2, t) { return cmn((b & c) | (~b & d), a, b, x, s2, t); }
+    function gg(a, b, c, d, x, s2, t) { return cmn((b & d) | (c & ~d), a, b, x, s2, t); }
+    function hh(a, b, c, d, x, s2, t) { return cmn(b ^ c ^ d, a, b, x, s2, t); }
+    function ii(a, b, c, d, x, s2, t) { return cmn(c ^ (b | ~d), a, b, x, s2, t); }
+    /* 先转成 UTF-8 字节序列，再按 md5 的老规矩摆进 32 位字里 */
+    var bytes = [], i, j;
+    for (i = 0; i < str.length; i++) {
+      var cp = str.charCodeAt(i);
+      if (cp < 0x80) bytes.push(cp);
+      else if (cp < 0x800) bytes.push(0xC0 | (cp >> 6), 0x80 | (cp & 63));
+      else if (cp >= 0xD800 && cp <= 0xDBFF && i + 1 < str.length) {
+        var cp2 = str.charCodeAt(++i);
+        var full = 0x10000 + ((cp - 0xD800) << 10) + (cp2 - 0xDC00);
+        bytes.push(0xF0 | (full >> 18), 0x80 | ((full >> 12) & 63),
+                   0x80 | ((full >> 6) & 63), 0x80 | (full & 63));
+      } else bytes.push(0xE0 | (cp >> 12), 0x80 | ((cp >> 6) & 63), 0x80 | (cp & 63));
+    }
+    var n = bytes.length * 8, words = [];
+    for (i = 0; i < bytes.length * 8; i += 8) {
+      words[i >> 5] = (words[i >> 5] || 0) | (bytes[i / 8] << (i % 32));
+    }
+    words[n >> 5] = (words[n >> 5] || 0) | (0x80 << (n % 32));
+    words[(((n + 64) >>> 9) << 4) + 14] = n;
+    var a = 1732584193, b = -271733879, c = -1732584194, d = 271733878;
+    for (i = 0; i < words.length; i += 16) {
+      var oa = a, ob = b, oc = c, od = d;
+      a = ff(a, b, c, d, words[i] | 0, 7, -680876936);
+      d = ff(d, a, b, c, words[i + 1] | 0, 12, -389564586);
+      c = ff(c, d, a, b, words[i + 2] | 0, 17, 606105819);
+      b = ff(b, c, d, a, words[i + 3] | 0, 22, -1044525330);
+      a = ff(a, b, c, d, words[i + 4] | 0, 7, -176418897);
+      d = ff(d, a, b, c, words[i + 5] | 0, 12, 1200080426);
+      c = ff(c, d, a, b, words[i + 6] | 0, 17, -1473231341);
+      b = ff(b, c, d, a, words[i + 7] | 0, 22, -45705983);
+      a = ff(a, b, c, d, words[i + 8] | 0, 7, 1770035416);
+      d = ff(d, a, b, c, words[i + 9] | 0, 12, -1958414417);
+      c = ff(c, d, a, b, words[i + 10] | 0, 17, -42063);
+      b = ff(b, c, d, a, words[i + 11] | 0, 22, -1990404162);
+      a = ff(a, b, c, d, words[i + 12] | 0, 7, 1804603682);
+      d = ff(d, a, b, c, words[i + 13] | 0, 12, -40341101);
+      c = ff(c, d, a, b, words[i + 14] | 0, 17, -1502002290);
+      b = ff(b, c, d, a, words[i + 15] | 0, 22, 1236535329);
+      a = gg(a, b, c, d, words[i + 1] | 0, 5, -165796510);
+      d = gg(d, a, b, c, words[i + 6] | 0, 9, -1069501632);
+      c = gg(c, d, a, b, words[i + 11] | 0, 14, 643717713);
+      b = gg(b, c, d, a, words[i] | 0, 20, -373897302);
+      a = gg(a, b, c, d, words[i + 5] | 0, 5, -701558691);
+      d = gg(d, a, b, c, words[i + 10] | 0, 9, 38016083);
+      c = gg(c, d, a, b, words[i + 15] | 0, 14, -660478335);
+      b = gg(b, c, d, a, words[i + 4] | 0, 20, -405537848);
+      a = gg(a, b, c, d, words[i + 9] | 0, 5, 568446438);
+      d = gg(d, a, b, c, words[i + 14] | 0, 9, -1019803690);
+      c = gg(c, d, a, b, words[i + 3] | 0, 14, -187363961);
+      b = gg(b, c, d, a, words[i + 8] | 0, 20, 1163531501);
+      a = gg(a, b, c, d, words[i + 13] | 0, 5, -1444681467);
+      d = gg(d, a, b, c, words[i + 2] | 0, 9, -51403784);
+      c = gg(c, d, a, b, words[i + 7] | 0, 14, 1735328473);
+      b = gg(b, c, d, a, words[i + 12] | 0, 20, -1926607734);
+      a = hh(a, b, c, d, words[i + 5] | 0, 4, -378558);
+      d = hh(d, a, b, c, words[i + 8] | 0, 11, -2022574463);
+      c = hh(c, d, a, b, words[i + 11] | 0, 16, 1839030562);
+      b = hh(b, c, d, a, words[i + 14] | 0, 23, -35309556);
+      a = hh(a, b, c, d, words[i + 1] | 0, 4, -1530992060);
+      d = hh(d, a, b, c, words[i + 4] | 0, 11, 1272893353);
+      c = hh(c, d, a, b, words[i + 7] | 0, 16, -155497632);
+      b = hh(b, c, d, a, words[i + 10] | 0, 23, -1094730640);
+      a = hh(a, b, c, d, words[i + 13] | 0, 4, 681279174);
+      d = hh(d, a, b, c, words[i] | 0, 11, -358537222);
+      c = hh(c, d, a, b, words[i + 3] | 0, 16, -722521979);
+      b = hh(b, c, d, a, words[i + 6] | 0, 23, 76029189);
+      a = hh(a, b, c, d, words[i + 9] | 0, 4, -640364487);
+      d = hh(d, a, b, c, words[i + 12] | 0, 11, -421815835);
+      c = hh(c, d, a, b, words[i + 15] | 0, 16, 530742520);
+      b = hh(b, c, d, a, words[i + 2] | 0, 23, -995338651);
+      a = ii(a, b, c, d, words[i] | 0, 6, -198630844);
+      d = ii(d, a, b, c, words[i + 7] | 0, 10, 1126891415);
+      c = ii(c, d, a, b, words[i + 14] | 0, 15, -1416354905);
+      b = ii(b, c, d, a, words[i + 5] | 0, 21, -57434055);
+      a = ii(a, b, c, d, words[i + 12] | 0, 6, 1700485571);
+      d = ii(d, a, b, c, words[i + 3] | 0, 10, -1894986606);
+      c = ii(c, d, a, b, words[i + 10] | 0, 15, -1051523);
+      b = ii(b, c, d, a, words[i + 1] | 0, 21, -2054922799);
+      a = ii(a, b, c, d, words[i + 8] | 0, 6, 1873313359);
+      d = ii(d, a, b, c, words[i + 15] | 0, 10, -30611744);
+      c = ii(c, d, a, b, words[i + 6] | 0, 15, -1560198380);
+      b = ii(b, c, d, a, words[i + 13] | 0, 21, 1309151649);
+      a = ii(a, b, c, d, words[i + 4] | 0, 6, -145523070);
+      d = ii(d, a, b, c, words[i + 11] | 0, 10, -1120210379);
+      c = ii(c, d, a, b, words[i + 2] | 0, 15, 718787259);
+      b = ii(b, c, d, a, words[i + 9] | 0, 21, -343485551);
+      a = au(a, oa); b = au(b, ob); c = au(c, oc); d = au(d, od);
+    }
+    function hx(v) {
+      var out = '';
+      for (j = 0; j < 4; j++) {
+        out += ('0' + ((v >> (j * 8)) & 0xFF).toString(16)).slice(-2);
+      }
+      return out;
+    }
+    return hx(a) + hx(b) + hx(c) + hx(d);
+  }
+
+  /* 百度错误码 → 人话。它成功时只回 trans_result，失败时只回 error_code */
+  function baiduErr(code, msg) {
+    var c = String(code || '');
+    if (c === '52003' || c === '54001' || c === '90107' || c === '58000') {
+      return new Error(window.I18n.t("百度翻译拒绝访问：APP ID 或密钥不对"));
+    }
+    if (c === '54003' || c === '54005') return new Error(window.I18n.t("百度翻译请求过于频繁，稍后再试"));
+    if (c === '54004') return new Error(window.I18n.t("百度翻译账户余额不足"));
+    if (c === '58001') return new Error(window.I18n.t("百度翻译不支持这个语言方向"));
+    if (c === '58002') return new Error(window.I18n.t("百度翻译服务已关闭（控制台里可能没开通通用文本翻译）"));
+    if (c === '52001' || c === '52002') return new Error(window.I18n.t("百度翻译超时或服务异常"));
+    return new Error('百度翻译 ' + c + (msg ? '：' + msg : ''));
+  }
+
+  ENGINES.baidu = {
+    label: window.I18n.t("百度翻译（需填 APP ID 与密钥）"),
+    short: window.I18n.t('百度翻译'),
+    batch: true,
+    maxItems: 20,
+    maxChars: 2000,
+    parallel: 2,
+    share: 3,
+    needKey: true,
+    /* 国内直连可用，按「非海外」对待，不必探测就能进池 */
+    ready: function () { return !!(baiduAppid() && baiduKey()); },
+    translate: function (texts, opts) {
+      var abort = opts && opts.abort;
+      var appid = baiduAppid(), key = baiduKey();
+      if (!appid || !key) return Promise.reject(new Error(window.I18n.t("未填写百度翻译 APP ID 或密钥")));
+      /* 一行一段：空白段换成空格，否则百度会把空行吞掉、返回条数对不上 */
+      var lines = texts.map(function (t) {
+        var v = String(t == null ? '' : t).replace(/[\r\n]+/g, ' ');
+        return v.trim() ? v : ' ';
+      });
+      var q = lines.join('\n');
+      var salt = String(Math.floor(Math.random() * 1e9));
+      var body = 'q=' + encodeURIComponent(q) +
+        '&from=' + encodeURIComponent(baiduLang(FROM)) +
+        '&to=' + encodeURIComponent(baiduLang(TO) || 'zh') +
+        '&appid=' + encodeURIComponent(appid) +
+        '&salt=' + salt +
+        '&sign=' + md5hex(appid + q + salt + key);
+      return rawRequest('POST', BAIDU_API, body, {
+        'Content-Type': 'application/x-www-form-urlencoded'
+      }).then(function (res) {
+        var d = null;
+        try { d = JSON.parse(String(res.body || '')); } catch (e) { d = null; }
+        if (!d) throw new Error('百度翻译 HTTP ' + res.status);
+        if (d.error_code) throw baiduErr(d.error_code, d.error_msg);
+        var list = d.trans_result || [];
+        if (!list.length) throw new Error(window.I18n.t("百度翻译返回空译文"));
+        var arr = lines.map(function (_, i) {
+          var item = list[i];
+          return (item && norm(item.dst)) || texts[i];
+        });
+        if (opts && opts.onPartial && !(abort && abort())) {
+          try { opts.onPartial(0, arr); } catch (e) { }
+        }
+        return arr;
+      });
+    }
+  };
+
+  /* 池子里现在是三家，都是官方接口：
    *   MyMemory   全球可达、匿名有日配额、单条限 ~500 字节 —— 默认主力
    *   DeepL API  质量最好，但要自己填 Key，没填就不进池
+   *   百度翻译   国内直连，要自填 APP ID + 密钥，没填同样不进池
    *
    * 已按用户要求整体删除：Bing / 微软 Edge / 有道 aidemo / DeepL 网页版
    * 四条抓网页的非官方链路，以及设备端翻译（依赖系统语言包，Android
@@ -647,7 +858,7 @@
    * ------------------------------------------------------------------ */
   var KEY_ORDER = 'gh_tr_order';
   var KEY_OFF = 'gh_tr_off';
-  var DEFAULT_ORDER = ['mymemory', 'deeplapi'];
+  var DEFAULT_ORDER = ['mymemory', 'deeplapi', 'baidu'];
 
   function jsonArr(v) {
     /* Store.getJSON 可能直接递回来一个数组（它自己解析过），
@@ -702,7 +913,7 @@
     prefSet(KEY_OFF, JSON.stringify(a));
     _offCache = null;
   }
-  var SHORT = { deeplapi: 'DeepL API', mymemory: 'MyMemory' };
+  var SHORT = { deeplapi: 'DeepL API', baidu: '百度翻译', mymemory: 'MyMemory' };
 
   /* ================= 引擎是否可用 / 多引擎协作 ================= */
 
@@ -2269,7 +2480,6 @@
     cacheDirty = false;
     try { prefSet(KEY_CACHE, {}); } catch (e) {
     }
-    resetNoop();      // 「这几段翻不出来」的结论也一并作废
     if (!silent) toast(window.I18n.t("译文缓存已清空"));
   }
 
@@ -2448,7 +2658,6 @@
     k = normalizeTarget(k);
     if (k === TO) return false;
     TO = k;
-    resetNoop();          // 换了目标语言，之前「翻不出来」的结论一律作废
     prefSet(KEY_TARGET, k);
     /* 必须先还原再重翻：翻过的节点挂着 __tr_done，collect 会跳过它们，
      * 不还原的话「换了 target 但页面纹丝不动」，像是没生效。 */
@@ -2552,7 +2761,6 @@
    *  但页面上躺着一屏英文，同样需要翻。 */
   function applyEngine(k, tip) {
     prefSet(KEY_ENGINE, k);
-    resetNoop();          // 换了引擎，之前「翻不出来」的结论一律作废
     toast(tip);
     if (!prefGet(KEY_AUTO, false)) return;
     if (state.nodes.length || state.done || state.busy) restorePage();
@@ -2627,7 +2835,7 @@
           '<span style="display:block;font-size:14px;font-weight:600' + (off ? ';opacity:.5' : '') + '">' +
             escT(e.short || e.label || k) + '</span>' +
           '<span class="row-desc" style="display:block;font-size:12px">' + escT(engStatusText(k)) +
-            (k === 'deeplapi' ? ' · ' + (deeplKey() ? window.I18n.t("已填 Key") : window.I18n.t("未填 Key")) : '') +
+            keySuffix(k) +
           '</span>' +
         '</span>' +
         '<button class="btn sm" data-up="' + k + '"' + (canUp ? '' : ' disabled') + ' title="' + window.I18n.t("上移") + '">' +
@@ -2647,7 +2855,7 @@
       var k = t.getAttribute('data-up') || t.getAttribute('data-down') || t.getAttribute('data-tog') ||
               t.getAttribute('data-key');
       if (!k) return;
-      if (t.hasAttribute('data-key')) { editDeeplKey(); return; }
+      if (t.hasAttribute('data-key')) { editEngineKey(k); return; }
       var idx = arr.indexOf(k);
       if (idx < 0) return;
       if (t.hasAttribute('data-up')) {
@@ -2690,6 +2898,64 @@
     });
   }
 
+  /** 面板每行的「Key 填没填」尾巴：只有要 Key 的引擎才有，文案各自说清填的是什么 */
+  function keySuffix(k) {
+    if (!ENGINES[k] || !ENGINES[k].needKey) return '';
+    if (k === 'deeplapi') return ' · ' + (deeplKey() ? window.I18n.t("已填 Key") : window.I18n.t("未填 Key"));
+    if (k === 'baidu') return ' · ' + (baiduAppid() && baiduKey()
+      ? window.I18n.t("已填 APP ID") : window.I18n.t("未填 APP ID"));
+    return '';
+  }
+
+  /** 「填 Key」按钮：按引擎分派到各自的填写流程 */
+  function editEngineKey(k) {
+    if (k === 'baidu') return editBaiduKeys();
+    return editDeeplKey();
+  }
+
+  /* 百度要两样东西：APP ID 与密钥。分两步问（一次问一个，输入框不用猜该填哪个），
+   * 第一步取消就整体取消；存完同样当场拿一句话验一次，错了立刻看见。 */
+  function editBaiduKeys() {
+    if (!window.UI || !UI.prompt) return;
+    UI.prompt(window.I18n.t("百度翻译 APP ID"), {
+      desc: window.I18n.t("在百度翻译开放平台「管理控制台 → 开发者信息」里能看到 APP ID 与密钥；只存本机，不上传。") +
+            ' https://fanyi-api.baidu.com/manage/developer',
+      value: baiduAppid(),
+      placeholder: '20240101000000000'
+    }).then(function (v1) {
+      if (v1 === null || v1 === undefined) return;
+      var appid = String(v1).trim();
+      if (!appid) {
+        prefSet(KEY_BAIDU_APPID, '');
+        toast(window.I18n.t("已清空百度 APP ID"));
+        try { renderEngList(); } catch (e) { }
+        resetPool();
+        return;
+      }
+      UI.prompt(window.I18n.t("百度翻译密钥"), {
+        desc: window.I18n.t("与上面那个 APP ID 配对的密钥（32 位）。只存本机，不上传。"),
+        value: baiduKey(),
+        placeholder: 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx'
+      }).then(function (v2) {
+        if (v2 === null || v2 === undefined) return;
+        var key = String(v2).trim();
+        prefSet(KEY_BAIDU_APPID, appid);
+        prefSet(KEY_BAIDU_KEY, key);
+        resetPool();
+        if (!key) { toast(window.I18n.t("已保存 APP ID，还没填密钥")); try { renderEngList(); } catch (e) { } return; }
+        toast(window.I18n.t("已保存，正在验证密钥…"));
+        /* 验一发最小的请求：APP ID / 密钥不对、服务没开通、余额不足都会当场说清楚 */
+        ENGINES.baidu.translate(['hello']).then(function (arr) {
+          toast(window.I18n.t("百度翻译可用：") + (arr && arr[0] ? arr[0] : 'OK'));
+          try { renderEngList(); } catch (e) { }
+        }, function (err) {
+          toast(window.I18n.t("百度翻译验证失败：") + String((err && err.message) || err));
+          try { renderEngList(); } catch (e) { }
+        });
+      });
+    });
+  }
+
   function editDeeplKey() {
     if (!window.UI || !UI.prompt) return;
     UI.prompt(window.I18n.t("DeepL API Key"), {
@@ -2701,7 +2967,6 @@
       if (v === null || v === undefined) return;
       var key = String(v).trim();
       prefSet(KEY_DEEPL, key);
-      resetNoop();
       resetPool();
       if (!key) { toast(window.I18n.t("已清空 DeepL Key")); try { renderEngList(); } catch (e) { } return; }
       /* 存完立刻用一句话试一次：Key 错、没开 API、额度用完都能当场看见，
@@ -2738,7 +3003,8 @@
       window.I18n.t("• 匿名额度用完后它会明确说一句，不会假装翻成功\n") +
 
       window.I18n.t("【可选：DeepL 官方 API】\n") +
-      window.I18n.t("• 翻译引擎管理 → DeepL API → 填 Key（免费档每月 50 万字符，Key 只存本机）\n\n") +
+      window.I18n.t("• 翻译引擎管理 → DeepL API → 填 Key（免费档每月 50 万字符，Key 只存本机）\n") +
+      window.I18n.t("• 也可以填百度翻译开放平台的 APP ID 与密钥，国内直连（通用文本翻译有免费额度）\n\n") +
       window.I18n.t("【顺序与开关】\n") +
       window.I18n.t("• 长按翻译按钮 →「翻译引擎管理」：上下移动改变自动派活顺序，也可停用某一家\n\n") +
       window.I18n.t("点按钮翻译 / 还原，长按按钮打开设置。");

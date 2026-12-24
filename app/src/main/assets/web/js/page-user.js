@@ -1230,6 +1230,30 @@ var ed = UI.$('#edit', host);
       .catch(function (e) { UI.toast(window.I18n.t('读取 Gist 失败：') + e.message); });
   }
 
+  /**
+   * 复制 Gist 文件的**直链**（raw 地址，点开就是纯文本）：
+   *   单文件 → 直接复制
+   *   多文件 → 先选是哪个文件（不然「复制直链」复的是哪一个都说不清）
+   * raw_url 列表接口就带着，没有时按 GitHub 的固定格式拼一个。
+   */
+  function gistRawUrl(g, name) {
+    var f = g.files && g.files[name];
+    if (f && f.raw_url) return f.raw_url;
+    var owner = (g.owner && g.owner.login) || '';
+    return 'https://gist.githubusercontent.com/' + owner + '/' + g.id + '/raw/' + encodeURIComponent(name);
+  }
+
+  function copyGistRaw(g) {
+    var names = Object.keys(g.files || {});
+    if (!names.length) return UI.toast(window.I18n.t('这个 Gist 没有文件'));
+    if (names.length === 1) return UI.copy(gistRawUrl(g, names[0]), window.I18n.t('已复制直链'));
+    UI.menu(window.I18n.t('选一个文件'), names.map(function (n) {
+      return { icon: 'file', label: n, key: n };
+    })).then(function (n) {
+      if (n) UI.copy(gistRawUrl(g, n), window.I18n.t('已复制直链'));
+    });
+  }
+
   function gistMenu(g, opt) {
     var mine = !!(window.Session.user && g.owner && g.owner.login === window.Session.user.login);
     gistStarred(g.id).then(function (starred) {
@@ -1245,7 +1269,8 @@ var ed = UI.$('#edit', host);
           label: starred ? window.I18n.t('取消 Star') : window.I18n.t('Star'),
           key: 'star'
         },
-        { icon: 'copy', label: window.I18n.t('复制地址'), key: 'copy' },
+        { icon: 'copy', label: window.I18n.t('克隆地址'), key: 'clone' },
+        { icon: 'file-code', label: window.I18n.t('复制直链'), key: 'raw' },
         { icon: 'link-external', label: window.I18n.t('在浏览器打开'), key: 'web' },
         { icon: 'share-android', label: window.I18n.t('分享'), key: 'share' }
       ]);
@@ -1254,7 +1279,8 @@ var ed = UI.$('#edit', host);
         if (k === 'edit') return editGistById(g.id);
         if (k === 'del') return deleteGist(g.id);
         if (k === 'star') return toggleGistStar(g.id, starred);
-        if (k === 'copy') return UI.copy(g.git_pull_url || ('https://gist.github.com/' + g.id), window.I18n.t('已复制'));
+        if (k === 'clone') return UI.copy(g.git_pull_url || ('https://gist.github.com/' + g.id), window.I18n.t('已复制'));
+        if (k === 'raw') return copyGistRaw(g);
         if (k === 'web') return window.openWeb(g.html_url || ('https://gist.github.com/' + g.id));
         if (k === 'share') {
           var url = g.html_url || ('https://gist.github.com/' + g.id);
