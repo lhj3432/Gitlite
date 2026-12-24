@@ -773,7 +773,7 @@
     "已移出收藏夹": "Removed from favorites",
     "已移除，剩 ": "Removed, ",
     "已选择该通道": "Channel selected",
-    "引擎无响应（": "Engine did not respond (",
+    "引擎无响应（{name}）": "No response from {name}",
     "引用了该议题": "referenced this issue",
     "当前状态为「": "Current status is \"",
     "我的拉取请求": "My pull requests",
@@ -1137,6 +1137,8 @@
     "下载通道管理": "Download channels",
     "翻译卡住了，稍后会自动重试": "Translation stalled; will retry shortly",
     "多引擎协作": "multiple engines",
+    "失效引擎：{list}，已自动换下一个": "Failed engines: {list} - switched to the next one",
+    "{engine}（{n} 次）": "{engine} ({n}x)",
     "选择下载通道": "Choose download channel",
     "已选 {0}": "Using {0}",
 

@@ -62,7 +62,7 @@
    * 代价算过：4000 条 JSON 约 182 KB，stringify 单次 0.9ms，
    * 而落盘是去抖 400ms 一次，一轮翻完也就写几次。 */
   var CACHE_MAX = 4000;               // 本地译文缓存条数上限
-  var PROBE_TIMEOUT = 5000;           // 单个引擎探测超时
+  var PROBE_TIMEOUT = 4000;           // 单个引擎探测超时（首屏等它，越短越好）
   /* 海外引擎的「专属闸门」。
    *
    * 全局 REQ_TIMEOUT 是 15 秒 —— 对国内直连的引擎合适（慢归慢，等得起），
@@ -70,8 +70,8 @@
    * 大概率不可达，真机等的就是 15 秒的连接超时。一组摊上它，
    * 整页就要等满这 15 秒才轮到接力。
    *
-   * 所以给这类引擎单独一道 3 秒的闸门：3 秒没结果就判失败、交给下一家接力。
-   * 3 秒足够判断「连不上」（正常一个翻译请求国内 200~800ms、海外 1~2 秒），
+   * 所以给这类引擎单独一道 2.5 秒的闸门：2.5 秒没结果就判失败、交给下一家接力。
+   * 2.5 秒足够判断「连不上」（正常一个翻译请求国内 200~800ms、海外 1~2 秒），
    * 又不会让整页陪着干等。撞了闸门会走 poolFail，连续几次就把它摘出转轮，
    * 后面的组根本不会再派给它 —— 损害被限制在头几组。
    *
@@ -79,7 +79,7 @@
    * （见下面 REACH_TTL 那段：闸门治「单次等多久」，治不了「反复派给死引擎」）。
    * 它现在的用处是：给已经准入的引擎在真翻的时候兜个底，
    * 以及给后台那次准入探测当超时。 */
-  var SLOW_TIMEOUT = 3000;
+  var SLOW_TIMEOUT = 2500;
 
   /* ===== 海外引擎的「准入资格」：先验证，再进池 =====
    *
@@ -288,9 +288,14 @@
   }
 
   /* 网络请求超时：黑洞路由（连不上也不拒绝）会让请求挂到天荒地老，
-   * 没有这层的话一个坏引擎就能把整页翻译卡住。默认 15 秒，可在
-   * localStorage 里放 gh_tr_timeout 调整（毫秒）。 */
-  var REQ_TIMEOUT = prefGet('gh_tr_timeout', 15000) | 0 || 15000;
+   * 没有这层的话一个坏引擎就能把整页翻译卡住。默认 8 秒（原来 15 秒），
+   * 可在 localStorage 里放 gh_tr_timeout 调整（毫秒）。
+   *
+   * 为什么砍到 8 秒：正常一个翻译请求国内 200~800ms、海外 1~2s，15 秒纯属
+   * 「等到确定没救」。而一批里只要有一个字段卡住，整批就陪着干等 ——
+   * 用户看到的是「这几段一直不翻、也不换人」，等满 15 秒才轮到下一个引擎。
+   * 8 秒已经能容下最慢的正常响应，卡住的那些早点交出去。 */
+  var REQ_TIMEOUT = prefGet('gh_tr_timeout', 8000) | 0 || 8000;
 
   /* 原生通道：这里**必须传对象，不能自己 stringify**。
    *
@@ -495,6 +500,10 @@
      * （一次连接超时就是一整页的等待）—— 探测通过才准自动进池，
      * 手动选它则不受限制，点了就上。 */
     overseas: true,
+    /* 专属闸门：海外引擎「要么秒回、要么连不上」，超过这道门就判这一批失败、
+       让别的引擎接手。以前只在代码里判断 engine.timeoutMs，却没人赋值 ——
+       等于这道闸门从没关过闸。 */
+    timeoutMs: SLOW_TIMEOUT,
     ready: function () { return !!deeplKey(); },
     translate: function (texts, opts) {
       var abort = opts && opts.abort;
@@ -1013,6 +1022,70 @@
        否则提示里会冒出半句中文。字典里没有这个键时 t() 原样返回，不会坏。 */
     if (s0) return window.I18n.t(s0);
     return (ENGINES[k] && ENGINES[k].label) || String(k);
+  }
+
+  /* ---------------- 「失效引擎」提示：说，但别唠叨 ----------------
+
+     两件事同时要成立：
+       · 用户要知道是哪家不好用（不然只能猜「这页怎么没翻」）；
+       · 一家挂了的时候，一页里可能失败十几批，同一句话连弹十几遍就是噪音。
+
+     做法：按引擎记「近 10 分钟失败几次」，降级时一次性点名（带次数）；
+     提示本身限频 —— 首次立刻弹，之后每被抑制一次就把间隔翻倍
+     （1 分钟起，最长 15 分钟）；等到有一轮**全胜**（没有失败批次）再复位。
+     翻页、换引擎不会复位：坏的还是那家，没必要重新认识一遍。 */
+  var FAIL_WINDOW = 10 * 60 * 1000;      // 记账窗口：10 分钟
+  var FAIL_TIP_MIN = 60 * 1000;          // 最短间隔
+  var FAIL_TIP_MAX = 15 * 60 * 1000;     // 最长间隔
+  var failBook = {};                     // k -> { n: 次数, at: 最近一次时间 }
+  var failTipAt = 0;                     // 上次真的弹出来的时间
+  var failTipGap = 0;                    // 当前间隔（0 = 还没弹过）
+
+  function noteEngineFail(k) {
+    if (!k) return;
+    var b = failBook[k] || (failBook[k] = { n: 0, at: 0 });
+    b.n++;
+    b.at = Date.now();
+  }
+
+  /** 近窗口内失败过的引擎，按最近失败时间倒序 */
+  function recentFailEngines() {
+    var now = Date.now(), out = [];
+    Object.keys(failBook).forEach(function (k) {
+      var b = failBook[k];
+      if (!b || now - b.at > FAIL_WINDOW) { delete failBook[k]; return; }
+      out.push({ k: k, n: b.n, at: b.at });
+    });
+    out.sort(function (a, b) { return b.at - a.at; });
+    return out;
+  }
+
+  /** 该不该弹、弹什么；返回空串 = 这一轮不弹 */
+  function failTipText() {
+    var list = recentFailEngines();
+    if (!list.length) return '';
+    var now = Date.now();
+    if (failTipAt && now - failTipAt < (failTipGap || FAIL_TIP_MIN)) {
+      /* 太密：这次忍掉，但把下一次的门槛往后推一格 */
+      failTipGap = Math.min(FAIL_TIP_MAX, Math.round((failTipGap || FAIL_TIP_MIN) * 2));
+      return '';
+    }
+    failTipAt = now;
+    failTipGap = FAIL_TIP_MIN;            // 弹过一次就从最短间隔重新计
+    var names = list.map(function (x) {
+      var nm = engShort(x.k);
+      /* 只失败一次不写次数（「DeepL API」比「DeepL API（1 次）」好读）；
+         反复挂才值得让用户看见「这家是真不行」 */
+      return x.n > 1 ? window.tf('{engine}（{n} 次）', { engine: nm, n: x.n }) : nm;
+    });
+    return window.tf('失效引擎：{list}，已自动换下一个', { list: names.join(window.I18n.t('、')) });
+  }
+
+  /** 一轮全胜（没有任何批次失败）就把账清零，间隔也复位 */
+  function clearFailBook() {
+    failBook = {};
+    failTipAt = 0;
+    failTipGap = 0;
   }
 
   /* ================= 引擎是否可用 / 多引擎协作 ================= */
@@ -1898,6 +1971,7 @@
     seq: 0,               // 切页自增，丢弃上一页的迟到结果
     engine: '',           // 本页的主引擎（池里排第一的那家）
     used: {},             // 本页各引擎各翻了几段（完成提示按这个点名）
+    roundFails: 0,        // 本轮失败批次数（>0 说明这页不是「全胜」）
     badEngine: '',        // 这一页整页没翻成的那家：垫到池尾，但不清出池
     ms: 0                 // 上次翻译耗时（毫秒）
   };
@@ -1991,6 +2065,7 @@
     state.busy = true;
     state.okCount = 0;              // 实际写出译文的段数，用来判断引擎是不是整体不可用
     state.used = {};                // 各引擎各翻了几段（完成提示按这个点名）
+    state.roundFails = 0;           // 本轮失败批次数
     if (!silent) state.failShown = false;   // 用户亲手发起的一轮：失败提示可以再喊一次
     setBusy(true);
     if (!silent) toast(window.tf('正在翻译 {n} 段…', { n: mine.length }));
@@ -2005,7 +2080,10 @@
       state.busy = false; setBusy(false);
       /* 不指路「换引擎」：换引擎是用户自己的事，这里只需要说清「停了、会再试」 */
       toast(window.I18n.t("翻译卡住了，稍后会自动重试"));
-    }, prefGet('gh_tr_busy_timeout', 45000) | 0 || 45000);
+    /* 30 秒（原来 45 秒）：整页翻完的实测是 2 秒级，30 秒还没收尾就是真卡了。
+       这道闸门只兜「永远不回，busy 一直挂着」，比它更早的失败由上面那两道
+       超时（REQ_TIMEOUT 8s / 海外闸门 2.5s）逐批判掉并改派。 */
+    }, prefGet('gh_tr_busy_timeout', 30000) | 0 || 30000);
 
     var engName = '';   // 引擎名存到外层：完成提示在外层 then 里，直接写 name
                         // 会命中全局 window.name（空字符串），提示就变成「」了
@@ -2147,7 +2225,7 @@
           if (engine.timeoutMs) {
             pr = Promise.race([pr, new Promise(function (_, rej) {
               setTimeout(function () {
-                rej(new Error(window.I18n.t("引擎无响应（") + (engine.label || engineName) + '）'));
+                rej(new Error(window.tf('引擎无响应（{name}）', { name: engine.label || engineName })));
               }, engine.timeoutMs);
             })]);
           }
@@ -2170,6 +2248,8 @@
             /* 这一批没翻成：只记日志，不出声。这几十段留在原文，
                本轮结束后的降级/重试会把它们重新派给别的引擎。 */
             console.warn('[translate] 批次失败', engineName, err);
+            state.roundFails++;
+            noteEngineFail(engineName);
             apply(g.items, results, engineName);
             var after = 0;
             results.forEach(function (v) { if (v) after++; });
@@ -2243,6 +2323,10 @@
       }
       if (state.okCount) {
         state.failShown = false;              // 翻出来了，下次失败还能正常提示
+        if (!state.roundFails) clearFailBook();   // 一轮全胜：把「谁不好用」的账清零
+        /* 翻出来了，但过程中有批次换了引擎：也点名一句（同样过 limit 频闸门）——
+           不然用户只会觉得「这页有点慢」，不知道是哪家在拖后腿。 */
+        if (state.roundFails && !silent) { var ft2 = failTipText(); if (ft2) toast(ft2); }
         state.done = true;
         if (prefGet(KEY_AUTO, false)) {
           catchUp(1);                         // 异步加载出来的内容再捞一遍
@@ -2290,6 +2374,9 @@
        * 它下一轮、下一页照常参与，用户手动点的更是。
        * 全试完才收工（仍在后台排队重试）。 */
       state.badEngine = engName;   // 这一页先别再让它打头，但不清出池
+      /* 说一句「哪家不好用」，但限频：一页里可能失败十几批，同一句话连弹
+         十几遍就成了噪音。细节（间隔怎么翻倍、什么时候复位）见 failTipText。 */
+      if (!silent) { var ft = failTipText(); if (ft) toast(ft); }
       var triedNow = tried.concat([engName]);
       var candidates = orderList().filter(function (k) {
         return triedNow.indexOf(k) < 0 && isReady(k) && !isOff(k);
