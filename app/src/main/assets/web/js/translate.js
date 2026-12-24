@@ -787,6 +787,91 @@
     return new Error('百度翻译 ' + c + (msg ? '：' + msg : ''));
   }
 
+  /* 百度会把**长行按句切成好几条** trans_result 回来（条目数 ≠ 请求行数）。
+   * 以前按「第 i 条对应第 i 行」直接取，一旦被切开，从这一行起全体错位 ——
+   * 页面上就出现「这段的中文跑到了下一段」。所以这里不改按序号取，
+   * 而是拿每条自带的 src 反推它属于哪一行：
+   *   · 同一行的碎片，src 拼起来正好等于那一行的原文（空白差异忽略）
+   *   · 拼到相等 → 这一行收集完，换下一行
+   *   · 多行还拼不齐 → 抛错，让上层把这一批对半拆开重试（最终退化成一行一请求）
+   *   · 本来就只有一行 → 没有「串行」的风险，直接按顺序拼起来
+   */
+  function baiduFlat(s) {
+    return String(s == null ? '' : s).replace(/[\s\u200b\u200c\u200d\ufeff]+/g, '');
+  }
+
+  /* 把一条长行的几段译文接起来。它是按句切的，所以上一段末尾基本都带标点，
+     直接拼接即可；只有上一段停在句中标点（或干脆没标点）时才补一个空格，
+     免得「翻成英文」时两个词粘在一起。 */
+  function baiduJoin(a, b) {
+    if (!a) return b;
+    if (!b) return a;
+    /* 中文之间不插空格；拉丁文只在上一段没停在标点上时补一个 */
+    if (/[\u4e00-\u9fff]$/.test(a) || /^[\u4e00-\u9fff]/.test(b)) return a + b;
+    return /[.。!！?？;；:：,，、…"'”’)\]）】」』》〉]\s*$/.test(a) ? a + b : a + ' ' + b;
+  }
+
+  function baiduAlign(list, lines) {
+    var out = new Array(lines.length);
+    var row = 0, srcAcc = '', dstAcc = '';
+    for (var k = 0; k < list.length; k++) {
+      var it = list[k] || {};
+      var dst = String(it.dst == null ? '' : it.dst);
+      /* 行都收完了还多出来：只能是最后一行的续句，接到最后一行后面 */
+      if (row >= lines.length) {
+        out[lines.length - 1] = baiduJoin(out[lines.length - 1] || '', dst);
+        continue;
+      }
+      srcAcc += String(it.src == null ? '' : it.src);
+      dstAcc = baiduJoin(dstAcc, dst);
+      if (baiduFlat(srcAcc) === baiduFlat(lines[row])) {
+        out[row] = dstAcc;
+        row++;
+        srcAcc = '';
+        dstAcc = '';
+      }
+    }
+    if (row >= lines.length) return out;
+    if (lines.length === 1) {
+      /* 单行：src 可能被它改写过（去标点、改空白），对不上也无所谓 ——
+         整条请求只对应这一段，拼起来就是这一段的中文 */
+      var whole = '';
+      list.forEach(function (x) { whole = baiduJoin(whole, String((x && x.dst) || '')); });
+      if (whole.trim()) return [whole];
+    }
+    throw new Error(window.I18n.t("百度翻译返回的行对不上，正在拆分重试"));
+  }
+
+  /** 一次请求，返回 trans_result（已过错误码）。q 里可以带多行 */
+  function baiduPost(appid, key, q) {
+    var salt = String(Math.floor(Math.random() * 1e9));
+    var body = 'q=' + encodeURIComponent(q) +
+      '&from=' + encodeURIComponent(baiduLang(FROM)) +
+      '&to=' + encodeURIComponent(baiduLang(TO) || 'zh') +
+      '&appid=' + encodeURIComponent(appid) +
+      '&salt=' + salt +
+      '&sign=' + md5hex(appid + q + salt + key);
+    return rawRequest('POST', BAIDU_API, body, {
+      'Content-Type': 'application/x-www-form-urlencoded'
+    }).then(function (res) {
+      var d = null;
+      try { d = JSON.parse(String(res.body || '')); } catch (e) { d = null; }
+      if (!d) throw new Error('百度翻译 HTTP ' + res.status);
+      if (d.error_code) throw baiduErr(d.error_code, d.error_msg);
+      var list = d.trans_result || [];
+      if (!list.length) throw new Error(window.I18n.t("百度翻译返回空译文"));
+      return list;
+    });
+  }
+
+  /** 一次请求的整段译文（这条请求只含一行时用）：条目可能被切成几段，拼起来 */
+  function baiduWhole(list) {
+    var whole = '';
+    list.forEach(function (x) { whole = baiduJoin(whole, String((x && x.dst) || '')); });
+    if (!whole.trim()) throw new Error(window.I18n.t("百度翻译返回空译文"));
+    return whole;
+  }
+
   ENGINES.baidu = {
     label: window.I18n.t("百度翻译（需填 APP ID 与密钥）"),
     short: window.I18n.t('百度翻译'),
@@ -802,32 +887,29 @@
       var abort = opts && opts.abort;
       var appid = baiduAppid(), key = baiduKey();
       if (!appid || !key) return Promise.reject(new Error(window.I18n.t("未填写百度翻译 APP ID 或密钥")));
-      /* 一行一段：空白段换成空格，否则百度会把空行吞掉、返回条数对不上 */
+      /* 一行一段：段内换行换成空格，空白段换成空格（否则它会把空行吞掉） */
       var lines = texts.map(function (t) {
         var v = String(t == null ? '' : t).replace(/[\r\n]+/g, ' ');
         return v.trim() ? v : ' ';
       });
-      var q = lines.join('\n');
-      var salt = String(Math.floor(Math.random() * 1e9));
-      var body = 'q=' + encodeURIComponent(q) +
-        '&from=' + encodeURIComponent(baiduLang(FROM)) +
-        '&to=' + encodeURIComponent(baiduLang(TO) || 'zh') +
-        '&appid=' + encodeURIComponent(appid) +
-        '&salt=' + salt +
-        '&sign=' + md5hex(appid + q + salt + key);
-      return rawRequest('POST', BAIDU_API, body, {
-        'Content-Type': 'application/x-www-form-urlencoded'
-      }).then(function (res) {
-        var d = null;
-        try { d = JSON.parse(String(res.body || '')); } catch (e) { d = null; }
-        if (!d) throw new Error('百度翻译 HTTP ' + res.status);
-        if (d.error_code) throw baiduErr(d.error_code, d.error_msg);
-        var list = d.trans_result || [];
-        if (!list.length) throw new Error(window.I18n.t("百度翻译返回空译文"));
-        var arr = lines.map(function (_, i) {
-          var item = list[i];
-          return (item && norm(item.dst)) || texts[i];
-        });
+      return baiduPost(appid, key, lines.join('\n')).then(function (list) {
+        try {
+          return baiduAlign(list, lines);
+        } catch (e) {
+          /* 对不上（多行被它糊成一片）：这一批改成一行一请求。慢一点，但不会再串行。
+             不走上层「对半拆」那条路 —— 它最多拆三层，5 段那一档会整组失败。 */
+          return mapLimit(lines, 2, function (line) {
+            if (abort && abort()) return Promise.resolve('');
+            return baiduPost(appid, key, line).then(baiduWhole);
+          }, abort).then(function (arr) {
+            if (arr.some(function (x) { return !x; })) {
+              throw new Error(window.I18n.t("百度翻译返回的行对不上，正在拆分重试"));
+            }
+            return arr;
+          });
+        }
+      }).then(function (got) {
+        var arr = texts.map(function (t, i) { return norm(got[i]) || t; });
         if (opts && opts.onPartial && !(abort && abort())) {
           try { opts.onPartial(0, arr); } catch (e) { }
         }
