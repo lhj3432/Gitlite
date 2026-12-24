@@ -307,6 +307,9 @@
      *  用户从浏览器回来还得能接着点。 */
     choose: function (title, items, current, onChange, onLong) {
       var body = items.map(function (it) {
+        /* '-' 是分隔线，和 UI.menu 一致：单选面板里也常要把「办事的入口」
+           （比如「翻译引擎管理」）和「选哪一项」分开，不然它看起来像第 0 个选项。 */
+        if (it === '-') return '<div class="sep-line"></div>';
         return '<button class="opt' + (it.key === current ? ' on' : '') + '" data-k="' + U.esc(it.key) + '">' +
           '<span class="opt-ico">' + window.icon(it.icon || 'dot', 18) + '</span><span>' + U.esc(it.label) + '</span>' +
           (it.key === current ? '<span class="opt-check">' + window.icon('check', 18) + '</span>' : '') + '</button>';

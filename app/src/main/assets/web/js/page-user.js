@@ -1947,7 +1947,9 @@ var ed = UI.$('#edit', host);
         '<div class="section"></div>' +
         '<div class="set-group">' +
         setItem('globe', L('settings.lang'), langText(), 'lang') +
-        setItem('globe', window.I18n.t('翻译管理'), trEngineText(), 'trmgr') +
+        /* 这一行进的是「选择翻译引擎」面板（引擎管理在那块面板的第一项），
+           不再直通管理面板 —— 用户想换引擎的次数远多于想改排序。 */
+        setItem('globe', window.I18n.t('选择翻译引擎'), trEngineText(), 'trmgr') +
         setItem('pulse', window.I18n.t('通道管理'), chChannelText(), 'chmgr') +
         '</div>' +
         /* 「关于」也挪到「我的」页、设置按钮下方 —— 设置页只留真正会被调整的
@@ -2005,7 +2007,7 @@ var ed = UI.$('#edit', host);
           ], s.startTab, function (v) { window.Store.set('startTab', v); window.Router.reload(); });
           if (k === 'lang') { if (window.I18n && window.I18n.chooseSheet) return window.I18n.chooseSheet(); return UI.toast(window.I18n.t('当前版本不支持')); }
           if (k === 'trmgr') {
-            if (window.GhTranslator && window.GhTranslator.manage) return window.GhTranslator.manage();
+            if (window.GhTranslator && window.GhTranslator.chooseEngine) return window.GhTranslator.chooseEngine();
             return UI.toast(window.I18n.t('当前版本不支持'));
           }
           if (k === 'chmgr') {
@@ -2295,7 +2297,12 @@ var ed = UI.$('#edit', host);
         : window.I18n.t('无可用引擎');
       /* 短名 + 紧凑后缀：这一行只有一行的位置，长名字必然省成省略号，
          与其让它被截成「微软 Bing（免登…」，不如本来就只放「Bing」。 */
-      var out = window.I18n.t('自动优先 {0}').replace('{0}', first);
+      /* 这一行现在叫「选择翻译引擎」，副标题就得说**现在选的是谁**：
+         手动钉了一家就写「已选 X」，跟着自动协作走才写「自动优先 X」。 */
+      var cur = (T._state && T._state().cur) || 'auto';
+      var out = (cur && cur !== 'auto' && (T.engines || {})[cur])
+        ? window.I18n.t('已选 {0}').replace('{0}', T._short ? T._short(cur) : cur)
+        : window.I18n.t('自动优先 {0}').replace('{0}', first);
       if (off.length) out += window.I18n.t('· 停用 {0}').replace('{0}', off.length);
       return out;
     } catch (e) { return ''; }

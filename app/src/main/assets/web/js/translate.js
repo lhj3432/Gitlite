@@ -936,7 +936,8 @@
    * 靠「让它一直失败」这种歪招。现在两样都落在本地设置里：
    *   gh_tr_order  —— 顺序数组，就是「自动」时的调用顺序
    *   gh_tr_off    —— 停用的引擎数组
-   * 管理入口在翻译菜单 →「翻译引擎管理」：上下移动、启用/停用、填 Key。
+   * 管理入口是「选择翻译引擎」面板的第一项「翻译引擎管理」（长按翻译图标
+   * 或设置页那一行都先到选择面板）：上下移动、启用/停用、填 Key。
    * ------------------------------------------------------------------ */
   var KEY_ORDER = 'gh_tr_order';
   var KEY_OFF = 'gh_tr_off';
@@ -1017,36 +1018,16 @@
     return (ENGINES[k] && ENGINES[k].label) || String(k);
   }
 
-  /** 这一次翻译里失败过的引擎：「（DeepL API：未填写 Key；MyMemory：配额已用完）」 */
+  /** 这一轮里失败过的引擎：「失效引擎：DeepL API、百度翻译，已自动换下一个」 */
   function failedEnginesTip() {
     var list = (state && state.failList) || [];
     if (!list.length) return '';
-    var parts = list.map(function (x) {
-      var why = String(x.why || '').replace(/\s+/g, ' ').trim();
-      if (why.length > 60) why = why.slice(0, 60) + '…';
-      return engShort(x.k) + (why ? '：' + why : '');
+    var names = [];
+    list.forEach(function (x) {
+      var n = engShort(x.k);
+      if (names.indexOf(n) < 0) names.push(n);
     });
-    return '（' + parts.join('；') + '）';
-  }
-
-  /** 一个引擎都配不出来时逐家说清卡在哪：缺 Key，还是暂不可用 */
-  function noEngineTip() {
-    var noKey = [], bad = [];
-    orderList().forEach(function (k) {
-      var e = ENGINES[k];
-      if (!e || isOff(k)) return;
-      if (e.needKey && !(e.ready && e.ready())) noKey.push(engShort(k));
-      else bad.push(engShort(k));
-    });
-    var parts = [];
-    if (noKey.length) parts.push(window.tf('{names} 未填写 Key', { names: noKey.join(window.I18n.t('、')) }));
-    if (bad.length) parts.push(window.tf('{names} 暂不可用', { names: bad.join(window.I18n.t('、')) }));
-    /* 一句「没有可用的翻译引擎」不告诉用户能做什么 ——
-       这里把「谁缺 Key、谁没通」摆出来，照着就能自己修。
-       整句走 tf：英文界面下「：」「；」和语序都得跟着换。 */
-    return parts.length
-      ? window.tf('没有可用的翻译引擎：{list}', { list: parts.join(window.I18n.t('；')) })
-      : window.I18n.t("没有可用的翻译引擎") + window.I18n.t('，请检查网络后重试');
+    return window.tf('失效引擎：{list}，已自动换下一个', { list: names.join(window.I18n.t('、')) });
   }
 
   /* ================= 引擎是否可用 / 多引擎协作 ================= */
@@ -2423,13 +2404,12 @@
             });
         }
         translatePage._retriedAll = false;
-        /* 一家都没能干活时，把「谁缺 Key、谁没通」一起说出来 ——
-           只喊一句「引擎都不可用」，用户既不知道换哪家，也不知道去哪填 Key。
+        /* 一家都没能干活：只说「没有可用的翻译引擎」。
            降级链后面的几跳是 silent 的，最后这一次必须出声（每轮只喊一次），
            否则用户看到的就是「说了句换引擎，然后什么都没有」。 */
         if (!silent || !state.failShown) {
           state.failShown = true;
-          toast(noEngineTip() + ' · ' + window.I18n.t("暂时显示原文；长按图标可换引擎"), { ms: 7000 });
+          toast(window.I18n.t("没有可用的翻译引擎"), { ms: 7000 });
         }
         /* 全军覆没也要排队重试：真机上常见的是「抖一下」——弱网、限流、
          * 系统刚唤醒。用户滑到这里看到的是英文，不重试他就得手动再滑一次
@@ -2438,15 +2418,9 @@
         return Promise.resolve();
       }
       translatePage._retriedAll = false;
-      if (!silent) {
-        /* 原因用译文自己的括号包起来（以前是代码里硬拼一对中文括号，
-           英文界面下就成了 "DeepL API is unavailable（…）"）；没有原因就把括号整段省掉。 */
-        var why = state.lastErr || '';
-        var eng = engShort(engName);
-        toast(why
-          ? window.tf('「{engine}」不可用（{why}），自动换下一个引擎…', { engine: eng, why: why })
-          : window.tf('「{engine}」不可用，自动换下一个引擎…', { engine: eng }));
-      }
+      /* 换引擎只说「谁失效了、已经替你换了」——
+         具体是缺 Key 还是限流，用户在这一刻并不需要，也读不完。 */
+      if (!silent) toast(failedEnginesTip());
       /* 降级这一跳必须把 opts.noRetryAll 带过去：
          以前它丢了，于是「重来一次（noRetryAll）」→ 又全挂 → 降级跳回一个
          不受限的 translatePage → 再「重来一次」…… 两跳互踢，界面一片安静，
@@ -2497,22 +2471,13 @@
       translatePage._poolRetried = false;
       if (!silent || !state.failShown) {
         state.failShown = true;
-        /* 真·一个引擎都配不出来时，提示要指一条明路：
-         * 「所有引擎都不可用」没告诉用户能做什么，这里说清楚还能等网络恢复 / 稍后重试。 */
-        var tip = /所有引擎都不可用/.test(msg) ? noEngineTip() : msg;
-        /* 两条「知道原因就能自己修」的补充。以前只有一句「没有可用的引擎」，
-           用户既不知道是语言包缺了，也不知道 MyMemory 的日额度用完了。 */
-        var extra = '';
-        if (mmQuotaExhausted()) {
-          extra += window.I18n.t("MyMemory 的当日免费额度已用完，UTC 零点自动恢复；也可以在「选择翻译引擎」里填 DeepL Key 改用 DeepL。");
-        }
-        /* 具体是哪几家挂了、各为什么 —— 放在最后点名，用户照着这句就能去填 Key
-           或换一家，不用猜「翻译失败」到底是谁的锅。 */
-        var who = failedEnginesTip();
-        /* toast 用的是 textContent，换行符不会被渲染 —— 用空格连起来，
-           由 CSS 自动折行（.toast 没有 white-space:nowrap）。 */
-        toast(window.I18n.t("翻译失败：") + tip + (extra ? ' ' + extra : '') + (who ? ' ' + who : ''),
-          (extra || who) ? { ms: 7000 } : undefined);
+        /* 两种口吻，别混在一起：
+           · 一家都没剩 —— 只说「没有可用的翻译引擎」；
+           · 具体某家挂了 —— 降级那一跳已经说过「失效引擎：…，已自动换下一个」，
+             这里不重复。 */
+        toast(/所有引擎都不可用/.test(msg)
+          ? window.I18n.t("没有可用的翻译引擎")
+          : window.I18n.t("翻译失败：") + msg, { ms: 7000 });
       } else if (typeof console !== 'undefined') console.log('[translate] 翻译失败', msg);
       // 异常退出同样排队重试（理由同上：抖一下不该让页面停在英文）
       if (prefGet(KEY_AUTO, false) && canChain) retryLoop(mySeq, 1);
@@ -2905,9 +2870,9 @@
             (state.engine && state.engine !== cur
               ? window.I18n.t(" · 上次 ") + (ENGINES[state.engine] ? ENGINES[state.engine].label : state.engine)
               : '') },
-      /* 引擎管理不在长按菜单里单列了：它要去调顺序、停用、填 Key，
-       * 和「这一页翻不翻」无关。入口只剩设置页的「翻译管理」一处，
-       * 长按菜单只留当前页的操作。 */
+      /* 引擎管理不在长按菜单里单列：它要去调顺序、停用、填 Key，
+       * 和「这一页翻不翻」无关。入口在选择面板第一项（长按菜单的
+       * 「选择翻译引擎」和设置页那一行都先到那里）。 */
       { key: 'clear', label: window.I18n.t("清空译文缓存"), icon: 'trash' },
       { key: 'resetEng', label: window.I18n.t("重置引擎状态（清除失败标记）"), icon: 'refresh-cw' },
       '-',
@@ -2958,7 +2923,10 @@
    *  但页面上躺着一屏英文，同样需要翻。 */
   function applyEngine(k, tip) {
     prefSet(KEY_ENGINE, k);
-    toast(tip);
+    /* tip 可选：没想好说哪句话就别弹。以前无条件 toast(tip)，
+       toast 内部会把 undefined 当空串吞掉 —— 结果不报错，但也没声音，
+       调用方还以为自己提示过了。 */
+    if (tip) toast(tip);
     if (!prefGet(KEY_AUTO, false)) return;
     if (state.nodes.length || state.done || state.busy) restorePage();
     if (collect(root()).length) translatePage(false);   // 用户主动换引擎，给完整反馈
@@ -2968,7 +2936,11 @@
      与之配套的「填密钥 / 改密钥 / 清空密钥 / 长按去官网注册」这套界面也一并去掉。 */
 
   function pickEngine() {
-    var items = [{ key: 'auto', label: window.I18n.t("自动选择（多个引擎协作，推荐）"), icon: 'zap' }];
+    /* 第一项是「管理」而不是一个引擎：排序、停用、填 Key 都在这块面板里，
+       换了引擎顺手就能去改配置。它是唯一入口（设置页那一行也指向本面板）。 */
+    var items = [{ key: 'manage', label: window.I18n.t("翻译引擎管理"), icon: 'gear' },
+                 '-',
+                 { key: 'auto', label: window.I18n.t("自动选择（多个引擎协作，推荐）"), icon: 'zap' }];
     /* custom 已经在 ORDER 里了，这里不再单独 push 一次（以前会显示两遍） */
     orderList().forEach(function (k) {
       if (!ENGINES[k]) return;
@@ -2982,6 +2954,7 @@
     var cur = currentEngine();
     if (window.UI && UI.choose) {
       UI.choose(window.I18n.t("选择翻译引擎"), items, cur, function (k) {
+        if (k === 'manage') { engineManager(); return; }
         applyEngine(k, k === 'auto' ? window.I18n.t("已设为自动选择，马上重翻本页") : window.I18n.t("已切换到 ") + ENGINES[k].label + window.I18n.t("，马上重翻本页"));
       });
     } else {
@@ -3410,6 +3383,8 @@
       engines: ENGINES,
       /* 引擎管理面板（翻译菜单 →「翻译引擎管理」同一入口） */
       manage: engineManager,
+      /* 「选择翻译引擎」面板（设置页那一行的入口；面板第一项再进管理） */
+      chooseEngine: pickEngine,
       /* 清空译文缓存：「我的」页的「清除缓存」会调它，把翻译留下的数据一起收走 */
       clearCache: function () { clearTrCache(true); },
       /* 条数与占用（「清除缓存」面板单独列一行，也在「只清译文」按钮上显示） */
