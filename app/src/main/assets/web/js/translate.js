@@ -486,7 +486,7 @@
   }
 
   ENGINES.deeplapi = {
-    label: window.I18n.t("DeepL API（需填 Key，每月 50 万字符免费）"),
+    label: "DeepL API",
     batch: true,
     maxItems: 40,            // 一次多带几段：省请求次数，也不浪费字符额度
     maxChars: 3000,
@@ -940,7 +940,7 @@
    * ------------------------------------------------------------------ */
   var KEY_ORDER = 'gh_tr_order';
   var KEY_OFF = 'gh_tr_off';
-  var DEFAULT_ORDER = ['mymemory', 'deeplapi', 'baidu'];
+  var DEFAULT_ORDER = ['deeplapi', 'baidu', 'mymemory'];
 
   function jsonArr(v) {
     /* Store.getJSON 可能直接递回来一个数组（它自己解析过），
@@ -957,8 +957,19 @@
   /* 顺序表带一层内存缓存：planPool / ensureEngine 每一批都要问一次，
    * 每次都去 localStorage 解析一遍 JSON 太亏。改顺序时清一下缓存。 */
   var _orderCache = null;
+  /* 一次性迁移：新默认顺序是「DeepL → 百度 → MyMemory」。
+     老存档里的顺序是上一版的默认（MyMemory 打头），不清掉的话升级后
+     用户看到的还是旧次序。只清一次，之后用户自己挪的顺序照样生效。 */
+  var ORDER_MIG = 'gh_tr_order_v2';
   function orderList() {
     if (_orderCache) return _orderCache;
+    try {
+      if (!prefGet(ORDER_MIG, false)) {
+        prefSet(KEY_ORDER, '[]');
+        prefSet(ORDER_MIG, true);
+        _orderCache = null;
+      }
+    } catch (e) { }
     var out = [];
     var saved = jsonArr(prefGet(KEY_ORDER, '[]'));
     saved.forEach(function (k) {
@@ -996,6 +1007,47 @@
     _offCache = null;
   }
   var SHORT = { deeplapi: 'DeepL API', baidu: '百度翻译', mymemory: 'MyMemory' };
+
+  /** 引擎的短名（提示里点名用；表里没有就退回它的 label，再没有就用 key） */
+  function engShort(k) {
+    var s0 = SHORT[k];
+    /* 短名也进字典：「百度翻译」在英文界面下要显示 Baidu Translate，
+       否则提示里会冒出半句中文。字典里没有这个键时 t() 原样返回，不会坏。 */
+    if (s0) return window.I18n.t(s0);
+    return (ENGINES[k] && ENGINES[k].label) || String(k);
+  }
+
+  /** 这一次翻译里失败过的引擎：「（DeepL API：未填写 Key；MyMemory：配额已用完）」 */
+  function failedEnginesTip() {
+    var list = (state && state.failList) || [];
+    if (!list.length) return '';
+    var parts = list.map(function (x) {
+      var why = String(x.why || '').replace(/\s+/g, ' ').trim();
+      if (why.length > 60) why = why.slice(0, 60) + '…';
+      return engShort(x.k) + (why ? '：' + why : '');
+    });
+    return '（' + parts.join('；') + '）';
+  }
+
+  /** 一个引擎都配不出来时逐家说清卡在哪：缺 Key，还是暂不可用 */
+  function noEngineTip() {
+    var noKey = [], bad = [];
+    orderList().forEach(function (k) {
+      var e = ENGINES[k];
+      if (!e || isOff(k)) return;
+      if (e.needKey && !(e.ready && e.ready())) noKey.push(engShort(k));
+      else bad.push(engShort(k));
+    });
+    var parts = [];
+    if (noKey.length) parts.push(window.tf('{names} 未填写 Key', { names: noKey.join(window.I18n.t('、')) }));
+    if (bad.length) parts.push(window.tf('{names} 暂不可用', { names: bad.join(window.I18n.t('、')) }));
+    /* 一句「没有可用的翻译引擎」不告诉用户能做什么 ——
+       这里把「谁缺 Key、谁没通」摆出来，照着就能自己修。
+       整句走 tf：英文界面下「：」「；」和语序都得跟着换。 */
+    return parts.length
+      ? window.tf('没有可用的翻译引擎：{list}', { list: parts.join(window.I18n.t('；')) })
+      : window.I18n.t("没有可用的翻译引擎") + window.I18n.t('，请检查网络后重试');
+  }
 
   /* ================= 引擎是否可用 / 多引擎协作 ================= */
 
@@ -1140,8 +1192,12 @@
     var cur = currentEngine();
     var list = [];
     /* 用户亲手指定的引擎不受「默认不进池」的限制：他既然点了它，
-     * 就是要它上，哪怕要等一次超时。 */
-    if (cur !== 'auto' && isReady(cur) && tried.indexOf(cur) < 0) list.push(cur);
+     * 就是要它上，哪怕要等一次超时。
+     * 也不看 isReady() —— 没填 Key 的引擎同样进池：它会在自己那一批里
+     * 如实报「未填写 DeepL API Key」，提示里带着引擎名，然后照常降级。
+     * 反过来把没配好的引擎挡在池外，用户点了「DeepL API」却什么都不发生，
+     * 才是最难理解的行为。 */
+    if (cur !== 'auto' && ENGINES[cur] && !isOff(cur) && tried.indexOf(cur) < 0) list.push(cur);
     orderList().forEach(function (k) {
       if (list.indexOf(k) >= 0 || tried.indexOf(k) >= 0) return;   // 已经在名单里 / 这轮试过了
       if (!isReady(k) || isBadNow(k)) return;
@@ -1325,8 +1381,12 @@
   function ensureEngine(tried) {
     tried = tried || [];
     var cur = currentEngine();
-    /* 引擎表里已经没有「停用但留着实现」的项了，手动选的直接按可用性判断。 */
-    if (cur !== 'auto' && isReady(cur) && tried.indexOf(cur) < 0) {
+    /* 手动选的引擎：只要**没被停用**就给它机会，不再看 ready()。
+       以前这里要求 isReady()，而没填 Key 的引擎 ready() 为假 —— 于是
+       用户明明在菜单里选了 DeepL API，点下去却毫无反应、悄悄退回自动池。
+       现在选谁就真去请它，缺 Key 它会如实报「未填写 DeepL API Key」，
+       提示里带着引擎名，然后照常降级到下一个 —— 这才是「选择」该有的样子。 */
+    if (cur !== 'auto' && ENGINES[cur] && !isOff(cur) && tried.indexOf(cur) < 0) {
       return Promise.resolve(cur);
     }
     var candidates = orderList().filter(function (k) {
@@ -2017,10 +2077,19 @@
     if (!mine.length) { if (!silent) toast(window.I18n.t("这一页没有英文内容")); return Promise.resolve(); }
 
     var mySeq = ++state.seq;
+    /* 重试链只允许挂一层。
+       以前每次失败都无条件 retryLoop(mySeq, 1) —— 而重试本身又是一次
+       translatePage，失败了再挂一条链：一轮 5 次的重试会按「5 的层数次方」
+       繁殖。引擎全挂（断网、缺 Key）时实测一次翻页能打出几百个请求，
+       界面上却什么都没有。传了 retryDepth 的调用（后台补翻、重试本身）
+       不再往下挂新链，一轮翻译最多 5 次收工。 */
+    var canChain = !(opts.retryDepth > 0);
     var t0 = Date.now();
     state.busy = true;
     state.okCount = 0;              // 实际写出译文的段数，用来判断引擎是不是整体不可用
     state.lastErr = '';             // 首个批次错误（HTTP 403/超时之类），提示里带上便于自查
+    state.failList = [];            // 哪几家引擎、各因什么原因失败（失败提示里点名）
+    if (!silent) state.failShown = false;   // 用户亲手发起的一轮：失败提示可以再喊一次
     setBusy(true);
     if (!silent) toast(window.tf('正在翻译 {n} 段…', { n: mine.length }));
     /* 顺手在后台探一遍「还没验证过」的海外引擎。
@@ -2191,6 +2260,16 @@
           }, function (err) {
             console.warn('[translate] 批次失败', err);
             if (!state.lastErr && err) state.lastErr = err.message || String(err);
+            /* 记下是哪一家、什么原因 —— 一页翻不出来时，用户最需要知道的是
+               「DeepL API：未填写 Key」这种能自己去修的信息，不是一句「翻译失败」。 */
+            if (state.failList) {
+              var why = (err && (err.message || String(err))) || '';
+              var seen = false;
+              for (var fi = 0; fi < state.failList.length; fi++) {
+                if (state.failList[fi].k === engineName) { seen = true; break; }
+              }
+              if (!seen) state.failList.push({ k: engineName, why: why });
+            }
             apply(g.items, results, engineName);
             var after = 0;
             results.forEach(function (v) { if (v) after++; });
@@ -2264,6 +2343,7 @@
       }
       if (state.okCount) {
         clearBad(engName);                    // 这轮成功：摘掉「临时不可用」帽子
+        state.failShown = false;              // 翻出来了，下次失败还能正常提示
         state.done = true;
         if (prefGet(KEY_AUTO, false)) {
           catchUp(1);                         // 异步加载出来的内容再捞一遍
@@ -2296,7 +2376,7 @@
           var how = state.ms < 100 ? window.I18n.t("缓存秒出")
                                    : window.tf('{s} 秒', { s: (state.ms / 1000).toFixed(1) });
           toast(window.tf('已翻译 {n} 段 · {how} · {engine}',
-            { n: state.okCount, how: how, engine: (SHORT[engName] || engName || window.I18n.t("缓存")) }));
+            { n: state.okCount, how: how, engine: (engShort(engName) || window.I18n.t("缓存")) }));
         }
         return Promise.resolve();
       }
@@ -2314,7 +2394,10 @@
          * 别直接认输——把所有 badUntil / probeFailUntil 清掉，给它们一次
          * 「重新做人」的机会，再探一轮。只有这一轮也全挂才真认输。
          * 这是「经常性提示所有引擎都不可用」的主要修复点。 */
-        if (!translatePage._retriedAll) {
+        /* opts.noRetryAll：这一轮本身就是「全军覆没后重来一次」的那一轮。
+           没有这道闸，两家全挂时会出现「重来 → 又全挂 → 再重来」的自我循环
+           （每次只隔一个微任务，界面上什么都看不见，请求却在原地打转）。 */
+        if (!translatePage._retriedAll && !opts.noRetryAll) {
           translatePage._retriedAll = true;
           badUntil = {};
           probeFailUntil = {};
@@ -2330,29 +2413,49 @@
             所以这里用 .then 把标记收回来：不管那次是成功还是失败，
             标记都不留下。（catch 分支里也清一次，双保险。）
           */
-          return translatePage(silent, []).then(function (r) {
-            translatePage._retriedAll = false;
-            return r;
-          }, function (e) {
-            translatePage._retriedAll = false;
-            return Promise.reject(e);
-          });
+          return translatePage(silent, [], { noRetryAll: true, root: opts.root, whole: opts.whole })
+            .then(function (r) {
+              translatePage._retriedAll = false;
+              return r;
+            }, function (e) {
+              translatePage._retriedAll = false;
+              return Promise.reject(e);
+            });
         }
         translatePage._retriedAll = false;
-        if (!silent) toast(window.I18n.t("引擎都不可用，暂时显示原文；长按图标可换引擎"));
+        /* 一家都没能干活时，把「谁缺 Key、谁没通」一起说出来 ——
+           只喊一句「引擎都不可用」，用户既不知道换哪家，也不知道去哪填 Key。
+           降级链后面的几跳是 silent 的，最后这一次必须出声（每轮只喊一次），
+           否则用户看到的就是「说了句换引擎，然后什么都没有」。 */
+        if (!silent || !state.failShown) {
+          state.failShown = true;
+          toast(noEngineTip() + ' · ' + window.I18n.t("暂时显示原文；长按图标可换引擎"), { ms: 7000 });
+        }
         /* 全军覆没也要排队重试：真机上常见的是「抖一下」——弱网、限流、
          * 系统刚唤醒。用户滑到这里看到的是英文，不重试他就得手动再滑一次
          * 才可能翻出来。等 4 秒再试，最多 3 轮，试不出来就收工。 */
-        if (prefGet(KEY_AUTO, false)) retryLoop(mySeq, 1);
+        if (prefGet(KEY_AUTO, false) && canChain) retryLoop(mySeq, 1);
         return Promise.resolve();
       }
       translatePage._retriedAll = false;
-      if (!silent) toast(window.tf('「{engine}」不可用{why}，自动换下一个引擎…',
-        { engine: (SHORT[engName] || engName), why: state.lastErr ? '（' + state.lastErr + '）' : '' }));
-      return translatePage(true, triedNow).then(function () {
+      if (!silent) {
+        /* 原因用译文自己的括号包起来（以前是代码里硬拼一对中文括号，
+           英文界面下就成了 "DeepL API is unavailable（…）"）；没有原因就把括号整段省掉。 */
+        var why = state.lastErr || '';
+        var eng = engShort(engName);
+        toast(why
+          ? window.tf('「{engine}」不可用（{why}），自动换下一个引擎…', { engine: eng, why: why })
+          : window.tf('「{engine}」不可用，自动换下一个引擎…', { engine: eng }));
+      }
+      /* 降级这一跳必须把 opts.noRetryAll 带过去：
+         以前它丢了，于是「重来一次（noRetryAll）」→ 又全挂 → 降级跳回一个
+         不受限的 translatePage → 再「重来一次」…… 两跳互踢，界面一片安静，
+         请求在后台原地打转（实测几十秒内几百次）。 */
+      return translatePage(true, triedNow,
+        { noRetryAll: !!opts.noRetryAll, root: opts.root, whole: opts.whole }).then(function () {
         // 降级成功且是用户亲手点的这轮：提一句谁接了班
         if (!silent && state.okCount && state.engine !== triedNow[0]) {
-          toast(window.tf('已切换到「{engine}」', { engine: (SHORT[state.engine] || state.engine) }));
+          toast(window.tf('已切换到「{engine}」', { engine: engShort(state.engine) }));
         }
       });
     }).catch(function (e) {
@@ -2373,7 +2476,7 @@
         才真认输。用一次性标记防死循环。
       */
       var msg = String((e && e.message) || e);
-      if (/所有引擎都不可用/.test(msg) && !translatePage._poolRetried) {
+      if (/所有引擎都不可用/.test(msg) && !translatePage._poolRetried && !opts.noRetryAll) {
         translatePage._poolRetried = true;
         badUntil = {};
         probeFailUntil = {};
@@ -2382,33 +2485,37 @@
         clearMmQuota();
         resetPool();
         if (!silent) toast(window.I18n.t("引擎暂时不可用，重新探测中…"));
-        return translatePage(silent, []).then(function (r) {
-          translatePage._poolRetried = false;
-          return r;
-        }, function (e2) {
+        return translatePage(silent, [], { noRetryAll: true, root: opts.root, whole: opts.whole })
+          .then(function (r) {
+            translatePage._poolRetried = false;
+            return r;
+          }, function (e2) {
           translatePage._poolRetried = false;
           return Promise.reject(e2);
         });
       }
       translatePage._poolRetried = false;
-      if (!silent) {
+      if (!silent || !state.failShown) {
+        state.failShown = true;
         /* 真·一个引擎都配不出来时，提示要指一条明路：
          * 「所有引擎都不可用」没告诉用户能做什么，这里说清楚还能等网络恢复 / 稍后重试。 */
-        var tip = /所有引擎都不可用/.test(msg)
-          ? window.I18n.t("没有可用的翻译引擎，请检查网络后重试（本版全部引擎都无需密钥）")
-          : msg;
+        var tip = /所有引擎都不可用/.test(msg) ? noEngineTip() : msg;
         /* 两条「知道原因就能自己修」的补充。以前只有一句「没有可用的引擎」，
            用户既不知道是语言包缺了，也不知道 MyMemory 的日额度用完了。 */
         var extra = '';
         if (mmQuotaExhausted()) {
-          extra += window.I18n.t("MyMemory 的当日免费额度已用完，UTC 零点自动恢复；也可以在「翻译引擎管理」里填 DeepL Key 改用 DeepL。");
+          extra += window.I18n.t("MyMemory 的当日免费额度已用完，UTC 零点自动恢复；也可以在「选择翻译引擎」里填 DeepL Key 改用 DeepL。");
         }
+        /* 具体是哪几家挂了、各为什么 —— 放在最后点名，用户照着这句就能去填 Key
+           或换一家，不用猜「翻译失败」到底是谁的锅。 */
+        var who = failedEnginesTip();
         /* toast 用的是 textContent，换行符不会被渲染 —— 用空格连起来，
            由 CSS 自动折行（.toast 没有 white-space:nowrap）。 */
-        toast(window.I18n.t("翻译失败：") + tip + (extra ? ' ' + extra : ''), extra ? { ms: 7000 } : undefined);
+        toast(window.I18n.t("翻译失败：") + tip + (extra ? ' ' + extra : '') + (who ? ' ' + who : ''),
+          (extra || who) ? { ms: 7000 } : undefined);
       } else if (typeof console !== 'undefined') console.log('[translate] 翻译失败', msg);
       // 异常退出同样排队重试（理由同上：抖一下不该让页面停在英文）
-      if (prefGet(KEY_AUTO, false)) retryLoop(mySeq, 1);
+      if (prefGet(KEY_AUTO, false) && canChain) retryLoop(mySeq, 1);
       return Promise.resolve();
     });
   }
@@ -2436,7 +2543,7 @@
       if (state.busy) { retryLoop(mySeq, round); return; } // 还在翻：等它
       if (!peekCollect().length) return;                   // 没有剩余段了，收工
       resetPool();                                         // 同上：新的一轮，旧账清零
-      translatePage(true).then(function () {
+      translatePage(true, [], { retryDepth: 1 }).then(function () {
         retryLoop(mySeq, round + 1);
       });
     }, RETRY_DELAYS[round]);
@@ -2787,24 +2894,20 @@
       { key: 'auto', label: window.I18n.t("打开页面时自动翻译"), value: prefGet(KEY_AUTO, false) ? window.I18n.t("已开启") : window.I18n.t("关"), icon: 'zap' },
       { key: 'again', label: window.I18n.t("重新翻译本页"), icon: 'sync',
         value: state.ms ? (state.ms / 1000).toFixed(1) + window.I18n.t(" 秒") : '' },
-      { key: 'restore', label: window.I18n.t("关闭翻译并还原"), icon: 'history' },
       '-',
       // 目标语言开关：日/俄/韩/阿等语言也都是翻到这里选的那一种
       { key: 'lang', label: window.I18n.t("翻译成"), icon: 'globe', value: targetLabel(TO).label },
       // 显示实际在跑哪个引擎：手动选的和实际跑的是同一个时就不要重复念两遍
-      { key: 'eng', label: window.I18n.t("翻译引擎"), icon: 'globe',
+      { key: 'eng', label: window.I18n.t("选择翻译引擎"), icon: 'globe',
         value: cur === 'auto'
           ? window.I18n.t("自动") + (state.engine ? ' · ' + (ENGINES[state.engine] ? ENGINES[state.engine].label : state.engine) : '')
           : (ENGINES[cur] ? ENGINES[cur].label : cur) +
             (state.engine && state.engine !== cur
               ? window.I18n.t(" · 上次 ") + (ENGINES[state.engine] ? ENGINES[state.engine].label : state.engine)
               : '') },
-      /* 引擎管理单独给一个入口：顺序和开关是最常改的东西，
-       * 藏在「翻译引擎」子菜单里要多点一次，还容易被当成「只换一家」。 */
-      { key: 'manage', label: window.I18n.t("翻译引擎管理"), icon: 'gear',
-        value: offList().length
-          ? offList().length + window.I18n.t(" 家已停用")
-          : window.I18n.t("排序 / 停用 / 填 Key") },
+      /* 引擎管理不在长按菜单里单列了：它要去调顺序、停用、填 Key，
+       * 和「这一页翻不翻」无关。入口只剩设置页的「翻译管理」一处，
+       * 长按菜单只留当前页的操作。 */
       { key: 'clear', label: window.I18n.t("清空译文缓存"), icon: 'trash' },
       { key: 'resetEng', label: window.I18n.t("重置引擎状态（清除失败标记）"), icon: 'refresh-cw' },
       '-',
@@ -2822,10 +2925,8 @@
 
   function onMenu(k) {
     if (k === 'again') { restorePage(); setTimeout(translatePage, 60); }
-    else if (k === 'restore') { if (prefGet(KEY_AUTO, false)) toggle(); else restorePage(); }
     else if (k === 'lang') pickTarget();
     else if (k === 'eng') pickEngine();
-    else if (k === 'manage') engineManager();
     else if (k === 'auto') {
       var on = !prefGet(KEY_AUTO, false);
       prefSet(KEY_AUTO, on);
@@ -2872,18 +2973,15 @@
     orderList().forEach(function (k) {
       if (!ENGINES[k]) return;
       if (isOff(k)) return;      // 停用的不在菜单里露脸，要回来去「引擎管理」开
-      var lb = ENGINES[k].label;
-      if (ENGINES[k].needKey) {
-        var ok = ENGINES[k].ready && ENGINES[k].ready();
-        lb += ok ? window.I18n.t("（已配置）") : window.I18n.t("（未填 Key）");
-      }
-      items.push({ key: k, label: lb, icon: 'globe' });
+      /* 菜单里只写引擎名，不再缀「（已配置）/（未填 Key）」：
+         没填 Key 也能选、选了就真去请它，缺什么由失败提示点名说清
+         （「DeepL API：未填写 DeepL API Key」）—— 名称后面挂一串括号
+         反而让人以为这一项不能点。 */
+      items.push({ key: k, label: ENGINES[k].label, icon: 'globe' });
     });
-    items.push({ key: 'manage', label: window.I18n.t("翻译引擎管理（排序 / 停用 / 填 Key）"), icon: 'gear' });
     var cur = currentEngine();
     if (window.UI && UI.choose) {
-      UI.choose(window.I18n.t("翻译引擎"), items, cur, function (k) {
-        if (k === 'manage') { engineManager(); return; }
+      UI.choose(window.I18n.t("选择翻译引擎"), items, cur, function (k) {
         applyEngine(k, k === 'auto' ? window.I18n.t("已设为自动选择，马上重翻本页") : window.I18n.t("已切换到 ") + ENGINES[k].label + window.I18n.t("，马上重翻本页"));
       });
     } else {
@@ -3102,7 +3200,7 @@
       window.I18n.t("• 翻译引擎管理 → DeepL API → 填 Key（免费档每月 50 万字符，Key 只存本机）\n") +
       window.I18n.t("• 也可以填百度翻译开放平台的 APP ID 与密钥，国内直连（通用文本翻译有免费额度）\n\n") +
       window.I18n.t("【顺序与开关】\n") +
-      window.I18n.t("• 长按翻译按钮 →「翻译引擎管理」：上下移动改变自动派活顺序，也可停用某一家\n\n") +
+      window.I18n.t("• 设置 →「翻译管理」：上下移动改顺序、停用某一家、填 Key\n\n") +
       window.I18n.t("点按钮翻译 / 还原，长按按钮打开设置。");
     if (window.UI && UI.sheet) {
       UI.sheet({ title: window.I18n.t("关于翻译"), body: '<div style="font-size:14px;line-height:1.7;white-space:pre-wrap">' +
@@ -3154,7 +3252,7 @@
       if (!prefGet(KEY_AUTO, false)) return;              // 排队期间被关掉了：别再翻
       if (state.busy) { autoTranslate(tries); return; }   // 上一页还在翻：等它
       if (state.done) return;                             // 这一页已经翻过了
-      if (peekCollect().length) translatePage(true);    // 静默：自动模式下不弹提示打扰
+      if (peekCollect().length) translatePage(true, [], { retryDepth: 1 });   // 静默：自动模式下不弹提示打扰
       else if (tries > 0) autoTranslate(tries - 1);
     }, delay);
   }
@@ -3170,7 +3268,7 @@
       if (mySeq !== state.seq) return;
       if (state.busy) { catchUp(tries); return; }   // 还在翻：等，别放弃
       if (!prefGet(KEY_AUTO, false)) return;
-      if (peekCollect().length) translatePage(true);
+      if (peekCollect().length) translatePage(true, [], { retryDepth: 1 });
       else if (tries > 0) catchUp(tries - 1);
     }, 1200);
   }
@@ -3321,7 +3419,7 @@
       /* 引擎短名（DeepL API / MyMemory）。设置页那行副标题只有一行的
          位置，塞 engines[k].label 这种「微软 Bing（免登录，国内直连）」进去
          一定会换行 —— 短名是给人扫一眼的，不是用来解释的。 */
-      _short: function (k) { return SHORT[k] || ((ENGINES[k] || {}).label || '') || String(k || ''); },
+      _short: function (k) { return engShort(k) || String(k || ''); },
       setEngine: applyEngine,
       _state: function () {
         return { busy: state.busy, seq: state.seq, done: state.done,

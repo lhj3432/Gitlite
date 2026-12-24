@@ -261,25 +261,25 @@ final class DownloadChannels {
      *
      * ═══ 当前清单（精简后）═══
      *
-     * 两条有名字的通道 + 三条「加速N」。其余 13 条已按用户要求移除：
-     * 加速1（gh-proxy.com）、加速2（gh.llkk.cc）、加速3（cors.isteed.cc）、
-     * 加速6（ghfile.geekertao.top）、加速7（ghproxy.net）、加速8（ghfast.top）、
-     * 加速9（ghproxy.imciel.com）、加速10（gh.idayer.com）、加速11（gh.ddlc.top）、
-     * 加速12（github.boki.moe）、加速13（gh.h233.eu.org）、
+     * 只剩两条：云析通道 + 加速4。其余 16 条已按用户要求移除：
+     * 云速通道（fastly.jsdelivr.net）、加速1（gh-proxy.com）、加速2（gh.llkk.cc）、
+     * 加速3（cors.isteed.cc）、加速5（gh.noki.icu）、加速6（ghfile.geekertao.top）、
+     * 加速7（ghproxy.net）、加速8（ghfast.top）、加速9（ghproxy.imciel.com）、
+     * 加速10（gh.idayer.com）、加速11（gh.ddlc.top）、加速12（github.boki.moe）、
+     * 加速13（gh.h233.eu.org）、加速14（proxy.vvvv.ee）、
      * 加速15（ghproxy.homeboyc.cn）、加速16（gh.zwy.one）。
      *
      * 移除的那些是第三方免费代理：随时限速、挂掉、或回一个错误页，
-     * 而且每多一条就多一次「先试错的等待」。留下的三条都是实测 1.2 MB/s 档。
-     * 需要的时候用户仍可在「下载通道管理」里自己加回来。
+     * 而且每多一条就多一次「先试错的等待」。留下的两条都是实测 1.2 MB/s 档。
+     * 需要的时候用户仍可在「下载通道管理」里自己加回来
+     * （云速的模板拼法这里没删：用户自己填 fastly.jsdelivr.net 前缀时仍按模板处理，
+     *  只是不再作为内置通道出场）。
      *
      * 每项：{ 显示名, 前缀, 是否实测可用（"1" / "0"） }
      */
     static final String[][] BUILTINS = {
             {"云析通道", "https://cdn.gh-proxy.org/", "1"},
-            {"云速通道", TEMPLATED, "1"},
             {"加速4", "https://gh-proxy.at9.net/", "1"},
-            {"加速5", "https://gh.noki.icu/", "1"},
-            {"加速14", "https://proxy.vvvv.ee/", "0"},
     };
 
     /* VERIFIED_COUNT 已随清单精简去掉：现在「是否实测可用」写进 BUILTINS 第三列，

@@ -51,8 +51,11 @@
      * 保留（白名单）：
      *   gh_settings      主题/字号/代码字号/启动页/iOS风格/下载目录…
      *   gh_lang          界面语言
-     *   gh_tr_*          翻译的全部设置：开关、引擎、目标语言、顺序、停用表、
-     *                    DeepL Key 与域名
+     *   gh_tr_*          翻译的全部设置：开关、引擎、目标语言、顺序、停用表，
+     *                    以及各引擎自己填的 Key（DeepL Key 与域名、百度 APP ID
+     *                    与密钥）。密钥是用户自己申请、自己填的凭据，清缓存把
+     *                    它抹掉等于让人去后台翻记录重新申请一遍 —— 它不是「用
+     *                    起来才产生的数据」
      *   notif_done_v1_*  通知去重基线 —— 它不算「显示用的数据」，清掉会让
      *                    已经看过的通知在下一轮轮询里重新弹一遍
      *   starlists_migrated_v1_*  列表迁移标记（一个小开关，清掉会触发重复迁移）
@@ -85,7 +88,8 @@
         'gh_settings': 1, 'gh_lang': 1,
         'gh_tr_auto': 1, 'gh_tr_engine': 1, 'gh_tr_target': 1,
         'gh_tr_order': 1, 'gh_tr_off': 1,
-        'gh_tr_deepl_key': 1, 'gh_tr_deepl_host': 1
+        'gh_tr_deepl_key': 1, 'gh_tr_deepl_host': 1,
+        'gh_tr_baidu_appid': 1, 'gh_tr_baidu_key': 1
       };
       /* 默认把两项勾选设置一起保下来；用户显式要求清时才从白名单里摘掉 */
       if (!opts.picks) {
