@@ -262,13 +262,10 @@
             active++;
             Promise.resolve()
               .then(function () { return fn(items[idx], idx); })
-              .then(function (r) { out[idx] = r; }, function (e) {
+              .then(function (r) { out[idx] = r; }, function () {
+                /* 单段失败就地吞成 null：这一段记为没翻出来，下一轮重试/降级
+                 * 会重新捞它。不再往 state 上记错误 —— 没有提示要读它了。 */
                 out[idx] = null;
-                /* 单段失败在这里被吞掉的话，「引擎不可用」提示就带不出原因
-                 * （真机上见过：有道全挂，提示却空着括号）。记下第一个错误。 */
-                if (e && typeof state !== 'undefined' && state && !state.lastErr) {
-                  state.lastErr = e.message || String(e);
-                }
               })
               .then(function () { active--; next(); });
           })(i++);
@@ -1018,18 +1015,6 @@
     return (ENGINES[k] && ENGINES[k].label) || String(k);
   }
 
-  /** 这一轮里失败过的引擎：「失效引擎：DeepL API、百度翻译，已自动换下一个」 */
-  function failedEnginesTip() {
-    var list = (state && state.failList) || [];
-    if (!list.length) return '';
-    var names = [];
-    list.forEach(function (x) {
-      var n = engShort(x.k);
-      if (names.indexOf(n) < 0) names.push(n);
-    });
-    return window.tf('失效引擎：{list}，已自动换下一个', { list: names.join(window.I18n.t('、')) });
-  }
-
   /* ================= 引擎是否可用 / 多引擎协作 ================= */
 
   /** 这个引擎现在能不能上：退役的、缺地址的、自报没准备好的，一律不算数 */
@@ -1163,100 +1148,55 @@
   /**
    * 组成本轮的引擎池。
    * - 用户手动指定了引擎：它排第一、吃最多，其余作为接力的后备
-   *   （尊重用户选择，但不再让用户一个人扛整页）
-   * - 自动模式：所有「现在能用」的引擎按 ORDER 排队一起上
-   * 不需要 probe：探测每个都要真发一次请求，而国内直连的引擎本来就该直接上，
-   * 真不行会在翻译里被 poolFail 判死、由别人接手 —— 比先花 5 秒探测划算。
+   * - 自动模式：所有「配置齐、没被用户停用」的引擎按 ORDER 排队一起上
+   *
+   * 这里**不做任何「自动停用」的判断**。以前有四个条件能把引擎挡在池外：
+   * badUntil（失败后 5 分钟）、probeFailUntil（探测失败 3 分钟）、
+   * MyMemory 配额冷却（30 分钟～6 小时）、海外引擎没探通过就不进池。
+   * 它们叠在一起可以把池子掏空 —— 同一页里「A 挂了 → B 刚被划掉 →
+   * 一个能用的都不剩」，用户看到的就是「整页没翻」。
+   *
+   * 现在：某一家失败只影响**那几批**，批次回到别的引擎重派（见 translateBatch
+   * 的降级段），引擎本身照旧参与这一页剩下的内容和下一页，除非用户亲手停用它。
+   * 唯一还看的条件是 isReady()（要 Key 的没填 Key）—— 那不是「停用」，
+   * 是压根没法发请求；而且用户手动点名它时连这条也不看。
+   *
+   * 历史教训保留为**排序**，不保留为**排除**：
+   *   · 海外/需探测但最近没探通的 → 排在探通过的后面
+   *     （一律平等放进池的那一版，整页 608ms 拖到 9612ms）
+   *   · MyMemory 刚确认配额耗尽 → 排最后
+   * 垫后是「少派活」，不是「不许干活」。
    */
   function planPool(tried) {
     tried = tried || [];
     var cur = currentEngine();
     var list = [];
-    /* 用户亲手指定的引擎不受「默认不进池」的限制：他既然点了它，
-     * 就是要它上，哪怕要等一次超时。
-     * 也不看 isReady() —— 没填 Key 的引擎同样进池：它会在自己那一批里
-     * 如实报「未填写 DeepL API Key」，提示里带着引擎名，然后照常降级。
-     * 反过来把没配好的引擎挡在池外，用户点了「DeepL API」却什么都不发生，
-     * 才是最难理解的行为。 */
+    /* 用户亲手指定的引擎不受任何限制：他既然点了它，就是要它上，
+     * 哪怕要等一次超时、哪怕没填 Key（它会如实报「未填写 Key」再降级）。 */
     if (cur !== 'auto' && ENGINES[cur] && !isOff(cur) && tried.indexOf(cur) < 0) list.push(cur);
+    var rest = [];
     orderList().forEach(function (k) {
-      if (list.indexOf(k) >= 0 || tried.indexOf(k) >= 0) return;   // 已经在名单里 / 这轮试过了
-      if (!isReady(k) || isBadNow(k)) return;
-      /* MyMemory 的配额是按天算的，确认耗尽之后一段时间内不再让它自动进池
-       * （详见 MM_QUOTA_TTL 那段注释）。
-       * 只挡「自动进池」这一条路：用户手动点名要用它时，
-       * 本函数开头那句 list.push(cur) 已经把它放进名单，不受这条限制。 */
-      if (k === 'mymemory' && mmQuotaExhausted()) return;
-      /* 海外引擎（DeepL）：进池前必须先验证过能用（详见 REACH_TTL 那段注释）。
-       *
-       * 上一版这里是「一律放进池，靠 3 秒闸门 + 权重垫后兜住」，实测把整页
-       * 从 608ms 拖到 9612ms —— 慢了 15 倍，而且用户手动指定「只用有道」
-       * 也一样被拖（有道只分到 1 批，活都派给了连不上的 DeepL）。
-       *
-       * 现在改成：只有最近探过、确认能用，才准进池。国内探不过 → 不进池，
-       * 有道 + MyMemory 全速跑；海外探过了 → 真的多几家能干活的引擎。
-       *
-       * 手动指定不受这条限制：用户在菜单里点了某家，就是要它上，
-       * 哪怕要等一次超时（那句 list.push(cur) 在本函数开头，不经过这里）。 */
-      if (reachNeeds(k) && !reachOK(k)) return;
-      list.push(k);
+      if (list.indexOf(k) >= 0 || tried.indexOf(k) >= 0) return;
+      if (!isReady(k) || isOff(k)) return;
+      rest.push(k);
     });
-    /*
-      ═══ 空池兜底：软条件全过一遍还是没人，就放宽软条件再来一轮 ═══
-
-      ══ 为什么会空池 ══
-
-      池子里能直接干活的只有 **两家**：MyMemory 与 DeepL API。
-
-        · deeplapi   要 Key；没填 → isReady false；填了但连不上 → 探测不过不进池
-        · mymemory   按天限额；撞配额后被挡 30 分钟（第三次起 6 小时）
-
-      于是只要这两家里有一家不可用，池子就见底：
-
-        MyMemory 撞配额（挡 6 小时）  +  DeepL 刚失败被 markBad（挡 2 分钟）
-        → list 为空 → 抛「所有引擎都不可用」
-        → 直接进 catch，报「翻译失败：所有引擎都不可用」
-
-      本地复现（复刻本函数的过滤链）：
-
-        场景1 什么都没发生        → ["mymemory","deeplapi"]
-        场景2 MyMemory 撞过配额   → ["deeplapi"]
-        场景3 配额 + DeepL 被标坏 → null   ← 就是这个
-
-      ══ 为什么不能简单粗暴地全部放宽 ══
-
-      上面那段注释记过一次教训：把没探测过的海外引擎**一律放进池**，
-      实测整页从 608ms 拖到 9612ms（慢 15 倍）—— 连不上的引擎把批
-      全揽走了。所以这里**只放宽软条件**（badUntil / 配额），
-      「海外或需探测且没探过」这条硬条件保持不变。
-
-      效果：MyMemory 这个国内可直连的口子拿回来，
-            但不会把连不上的海外引擎拉进来拖慢整页。
-    */
-    if (!list.length) {
-      orderList().forEach(function (k) {
-        if (list.indexOf(k) >= 0 || tried.indexOf(k) >= 0) return;
-        if (!isReady(k)) return;                        // 硬条件：退役 / 缺地址 / 未就绪
-        if (reachNeeds(k) && !reachOK(k)) return;       // 硬条件：没探过的海外引擎不拉进来
-        /* 走到这里说明是被 isBadNow / 配额这类软条件挡掉的，放回池里 */
-        list.push(k);
-      });
-      if (list.length) {
-        /* 顺手把软条件的账清掉：不然这批虽然进了池，
-         * 同一次翻译里别的判断（降级链路的 candidates）还会再挡它们一次。 */
-        list.forEach(function (k) { clearBad(k); });
-        if (k_mmQuotaRelaxed()) clearMmQuota();
-      }
-    }
+    rest.sort(function (a, b) { return poolRank(a) - poolRank(b); });
+    list = list.concat(rest);
     if (!list.length) return null;
-    /* 只有免密钥引擎能上、且没有记忆中的最优引擎时才去探测一次：
-     * 有道 aidemo 和 MyMemory 都免密钥，直接用即可，探测纯属浪费首个译文的时间。 */
     poolWheel = buildWheel(list);
     return { list: list, primary: list[0], wheel: poolWheel };
   }
 
-  /** 放宽软条件时，MyMemory 是不是正被配额挡着（是的话一并清掉） */
-  function k_mmQuotaRelaxed() { return mmQuotaExhausted(); }
+  /** 池内排序权重（越小越靠前）：只影响分派先后，不参与「能不能干活」 */
+  function poolRank(k) {
+    var r = 0;
+    if (k === 'mymemory' && mmQuotaExhausted()) r += 2;   // 刚撞过日额度
+    if (reachNeeds(k) && !reachOK(k)) r += 1;             // 海外且最近没探通
+    /* 上一轮整页没翻出来的那家垫到最后：失败的那几段换人接（这正是用户要的
+       「失败的字段自动重新分配」），但它在池里照旧分得到活 —— 别的段它也许能翻。 */
+    if (k === state.badEngine) r += 3;
+    return r;
+  }
 
   /* ================= 引擎选择 / 探测 ================= */
   function currentEngine() {
@@ -1371,12 +1311,12 @@
       return Promise.resolve(cur);
     }
     var candidates = orderList().filter(function (k) {
-      return tried.indexOf(k) < 0 && isReady(k) && !isBadNow(k);
+      return tried.indexOf(k) < 0 && isReady(k);
     });
     if (!candidates.length) return Promise.resolve(null);
     if (probing) return probing;
     var memo = prefGet('gh_tr_pick', '');
-    if (memo && ENGINES[memo] && candidates.indexOf(memo) >= 0 && !isBadNow(memo)) {
+    if (memo && ENGINES[memo] && candidates.indexOf(memo) >= 0) {
       return Promise.resolve(memo);
     }
     /* 刚经历过一次「全军覆没」就进入冷却：2 分钟内不再全量探测，直接拿
@@ -1405,8 +1345,7 @@
    * 以前全挂时会兜底抓网页的那几条链路，真机上就是各种 404 / 服务提示。
    */
   function probeFastest(candidates) {
-    /* 拉黑名单里的不再探测：探测它们只会白占一个网络线程一整个连接超时 */
-    candidates = (candidates || orderList()).filter(function (k) { return !probeBlocked(k); });
+    candidates = candidates || orderList();
     return new Promise(function (resolve) {
       var settled = false, pending = candidates.length;
       function settle(v) { if (!settled) { settled = true; resolve(v); } }
@@ -1420,15 +1359,12 @@
           if (settled) return;
           probe(name).then(function (ok) {
             if (settled) return;
-            if (ok) { clearTimeout(overall); prefSet('gh_tr_pick', name); clearBad(name); settle(name); return; }
-            /* 探测失败也要记账：连不上的引擎（Google/DeepL 在国内）一探测
-             * 就把原生网络线程挂满一个连接超时，不记账的话每换一页都要
-             * 重来一轮 —— 页面数据请求全被堵在后面排队。 */
-            probeFailed(name);
+            if (ok) { clearTimeout(overall); prefSet('gh_tr_pick', name); settle(name); return; }
+            /* 探测失败不记账：它只说明这一秒连不上，不说明这家引擎不能干活 ——
+             * 记下来就等于替用户把它停用了几分钟。 */
             if (--pending === 0) { clearTimeout(overall); settle(null); }
           }, function () {
             if (settled) return;
-            probeFailed(name);
             if (--pending === 0) { clearTimeout(overall); settle(null); }
           });
         }, delay);
@@ -1960,7 +1896,9 @@
     done: false,          // 当前页是否已翻译
     nodes: [],            // 本页被改过的节点，用于还原
     seq: 0,               // 切页自增，丢弃上一页的迟到结果
-    engine: '',           // 上次实际使用的引擎
+    engine: '',           // 本页的主引擎（池里排第一的那家）
+    used: {},             // 本页各引擎各翻了几段（完成提示按这个点名）
+    badEngine: '',        // 这一页整页没翻成的那家：垫到池尾，但不清出池
     ms: 0                 // 上次翻译耗时（毫秒）
   };
 
@@ -1996,22 +1934,6 @@
       ]).then(function (p) { return p[0].concat(p[1]); });
     });
   }
-
-  /* 引擎「临时不可用」记忆：整轮全败的引擎记 5 分钟，期间自动选择直接跳过它，
-   * 免得用户手动选了个必挂的引擎后，每次换页都要先撞一次 404/超时再降级。 */
-  var badUntil = {};
-  function isBadNow(name) { return (badUntil[name] || 0) > Date.now(); }
-  function markBad(name, ms) {
-    if (name) badUntil[name] = Date.now() + (ms || 5 * 60 * 1000);
-  }
-  function clearBad(name) { delete badUntil[name]; }
-  /* 探测黑名单（独立于 badUntil）：探测失败的引擎 10 分钟内不再参与探测。
-   * 为什么不直接用 markBad？真翻译的降级链路里还是该给它们机会——
-   * 万一网络刚好恢复；但探测是每换一页都可能跑的，连不上的引擎
-   * 一探测就挂满一个连接超时，把原生网络线程占死。 */
-  var probeFailUntil = {};
-  function probeBlocked(name) { return (probeFailUntil[name] || 0) > Date.now(); }
-  function probeFailed(name) { if (name) probeFailUntil[name] = Date.now() + 3 * 60 * 1000; }
 
   /* ------------------------------------------------------------------
    * 整篇模式：一次把整篇文档翻掉，不再等用户一屏一屏滚
@@ -2068,8 +1990,7 @@
     var t0 = Date.now();
     state.busy = true;
     state.okCount = 0;              // 实际写出译文的段数，用来判断引擎是不是整体不可用
-    state.lastErr = '';             // 首个批次错误（HTTP 403/超时之类），提示里带上便于自查
-    state.failList = [];            // 哪几家引擎、各因什么原因失败（失败提示里点名）
+    state.used = {};                // 各引擎各翻了几段（完成提示按这个点名）
     if (!silent) state.failShown = false;   // 用户亲手发起的一轮：失败提示可以再喊一次
     setBusy(true);
     if (!silent) toast(window.tf('正在翻译 {n} 段…', { n: mine.length }));
@@ -2082,7 +2003,8 @@
     var watchdog = setTimeout(function () {
       if (mySeq !== state.seq || !state.busy) return;
       state.busy = false; setBusy(false);
-      toast(window.I18n.t("翻译卡住了，长按图标可以换引擎"));
+      /* 不指路「换引擎」：换引擎是用户自己的事，这里只需要说清「停了、会再试」 */
+      toast(window.I18n.t("翻译卡住了，稍后会自动重试"));
     }, prefGet('gh_tr_busy_timeout', 45000) | 0 || 45000);
 
     var engName = '';   // 引擎名存到外层：完成提示在外层 then 里，直接写 name
@@ -2237,20 +2159,17 @@
             apply(g.items, results, engineName);
             var after = 0;
             results.forEach(function (v) { if (v) after++; });
+            /* 记「这一批是谁翻出来的」：完成提示里的引擎名必须是真的那家，
+               不能拿池子的 primary 顶替 —— 降级之后 primary 往往不是干活的，
+               用户就会看到「· DeepL API」而页面上是百度翻的。 */
+            if (after > before) {
+              state.used[engineName] = (state.used[engineName] || 0) + (after - before);
+            }
             return after - before;
           }, function (err) {
-            console.warn('[translate] 批次失败', err);
-            if (!state.lastErr && err) state.lastErr = err.message || String(err);
-            /* 记下是哪一家、什么原因 —— 一页翻不出来时，用户最需要知道的是
-               「DeepL API：未填写 Key」这种能自己去修的信息，不是一句「翻译失败」。 */
-            if (state.failList) {
-              var why = (err && (err.message || String(err))) || '';
-              var seen = false;
-              for (var fi = 0; fi < state.failList.length; fi++) {
-                if (state.failList[fi].k === engineName) { seen = true; break; }
-              }
-              if (!seen) state.failList.push({ k: engineName, why: why });
-            }
+            /* 这一批没翻成：只记日志，不出声。这几十段留在原文，
+               本轮结束后的降级/重试会把它们重新派给别的引擎。 */
+            console.warn('[translate] 批次失败', engineName, err);
             apply(g.items, results, engineName);
             var after = 0;
             results.forEach(function (v) { if (v) after++; });
@@ -2323,7 +2242,6 @@
         }, 30);
       }
       if (state.okCount) {
-        clearBad(engName);                    // 这轮成功：摘掉「临时不可用」帽子
         state.failShown = false;              // 翻出来了，下次失败还能正常提示
         state.done = true;
         if (prefGet(KEY_AUTO, false)) {
@@ -2354,84 +2272,44 @@
         if (!silent) {
           /* 一条讲完：几段、多久、哪个引擎。以前是五段碎片拼的，
              英文界面下顺序和空格都对不上。 */
-          var how = state.ms < 100 ? window.I18n.t("缓存秒出")
-                                   : window.tf('{s} 秒', { s: (state.ms / 1000).toFixed(1) });
+          var how = window.tf('{s} 秒', { s: Math.max(0.1, state.ms / 1000).toFixed(1) });
+          /* 谁翻的就写谁：一家写了写那家，几家分工就写「多引擎」——
+             以前写的是池子的 primary，降级之后经常是「没干活的那家」。 */
+          var who = Object.keys(state.used || {});
+          var engLabel;
+          if (who.length > 1) engLabel = window.I18n.t("多引擎协作");
+          else if (who.length === 1) engLabel = engShort(who[0]);
+          else engLabel = window.I18n.t("缓存");
           toast(window.tf('已翻译 {n} 段 · {how} · {engine}',
-            { n: state.okCount, how: how, engine: (engShort(engName) || window.I18n.t("缓存")) }));
+            { n: state.okCount, how: how, engine: engLabel }));
         }
         return Promise.resolve();
       }
-      /* ===== 一段都没翻成：自动降级，别把用户晾在英文页上 =====
-       * 记住这个引擎挂了（2 分钟内自动选择跳过它，原来是 5 分钟——太长，
-       * 网络抖一下就把所有引擎挨个标成「不可用」，用户只能干等），然后按
-       * ORDER 换下一个还没试过的引擎接着翻本轮。全试完才认输。 */
-      markBad(engName, 2 * 60 * 1000);
+      /* ===== 一段都没翻成：这几批派给下一个引擎，别把用户晾在英文页上 =====
+       * 只把「这一轮试过的」记下来（triedNow），不记「这家坏了」——
+       * 它下一轮、下一页照常参与，用户手动点的更是。
+       * 全试完才收工（仍在后台排队重试）。 */
+      state.badEngine = engName;   // 这一页先别再让它打头，但不清出池
       var triedNow = tried.concat([engName]);
       var candidates = orderList().filter(function (k) {
-        return triedNow.indexOf(k) < 0 && isReady(k) && !isBadNow(k);
+        return triedNow.indexOf(k) < 0 && isReady(k) && !isOff(k);
       });
       if (!candidates.length) {
-        /* 全军覆没：有可能是刚才那一阵网络抖动把几个引擎接连标成了 bad。
-         * 别直接认输——把所有 badUntil / probeFailUntil 清掉，给它们一次
-         * 「重新做人」的机会，再探一轮。只有这一轮也全挂才真认输。
-         * 这是「经常性提示所有引擎都不可用」的主要修复点。 */
-        /* opts.noRetryAll：这一轮本身就是「全军覆没后重来一次」的那一轮。
-           没有这道闸，两家全挂时会出现「重来 → 又全挂 → 再重来」的自我循环
-           （每次只隔一个微任务，界面上什么都看不见，请求却在原地打转）。 */
-        if (!translatePage._retriedAll && !opts.noRetryAll) {
-          translatePage._retriedAll = true;
-          badUntil = {};
-          probeFailUntil = {};
-          resetPool();
-          if (!silent) toast(window.I18n.t("引擎暂不可用，正在重新检测…"));
-          probing = null;
-          probeCoolUntil = 0;
-          /*
-            ⚠️ 那一次「重新探测」如果自己也走进 catch 分支（池子还是空的），
-            _retriedAll 就永远停在 true —— 之后**每一页**翻译都会直接跳过
-            这道兜底、秒报「所有翻译引擎都不可用」，而实际只是第一次抖了一下。
-
-            所以这里用 .then 把标记收回来：不管那次是成功还是失败，
-            标记都不留下。（catch 分支里也清一次，双保险。）
-          */
-          return translatePage(silent, [], { noRetryAll: true, root: opts.root, whole: opts.whole })
-            .then(function (r) {
-              translatePage._retriedAll = false;
-              return r;
-            }, function (e) {
-              translatePage._retriedAll = false;
-              return Promise.reject(e);
-            });
-        }
+        /* 这一轮能问的都问过了，还是没翻成。
+           不再重新探一轮、也不再弹「所有引擎都不可用」—— 页面就留在原文，
+           后台照常排队重试（retryLoop：弱网、限流、刚唤醒，抖一下就过去了）。
+           真要用户做什么的话，唯一有用的是「等一会儿」，而那不需要一条提示。 */
         translatePage._retriedAll = false;
-        /* 一家都没能干活：只说「没有可用的翻译引擎」。
-           降级链后面的几跳是 silent 的，最后这一次必须出声（每轮只喊一次），
-           否则用户看到的就是「说了句换引擎，然后什么都没有」。 */
-        if (!silent || !state.failShown) {
-          state.failShown = true;
-          toast(window.I18n.t("没有可用的翻译引擎"), { ms: 7000 });
-        }
-        /* 全军覆没也要排队重试：真机上常见的是「抖一下」——弱网、限流、
-         * 系统刚唤醒。用户滑到这里看到的是英文，不重试他就得手动再滑一次
-         * 才可能翻出来。等 4 秒再试，最多 3 轮，试不出来就收工。 */
         if (prefGet(KEY_AUTO, false) && canChain) retryLoop(mySeq, 1);
         return Promise.resolve();
       }
       translatePage._retriedAll = false;
-      /* 换引擎只说「谁失效了、已经替你换了」——
-         具体是缺 Key 还是限流，用户在这一刻并不需要，也读不完。 */
-      if (!silent) toast(failedEnginesTip());
       /* 降级这一跳必须把 opts.noRetryAll 带过去：
          以前它丢了，于是「重来一次（noRetryAll）」→ 又全挂 → 降级跳回一个
          不受限的 translatePage → 再「重来一次」…… 两跳互踢，界面一片安静，
          请求在后台原地打转（实测几十秒内几百次）。 */
       return translatePage(true, triedNow,
-        { noRetryAll: !!opts.noRetryAll, root: opts.root, whole: opts.whole }).then(function () {
-        // 降级成功且是用户亲手点的这轮：提一句谁接了班
-        if (!silent && state.okCount && state.engine !== triedNow[0]) {
-          toast(window.tf('已切换到「{engine}」', { engine: engShort(state.engine) }));
-        }
-      });
+        { noRetryAll: !!opts.noRetryAll, root: opts.root, whole: opts.whole });
     }).catch(function (e) {
       if (mySeq !== state.seq) return Promise.resolve();
       clearTimeout(watchdog);
@@ -2439,45 +2317,14 @@
       /* 跛着腿也别站着不动：上面 _retriedAll 那次可能自己又进了 catch，
        * 标记得收回来，否则下一页翻译直接跳过兜底。 */
       translatePage._retriedAll = false;
-      /*
-        ═══ 「所有引擎都不可用」先别急着认输 ═══
-
-        这条错误是 planPool 返回 null 抛出来的 —— 意思是**一个能进池的
-        引擎都没有**。多数时候不是引擎真挂了，而是软条件把它们全挡在门外
-        （有道被 markBad、MyMemory 被配额挡）。
-
-        清一次软条件的账、重置探测冷却，再给一轮机会。只有这一轮还是空的
-        才真认输。用一次性标记防死循环。
-      */
       var msg = String((e && e.message) || e);
-      if (/所有引擎都不可用/.test(msg) && !translatePage._poolRetried && !opts.noRetryAll) {
-        translatePage._poolRetried = true;
-        badUntil = {};
-        probeFailUntil = {};
-        probeCoolUntil = 0;
-        probing = null;
-        clearMmQuota();
-        resetPool();
-        if (!silent) toast(window.I18n.t("引擎暂时不可用，重新探测中…"));
-        return translatePage(silent, [], { noRetryAll: true, root: opts.root, whole: opts.whole })
-          .then(function (r) {
-            translatePage._poolRetried = false;
-            return r;
-          }, function (e2) {
-          translatePage._poolRetried = false;
-          return Promise.reject(e2);
-        });
-      }
-      translatePage._poolRetried = false;
-      if (!silent || !state.failShown) {
+      /* 引擎不可用**不弹提示**：页面留在原文，后台照常排队重试，用户看到的只是
+         「这页没翻」。这类话说不了原因、也做不了什么，反复打断更烦 ——
+         失败的那几批已经悄悄派给别的引擎了（见 translateBatch 的降级段）。
+         其它失败（某批报错、内容异常）仍出声，且每页只喊一次。 */
+      if (!/所有引擎都不可用/.test(msg) && (!silent || !state.failShown)) {
         state.failShown = true;
-        /* 两种口吻，别混在一起：
-           · 一家都没剩 —— 只说「没有可用的翻译引擎」；
-           · 具体某家挂了 —— 降级那一跳已经说过「失效引擎：…，已自动换下一个」，
-             这里不重复。 */
-        toast(/所有引擎都不可用/.test(msg)
-          ? window.I18n.t("没有可用的翻译引擎")
-          : window.I18n.t("翻译失败：") + msg, { ms: 7000 });
+        toast(window.I18n.t("翻译失败：") + msg, { ms: 7000 });
       } else if (typeof console !== 'undefined') console.log('[translate] 翻译失败', msg);
       // 异常退出同样排队重试（理由同上：抖一下不该让页面停在英文）
       if (prefGet(KEY_AUTO, false) && canChain) retryLoop(mySeq, 1);
@@ -2664,6 +2511,7 @@
       delete node.__tr_done;
     });
     state.nodes = [];
+    state.badEngine = '';      // 换页即重置：上一页谁不灵，不代表这一页也不行
     state.done = false;
     // 切目标语言时内部会先还原一次，那是流程的一部分，不该弹「已还原原文」
     if (n && !silently) toast(window.I18n.t("已还原原文"));
@@ -2900,11 +2748,9 @@
     } else if (k === 'clear') {
       clearTrCache(false);
     } else if (k === 'resetEng') {
-      /* 手动重置所有引擎状态：清掉 badUntil、探测黑名单、准入缓存。
-       * 网络从不可用恢复、或者某个引擎被误标成坏的时候，
-       * 用户可以靠这个按钮立刻让所有引擎重新参与，而不是等几分钟。 */
-      badUntil = {};
-      probeFailUntil = {};
+      /* 手动重置引擎状态：清掉「最近探通」的准入缓存与轮内判死记录 ——
+       * 网络从不可用恢复时靠它立刻重新接纳，而不是等下一次探测。 */
+      clearMmQuota();
       try { prefSet(REACH_KEY, {}); } catch (e) {
     }
       resetPool();
