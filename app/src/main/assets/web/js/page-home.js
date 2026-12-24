@@ -3032,7 +3032,14 @@
           'placeholder="' + U.esc(window.I18n.t("筛选标题、仓库名或编号")) + '"></div>' +
           '<div id="mlist">' + UI.skeleton(4) + '</div>';
         UI.$$('#mseg button', host).forEach(function (b) {
-          b.onclick = function () { window.Router.go((kind === 'pr' ? '/pulls/mine' : '/issues/mine') + '?state=' + b.getAttribute('data-v')); };
+          /* 待处理 / 已完成 / 全部是**同一页的筛选档**，不是往里走一层：
+             用 replace 换掉当前这条历史，别每切一次压一条。
+             以前用 go()，切三次再按返回就得把三档倒着走一遍才出得来；
+             而「进议题详情 → 返回」仍然是一次正常的 push/pop，回到的正是
+             这里被替换过的那条（带着最后选的档）。 */
+          b.onclick = function () {
+            window.Router.replace((kind === 'pr' ? '/pulls/mine' : '/issues/mine') + '?state=' + b.getAttribute('data-v'));
+          };
         });
         var q = 'is:' + (kind === 'pr' ? 'pr' : 'issue') + ' involves:@me' + (state !== 'all' ? ' is:' + state : '') + ' archived:false';
         /*
