@@ -3868,6 +3868,31 @@
    * ============================================================ */
 
   /**
+   * 提交文件内容要的 Base64（UTF-8 安全）。
+   *
+   * 不能直接 `btoa(str)` —— 它只认 Latin-1，正文里一个中文或 emoji 就抛
+   * InvalidCharacterError；而提交是在 onclick 里同步算的，异常一抛，按钮就
+   * 「点了没反应」（不弹 toast、不发请求、也不报错）。所以必须先把字符串按
+   * UTF-8 拆成字节再逐字节编码。
+   *
+   * 这个方法原先是跟着「一键打包 APK」向导那块代码待在一起的（向导也用它拼
+   * 工作流内容），v1.2.86 整块删掉时被一起带走了，导致改文件后点「提交更改」
+   * 静默失败。现在挪回文件编辑这边，它本来就是文件提交的基础件。
+   */
+  function b64(str) {
+    var s = String(str == null ? '' : str);
+    var bin = '';
+    if (window.TextEncoder) {
+      var bytes = new TextEncoder().encode(s);
+      for (var i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+    } else {
+      /* 老 WebView 兜底：同样是先转成 UTF-8 字节串 */
+      bin = unescape(encodeURIComponent(s));
+    }
+    return btoa(bin);
+  }
+
+  /**
    * 读某个分支上某文件的文本 + sha。
    * 返回 null 有三种情况：文件不存在、这是个目录、文件超过 1MB（接口不吐 content）。
    * 前两种对「新建」来说完全正常，所以这里不抛错，交给调用方判断。

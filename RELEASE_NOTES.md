@@ -1,3 +1,33 @@
+# GitLite v1.2.89（修复提交更改失效）
+
+> 在文件页改完内容点「提交更改」，按钮点下去毫无反应：不转圈、不弹提示、也不发请求。
+> 版本号 1.2.89 / versionCode 1002089。
+
+## 1. 根因
+
+提交前要把正文编码成 Base64（`contents` 接口要求 `content` 是 base64），编码函数 `b64()`
+原先写在「一键打包 APK」向导那块代码里（向导拼工作流正文也用它）。v1.2.86 整块删掉向导时
+它被一起带走了 —— 新建文件、就地编辑、整屏编辑三处调用全指向一个不存在的函数。
+异常发生在 `onclick` 同步调用的一瞬间，`UI.loading()` 还没开，所以既没转圈也没 toast。
+
+## 2. 改法
+
+| 点 | 说明 |
+| --- | --- |
+| 实现 | `TextEncoder` 取 UTF-8 字节 → 逐字节 `String.fromCharCode` → `btoa` |
+| 为什么不能直接 `btoa(str)` | 只认 Latin-1，一个中文或 emoji 就抛 `InvalidCharacterError` |
+| 老 WebView 兜底 | 无 `TextEncoder` 时用 `unescape(encodeURIComponent(s))` |
+
+顺带全文件扫了一遍「调用了但没定义」的函数，只剩 `b64` 一个漏网的，别处没有连带。
+
+## 3. 验证
+
+无头 Chromium + 桩 `contents`：进 `#/o/r/blob/a.txt?ref=main` → 双击代码行就地编辑 →
+改成含中文的内容 → 点「提交更改」：`PUT /repos/o/r/contents/a.txt` 发出 1 次，
+`message=Update a.txt`、`branch=main`、`sha=abc123`，`content` 解回来与输入完全一致。
+
+包信息：1.2.89 / 1002089，APK 1 216 305 字节，SHA-256 `df3ac654…1172479c`。
+
 # GitLite v1.2.88（议题列表切档不再压历史）
 
 > 「我的议题」页的待处理 / 已完成 / 全部是同一页的筛选档，不是往里走一层。
