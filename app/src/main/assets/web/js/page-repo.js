@@ -2153,15 +2153,47 @@
       }
     } catch (e) {
      html = U.esc(text); }
-    return splitHlLines(html);
+    /* 以 \n 结尾的文件 split 完会多出一个空行。GitHub 显示的行数 = 换行符个数，
+       这里照样只留这么多 —— 否则每个文件末尾都凭空多一行，行号也跟着虚高 1。 */
+    var rows = splitHlLines(html);
+    if (rows.length > 1 && rows[rows.length - 1] === '') rows.pop();
+    return rows;
   }
 
   /** 每行 HTML → 「行号 + 代码」的行 */
-  function codeRowsHtml(lines) {
+  /**
+   * 行号栏的宽度：按总行数的位数算，最少 3 位。
+   *
+   * 原来写死 4em —— 一万行以上的文件（日志、锁文件、压缩前的 js）行号是 5 位，
+   * 会被 4em 的框裁掉半个数字，看着像「行号少了一位」。
+   */
+  function gutterEm(n) {
+    return (Math.max(3, String(n).length) + 1.1).toFixed(2) + 'em';
+  }
+
+  /* 单次渲染的行数上限。
+     一个 1 MB 的 min.js 能有几万逻辑行，逐行建 <div> 会让首屏停在白屏几秒
+     并吃掉几十 MB 内存 —— 手机上这是「打开就卡死」。超过就只画前这么多行，
+     末尾明确写一句「仅显示前 N / M 行」，不假装文件就这么长。 */
+  var MAX_CODE_ROWS = 4000;
+
+  /**
+   * @param {string[]} lines 已高亮的逐行 HTML
+   * @param {boolean} [limit] true = 只画前 MAX_CODE_ROWS 行（**只用于只读预览**）。
+   *        编辑器的高亮层必须和 textarea 逐行对齐，截断会让光标错位，所以那里不传。
+   */
+  function codeRowsHtml(lines, limit) {
+    var total = lines.length;
+    var shown = (limit && total > MAX_CODE_ROWS) ? MAX_CODE_ROWS : total;
     var h = '';
-    for (var i = 0; i < lines.length; i++) {
+    for (var i = 0; i < shown; i++) {
       h += '<div class="crow"><span class="ln">' + (i + 1) + '</span>' +
         '<code class="lc hljs">' + lines[i] + '</code></div>';
+    }
+    if (shown < total) {
+      h += '<div class="crow code-cut"><span class="ln">…</span>' +
+        '<span class="lc">' + window.I18n.t('仅显示前') + ' ' + shown + ' / ' + total +
+        ' ' + window.I18n.t('行') + '</span></div>';
     }
     return h;
   }
@@ -2185,7 +2217,7 @@
     host.innerHTML =
       '<div class="code-view' + (wrap ? ' wrap' : '') + '" id="codeview">' +
         '<div class="code-tools"><button class="btn sm" id="wraptgl"></button></div>' +
-        '<div class="code-lines" style="font-size:var(--code-font, ' + size + 'px)">' + codeRowsHtml(lines) + '</div>' +
+        '<div class="code-lines" style="font-size:var(--code-font, ' + size + 'px);--ln-w:' + gutterEm(lines.length) + '">' + codeRowsHtml(lines, true) + '</div>' +
       '</div>';
     var tgl = UI.$('#wraptgl', host);
     if (tgl) {

@@ -455,7 +455,6 @@ svg { display: block; }
 }
 /* 允许长文本按钮换行（如消息、提示中的长文案） */
 .btn.wrap { white-space: normal; text-align: left; word-break: break-word; }
-.btn .ellip { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .btn:active { background: var(--btn-bg-hover); }
 .btn.primary { background: var(--btn-primary-bg); border-color: rgba(31,35,40,.15); color: var(--btn-primary-fg); }
 .btn.primary:active { background: var(--btn-primary-hover); }
@@ -464,8 +463,6 @@ svg { display: block; }
 .btn.sm { padding: 3px 8px; min-height: 26px; font-size: calc(12px * var(--ui-scale, 1)); }
 .btn.lg { padding: 10px 16px; min-height: 44px; font-size: calc(15px * var(--ui-scale, 1)); }
 .btn[disabled] { opacity: .55; pointer-events: none; }
-.btn-group { display: flex; gap: 8px; }
-.btn-group .btn { flex: 1; }
 
 .seg { display: flex; background: var(--btn-bg); border: 1px solid var(--btn-border); border-radius: 6px; overflow: hidden; }
 .seg button {
@@ -583,7 +580,6 @@ svg { display: block; }
 @keyframes shimmer { 0%{opacity:1} 50%{opacity:.55} 100%{opacity:1} }
 .skel-row { height: 16px; margin: 10px 14px; }
 .skel-row.w60 { width: 60%; } .skel-row.w40 { width: 40%; } .skel-row.w80 { width: 80%; }
-.loadmore { padding: 14px; text-align: center; color: var(--fg-muted); font-size: calc(13px * var(--ui-scale, 1)); }
 .spinner {
   width: 18px; height: 18px; border: 2px solid var(--border); border-top-color: var(--accent);
   border-radius: 50%; animation: spin .7s linear infinite; margin: 0 auto;
@@ -776,7 +772,6 @@ html[data-theme="dark"] .toast { background: #30363d; }
 .md td:last-child { min-width: 200px; }
 .md hr { border: 0; border-top: 1px solid var(--border); margin: 16px 0; }
 .md a { text-decoration: none; }
-.md .task-list-item { list-style: none; margin-left: -20px; }
 .md .mention { font-weight: 600; }
 
 /* ============ 仓库页 ============ */
@@ -963,15 +958,26 @@ html[data-theme="dark"] .toast { background: #30363d; }
 
 .code-wrap { background: var(--bg); overflow-x: auto; }
 .code-wrap pre { margin: 0; padding: 12px 14px; font-family: var(--mono); font-size: var(--code-font, 12.5px); line-height: 1.55; }
-.code-lines { font-family: var(--mono); font-size: var(--code-font, 12.5px); line-height: 1.6; background: var(--bg); overflow-x: auto; }
+/* tab-size 必须显式给：默认 8，而代码里绝大多数是 4 —— 缩进看起来会比作者
+   写的深一倍，YAML / Python 尤其明显（缩进层级一眼看错）。 */
+.code-lines { font-family: var(--mono); font-size: var(--code-font, 12.5px); line-height: 1.6; background: var(--bg); overflow-x: auto; tab-size: 4; -moz-tab-size: 4; }
 .code-view { background: var(--bg); }
 .code-tools { display: flex; justify-content: flex-end; padding: 6px 10px; background: var(--canvas); border-bottom: 1px solid var(--border-muted); }
 /* 按行渲染：一行一个 .crow，左边行号右边代码 —— 换行时行号仍钉在逻辑行首，不会错位 */
 .crow { display: flex; align-items: flex-start; min-height: 1.6em; }
-.crow .ln { flex: none; box-sizing: border-box; width: 4em; text-align: right; padding: 0 10px 0 8px; color: var(--fg-subtle); user-select: none; position: sticky; left: 0; background: var(--bg); }
+/* 行号栏宽由 JS 按总行数位数写进 --ln-w（一万行以上是 5 位，写死 4em 会裁掉一位） */
+.crow .ln { flex: none; box-sizing: border-box; width: var(--ln-w, 4em); text-align: right; padding: 0 10px 0 8px; color: var(--fg-subtle); user-select: none; position: sticky; left: 0; background: var(--bg); }
 .crow .lc { flex: 1; min-width: 0; padding: 0 14px; background: transparent; white-space: pre; }
+/* 不换行模式：把每行撑到内容宽度，横向滚动条才滚得动、行号也才粘得住。
+   只靠 flex:1 + min-width:0 的话，长行是在自己的盒子里溢出，
+   手指横向拖动常常只带动一点点。 */
+.code-view:not(.wrap) .crow { width: max-content; min-width: 100%; }
+.code-view:not(.wrap) .crow .lc { flex: 0 0 auto; }
 .code-view.wrap .code-lines { overflow-x: hidden; }
 .code-view.wrap .crow .lc { white-space: pre-wrap; word-break: break-word; }
+/* 行数超上限时末尾那一行「仅显示前 N / M 行」 */
+.crow.code-cut { color: var(--fg-muted); font-style: normal; }
+.crow.code-cut .lc { white-space: normal; padding: 8px 14px; border-top: 1px dashed var(--border-muted); margin-top: 2px; }
 
 /* ============ Markdown 里的代码块 ============
  *
@@ -984,18 +990,18 @@ html[data-theme="dark"] .toast { background: #30363d; }
  * 行号 .ln 就在这一行里，换行时仍钉在逻辑行首，不会错位。
  */
 .md-code { margin: 10px 0; padding: 0; background: var(--bg); border: 1px solid var(--border-muted); border-radius: 6px; overflow: hidden; }
-.md-code .code-lines { overflow-x: auto; }
+.md-code .code-lines { overflow-x: auto; tab-size: 4; -moz-tab-size: 4; }
 /* 行号列：粘性吸左，横向滚动时不会跟着代码跑掉 */
 .md-rows .crow .ln { flex: none; box-sizing: border-box; width: 3.6em; text-align: right; padding: 0 10px 0 8px; color: var(--fg-subtle); user-select: none; position: sticky; left: 0; background: var(--bg); }
 .md-rows .crow .lc { flex: 1; min-width: 0; padding: 0 14px 0 0; background: transparent; white-space: pre-wrap; word-break: break-word; }
 /* 没有行号的整块态（单行代码 / 超长代码块）：保留横向滚动，不强行折断 */
-.md-code .md-noln { display: block; padding: 10px 14px; white-space: pre; overflow-x: auto; }
+.md-code .md-noln { display: block; padding: 10px 14px; white-space: pre; overflow-x: auto; tab-size: 4; -moz-tab-size: 4; }
 /* 空的逻辑行也要撑出一行高度，否则行号会连成一坨 */
 .md-rows .crow { display: flex; align-items: flex-start; min-height: 1.6em; }
 
 /* 编辑器：透明的 textarea 叠在高亮层上；两者字体 / 内边距 / 行高必须完全一致，
    否则输入的文字和高亮底纹会对不齐。行号在高亮层里，跟着一起滚。 */
-.editor { position: relative; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); font-family: var(--mono); font-size: var(--code-font, 13px); line-height: 1.6; }
+.editor { position: relative; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); font-family: var(--mono); font-size: var(--code-font, 13px); line-height: 1.6; tab-size: 4; -moz-tab-size: 4; }
 .editor .ed-hl { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
 .editor .ed-inner { padding: 10px 12px 10px 0; will-change: transform; }
 .editor .crow .ln { position: static; }
@@ -1061,13 +1067,6 @@ html[data-theme="dark"] .toast { background: #30363d; }
 .notif .row-main > * { display: block; }
 .notif-title { font-size: calc(14px * var(--ui-scale, 1)); font-weight: 500; }
 .notif-desc { font-size: calc(12px * var(--ui-scale, 1)); color: var(--fg-muted); margin-top: 2px; }
-/* 「仅发布」过滤提示：夹在通知列表顶上的一行说明，不是可点项 */
-.notif-hint {
-  display: flex; align-items: center; gap: 7px; padding: 9px 14px;
-  font-size: calc(12px * var(--ui-scale, 1)); color: var(--fg-muted);
-  background: var(--bg-alt, var(--btn-bg)); border-bottom: 1px solid var(--border-muted);
-}
-.notif-hint svg { flex: none; }
 
 /* ============ 用户页 ============ */
 .profile-head { background: var(--bg); padding: 16px 14px; border-bottom: 1px solid var(--border); }
@@ -1222,8 +1221,8 @@ html[data-theme="dark"] .toast { background: #30363d; }
 .mono { font-family: var(--mono); }
 .center { text-align: center; }
 .nowrap { white-space: nowrap; }
-.mt8 { margin-top: 8px; } .mt12 { margin-top: 12px; } .mt16 { margin-top: 16px; }
-.mb8 { margin-bottom: 8px; } .mb12 { margin-bottom: 12px; }
+.mt8 { margin-top: 8px; } .mt12 { margin-top: 12px; }
+.mb12 { margin-bottom: 12px; }
 .rowflex { display: flex; align-items: center; gap: 8px; }
 .wrap { flex-wrap: wrap; }
 .grow { flex: 1; min-width: 0; }
@@ -1259,12 +1258,6 @@ html[data-theme="dark"] .toast { background: #30363d; }
 .wf-preview > summary::-webkit-details-marker { display: none; }
 .wf-preview > summary::before { content: '▸ '; }
 .wf-preview[open] > summary::before { content: '▾ '; }
-.code-block {
-  margin: 6px 0 0; padding: 10px 12px; max-height: 220px; overflow: auto;
-  background: var(--canvas-inset); border: 1px solid var(--border);
-  border-radius: 6px; color: var(--fg-muted); line-height: 1.5;
-  white-space: pre; -webkit-overflow-scrolling: touch;
-}
 
 /* 行内操作按钮（构建产物：安装 / 下载 ZIP） */
 .row-acts { display: flex; align-items: center; gap: 2px; margin-left: 4px; flex: none; }
@@ -1364,21 +1357,10 @@ html[data-theme="dark"] .toast { background: #30363d; }
   .sheet { max-width: 640px; margin: 0 auto; }
   .toast { max-width: 560px; }
 }
-/* ============ 设备识别：平板 / 折叠屏展开（v1.2.20）============
-   以前只有 @media (min-width:720px) 按 CSS 像素被动限宽，原生层从不告诉
-   前端「这台是不是平板」，WebView 被 ROM 缩放 / 分屏 / 折叠屏切换时断点
-   还会失准。现在 App.applyDeviceClass() 用 Configuration.smallestScreenWidthDp
-   >= 600dp 判定，把结论写成 <html data-device="tablet">，下面这组规则据此
-   给出真正的大屏布局（特异性高于上面的媒体查询，会覆盖 900px 限宽）。 */
-html[data-device="tablet"] #appbar .appbar-inner { max-width: 1100px; }
-html[data-device="tablet"] #view > * { max-width: 1100px; }
-html[data-device="tablet"] #tabbar { max-width: 640px; }
-html[data-device="tablet"] .fab { right: max(16px, calc(50% - 550px + 16px)); }
-html[data-device="tablet"] .sheet { max-width: 760px; }
-html[data-device="tablet"] .toast { max-width: 640px; }
-/* 大屏上代码区不必再挤在窄列里：左右留白更舒展，行号列不会贴边 */
-html[data-device="tablet"] .code-view .crow .ln { width: 4.6em; }
-html[data-device="tablet"] .md-code { margin-left: 0; margin-right: 0; }
+/* 设备形态：只有「普通」与「展开双栏」两种（见 App.applyDeviceClass）。
+   曾经按 smallestScreenWidthDp >= 600dp 判出一档「平板」，配了一整套
+   data-device="tablet" 的放大规则；那一档已废除，data-device 恒为 phone，
+   所以那些规则一并删掉 —— 留着只会让人以为还存在第三套布局。 */
 
 /* 横屏（平板横持 / 手机横屏接键盘）：左右避开刘海 */
 @media (orientation: landscape) and (min-width: 720px) {
@@ -2419,7 +2401,6 @@ input[type="search"]::-webkit-search-decoration { -webkit-appearance: none; disp
 }
 
 /* ============ 校验信息表格（Release 详情页 / 关于页共用） ============ */
-.fp-card { padding: 12px 14px 10px; margin-top: 10px; }
 .fp-head {
   display: flex; align-items: center; gap: 6px;
   font-size: calc(12px * var(--ui-scale, 1)); font-weight: 600; color: var(--fg-muted);
@@ -2480,24 +2461,6 @@ input[type="search"]::-webkit-search-decoration { -webkit-appearance: none; disp
   .fp-table td.fp-act { text-align: left; margin-top: 6px; }
 }
 
-/* 保留旧的行式渲染（Fingerprints 未加载时的兜底） */
-.fp-item {
-  display: flex; align-items: flex-start; gap: 8px;
-  padding: 8px 0; border-top: 1px solid var(--border-muted);
-}
-.fp-item:first-child { border-top: 0; }
-.fp-item > .fp-kind {
-  flex: none; width: 96px; font-size: calc(11px * var(--ui-scale, 1)); line-height: 1.4;
-  color: var(--fg-muted); padding-top: 2px;
-}
-.fp-item > .fp-val {
-  flex: 1 1 auto; min-width: 0;
-  font-family: var(--mono, monospace); font-size: calc(11px * var(--ui-scale, 1)); line-height: 1.5;
-  word-break: break-all; overflow-wrap: anywhere;
-  background: var(--bg-subtle, var(--bg)); border-radius: 6px;
-  padding: 6px 8px; user-select: all; -webkit-user-select: all;
-}
-
 /* ============ 上传进度条 ============ */
 /* 上传文件夹动辄几十个文件，只给一个转圈的 indeterminate 条
    用户完全不知道进行到哪了 —— 这里给出确定的百分比与「第几个 / 共几个」。 */
@@ -2545,8 +2508,6 @@ input[type="search"]::-webkit-search-decoration { -webkit-appearance: none; disp
    通道结果影响（以前是整屏聚合，别人一通它就转灰）。「无法测速」（样本本身
    取不到）不带这个类，仍是上面的灰。 */
 .ch-speed.bad.dead { color: var(--danger); opacity: 1; }
-/* 下载管理页里的「下载通道」入口行 */
-.ch-open { align-items: center; gap: 8px; cursor: pointer; }
 
 /* 上次测得的旧值：视觉上弱一档，表示「正在刷新」 */
 .ch-speed.stale { opacity: .6; font-weight: 400; }
@@ -2558,35 +2519,3 @@ input[type="search"]::-webkit-search-decoration { -webkit-appearance: none; disp
 .ch-row.on .ch-tag { color: var(--accent); border-color: var(--accent); }
 
 
-/* ==========================================================================
-   v1.2.20 修订 —— 平板 / 大屏 UI 字号缩放
-   --------------------------------------------------------------------------
-   上面的 font-size 全部改成了 calc(Npx * var(--ui-scale, 1))。手机档
-   --ui-scale = 1，算出来和原来一模一样；平板档由 App.applyDeviceClass()
-   按 smallestScreenWidthDp 写入 1.10 / 1.16 / 1.22，整份 UI 跟着放大，
-   不再是「平板上一列被拉长、字却和手机一般大」。
-
-   下面这组规则补的是 JS 里拼出来的内联 font-size（弹窗、同步面板等）。
-   内联样式优先级最高，只能按常见取值逐条兜底；只在大屏生效，且只覆盖
-   这几个固定值，不会影响用户显式设置的 --code-font。
-   ========================================================================== */
-html[data-device="tablet"] [style*="font-size:11px"],
-html[data-device="tablet"] [style*="font-size: 11px"] { font-size: calc(11px * var(--ui-scale, 1)) !important; }
-html[data-device="tablet"] [style*="font-size:12px"],
-html[data-device="tablet"] [style*="font-size: 12px"] { font-size: calc(12px * var(--ui-scale, 1)) !important; }
-html[data-device="tablet"] [style*="font-size:13px"],
-html[data-device="tablet"] [style*="font-size: 13px"] { font-size: calc(13px * var(--ui-scale, 1)) !important; }
-html[data-device="tablet"] [style*="font-size:14px"],
-html[data-device="tablet"] [style*="font-size: 14px"] { font-size: calc(14px * var(--ui-scale, 1)) !important; }
-html[data-device="tablet"] [style*="font-size:15px"],
-html[data-device="tablet"] [style*="font-size: 15px"] { font-size: calc(15px * var(--ui-scale, 1)) !important; }
-html[data-device="tablet"] [style*="font-size:16px"],
-html[data-device="tablet"] [style*="font-size: 16px"] { font-size: calc(16px * var(--ui-scale, 1)) !important; }
-html[data-device="tablet"] [style*="font-size:17px"],
-html[data-device="tablet"] [style*="font-size: 17px"] { font-size: calc(17px * var(--ui-scale, 1)) !important; }
-
-/* 大屏上正文行高跟着字号一起舒展，避免放大后行与行挤在一起 */
-html[data-device="tablet"] .row-desc,
-html[data-device="tablet"] .row-meta,
-html[data-device="tablet"] .md,
-html[data-device="tablet"] .markdown-body { line-height: 1.6; }

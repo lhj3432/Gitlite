@@ -89,10 +89,6 @@ public class MainActivity extends Activity {
     private void boot(Bundle savedInstanceState) throws Throwable {
         try { Diag.install(this); } catch (Throwable ignored) { }
 
-        // 埋点一：进主界面前跑一遍防护链。
-        // 不通过就直接跳到「强制下载官方版」的页面，这里一行都不往下走。
-        if (!guardPassed()) return;
-
         /* 过了卡点再预热 DNS。
          *
          * 首屏那几个请求都要先解析 api.github.com，运营商 DNS 动辄上百毫秒，
@@ -607,58 +603,6 @@ public class MainActivity extends Activity {
     }
 
     /**
-     * 签名不对时的收场：弹一句人话，然后退出。
-     *
-     * 不写「检测到破解」这种对抗性文案 —— 用户是无辜的，他可能只是
-     * 从某个第三方渠道下到了被改过的包。告诉他去哪儿拿正版就行。
-     */
-    /**
-     * 校验安装包是不是官方签的。不是就把用户送到「只能下载官方版」的提示，
-     * 并且不加载任何内容。
-     *
-     * 本库是未加固版本，没有另一边的五环防护链，只做签名指纹这一道
-     * （这也是最要紧的一道：改任何字节重签名都会露馅）。
-     */
-    private boolean guardPassed() {
-        if (SignCheck.isOfficial(this)) return true;
-        showUnofficialBuild();
-        return false;
-    }
-
-    /**
-     * 签名对不上时的收尾：说清楚发生了什么，给出官方下载地址，然后停住。
-     *
-     * 用对话框而不是跳一个新 Activity —— 本库是未加固版，不想为这一条分支
-     * 再引入一个界面类。效果一样：不加载任何内容，也不给「继续用」的余地
-     * （点遮罩和返回键都退不掉，只有「去下载官方版」这一条路）。
-     */
-    private void showUnofficialBuild() {
-        String actual = SignCheck.signingSha256(this);
-        String shortActual = (actual == null || actual.length() < 16)
-                ? "（读不到）" : actual.substring(0, 16) + "…";
-        try {
-            android.app.AlertDialog d = new android.app.AlertDialog.Builder(this)
-                    .setTitle("不是官方版本")
-                    .setMessage("这个安装包的签名与官方不一致，可能是被别人改过之后重新打包的。\n\n"
-                            + "为了保护你的 GitHub 令牌和账号数据，应用不会继续运行。\n\n"
-                            + "当前签名：" + shortActual + "\n"
-                            + "官方签名：" + SignCheck.officialCertSha256().substring(0, 16) + "…")
-                    .setCancelable(false)
-                    .setPositiveButton("去下载官方版", (dlg, which) -> {
-                        openExternal("https://github.com/lhj3432/Gitlite/releases/tag/v" + BuildConfig.VERSION_NAME);
-                        finish();
-                    })
-                    .setNegativeButton("退出", (dlg, which) -> finish())
-                    .create();
-            d.setCanceledOnTouchOutside(false);
-            d.show();
-        } catch (Throwable t) {
-            com.githublite.app.Diag.caught(com.githublite.app.Diag.NATIVE, t);
-            finish();
-        }
-    }
-
-    /**
      * 进入视频全屏。不接 WebChromeClient 那两个回调的话，点 <video> 的
      * 全屏按钮会毫无反应 —— 因为没人把这块视图挂到窗口上。
      */
@@ -775,11 +719,6 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
-        // 埋点二：从后台切回来再验一次（防运行中被注入替换）
-        if (!SignCheck.isOfficial(this)) {
-            showUnofficialBuild();
-            return;
-        }
         App.sForeground = true;
 
         /* 回到前台时把通知轮询挂上。

@@ -1294,22 +1294,6 @@ public class JsBridge {
         }
     }
 
-    /**
-     * 本机安装包的签名证书指纹（SHA-256，小写），供「设置 → 关于」显示。     *
-     * 让人能自己核对：这个包的签名是不是官方那个。读不到就返回空串 ——
-     * 编一个假的比不显示更有害。
-     */
-    @JavascriptInterface
-    public String certSha256() {
-        try {
-            String s = SignCheck.signingSha256(activity);
-            return s == null ? "" : s;
-        } catch (Throwable t) {
-            Diag.caught(Diag.NATIVE, t);
-            return "";
-        }
-    }
-
     /* ---------------- 错误日志 ---------------- */
 
     /* ---------------- GitHub 通知的后台轮询 ---------------- */
@@ -5428,12 +5412,6 @@ public class JsBridge {
         return freed;
     }
 
-    /** 清除缓存面板里单独清「通道测速缓存」用 */
-    @JavascriptInterface
-    public long clearProbeCache() {
-        return dropProbeCache();
-    }
-
     /**
      * 开始测速：**跑一轮就停**，成绩留在 probeBps 里直到下次开测。
      *
@@ -5878,8 +5856,8 @@ public class JsBridge {
      *  1) **SHA-256** —— 调用方给了期望值就比对，确保装的是
      *     清单里写明的那一份，而不是「版本不对 / 被换掉」的包。
      *
-     *  （本库是未加固版本：官方签名证书那道校验依赖 GitLite 才有的
-     *   SignCheck / 防护链，这里不做。）
+     *  （不做签名证书校验：本库是自建包，签名本来就与官方不同，
+     *   拿官方指纹比对只会把自己挡在门外。）
      *
      * 读文件的顺序很关键：**先问 DownloadManager 要地址**，再退回传进来的
      * content:// 地址。以前只走后者，而后者内部是自己拼公共目录路径 ——
@@ -8022,17 +8000,13 @@ public class JsBridge {
             File stage = stageDir();
             freed += purgeDir(stage, true, 30L * 60 * 1000);
             freed += purgeDir(stage, false, 24L * 60 * 60 * 1000);
-            /* 3) 常规 cacheDir / 外部 cacheDir */
-            long c = bytesOf(activity.getCacheDir());
-            deleteTree(activity.getCacheDir());
-            freed += c;
+            /* 3) 常规 cacheDir / 外部 cacheDir —— 只清内容，**根目录留着**。
+                  以前是连根 deleteTree，清完 cacheDir 本身就不存在了：WebView 正往
+                  里写图片缓存 / 图片代理正在落盘的那一瞬会拿到 NoSuchFileException，
+                  表现是清完之后有几张图忽然不显示。留着根、只删里面的东西没这个口子。 */
+            freed += deleteContents(activity.getCacheDir());
             try {
-                File e = activity.getExternalCacheDir();
-                if (e != null) {
-                    long eb = bytesOf(e);
-                    deleteTree(e);
-                    freed += eb;
-                }
+                freed += deleteContents(activity.getExternalCacheDir());
             } catch (Throwable ignored) { }
         } catch (Throwable ignored) { }
         /* 3.5) 通道测速存档 */
@@ -8048,6 +8022,26 @@ public class JsBridge {
                 } catch (Throwable ignored) { }
             });
         } catch (Throwable ignored) { }
+        return freed;
+    }
+
+    /**
+     * 清空一个目录的**内容**，保留目录本身，返回这次释放的字节数。
+     *
+     * 和 deleteTree 的区别就是这个「保留根」：cacheDir 这种目录在应用活着的
+     * 时候随时有人往里写（WebView 的图片缓存、图片代理的临时文件），
+     * 把根删掉之后下一笔写入会撞上「目录不存在」。
+     */
+    private static long deleteContents(File dir) {
+        if (dir == null || !dir.isDirectory()) return 0;
+        File[] kids = dir.listFiles();
+        if (kids == null) return 0;
+        long freed = 0;
+        for (File k : kids) {
+            long len = bytesOf(k);
+            deleteTree(k);
+            if (!k.exists()) freed += len;
+        }
         return freed;
     }
 

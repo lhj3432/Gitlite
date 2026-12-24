@@ -181,14 +181,12 @@
     "（会保留）": " (kept)",
     "清除接口缓存、页面缓存、译文缓存、搜索历史、图片缓存、安装包副本、下载残留与通道测速缓存。": "Clears API cache, page cache, translation cache, search history, image cache, APK copies, download leftovers and the speed-test cache. ",
     "已清除 ": "Cleared ",
-    "，登录状态与设置已保留": " — you stay signed in and all settings are kept",
     "翻译引擎管理": "Translation engines",
 
     "选一个文件": "Pick a file",
     "按描述或文件名筛选": "Filter by description or file name",
     "没有匹配的 Gist": "No gist matches",
     "通道测速缓存": "Speed-test cache",
-    "通道测速缓存是空的": "Speed-test cache is empty",
     "百度翻译（需填 APP ID 与密钥）": "Baidu Translate (needs APP ID + key)",
     "百度翻译 APP ID": "Baidu APP ID",
     "百度翻译密钥": "Baidu secret key",
@@ -936,7 +934,6 @@
     "筛选仓库…": "Filter repositories…",
     "结束里程碑": "Close milestone",
     "清除": "Clear",
-    "缓存已清除，登录状态与设置已保留": "Cache cleared. Sign-in and all settings are kept.",
     "编辑里程碑": "Edit milestone",
     "网络不可用": "Network unavailable",
     "网络不通，": "Network unreachable, ",
@@ -1244,8 +1241,6 @@
     "同时清除勾选设置": "Also clear my picks",
     "首页挑的仓库、探索页活动的分类勾选。默认保留，勾上才会重置。": "Repos picked for the home page and the activity categories you checked. Kept by default; check this to reset them.",
     "登录状态和所有设置项都会保留（首页仓库选择、活动分类勾选也算设置）。": "Your login and all settings are kept (home repo picks and activity categories count as settings too).",
-    "，勾选设置也已重置": ", and your picks were reset",
-    "缓存已清除，勾选设置也已重置": "Cache cleared, and your picks were reset",
     "读取通知失败：": "Failed to load notifications: ",
     "读取失败：": "Failed to load: ",
     " star 了你的仓库 ": " starred your repo ",
@@ -1514,7 +1509,14 @@
     "将删除 ": "This will delete ",
     "。这一步不可撤销（分支上的提交会变成不可达，除非记得 SHA）。": ". This cannot be undone (commits become unreachable unless you keep the SHA).",
     "无法测速": "Can't measure",
-    "译": "Translated"
+    "译": "Translated",
+    "可清理": "Reclaimable",
+    "保留": "Kept",
+    "清理中…": "Clearing…",
+    "仅显示前": "Showing first",
+    "行": "lines",
+    "没有可清理的内容了": "Nothing left to clear",
+    "这台设备读不到占用明细，清除功能本身不受影响。": "Usage details are not available on this device; clearing still works."
   };
   window.I18N_STRINGS = S;
 })();

@@ -1666,38 +1666,51 @@ var ed = UI.$('#edit', host);
    */
   function clearCacheSheet() {
     var App = window.App;
-    var before = App && App.cacheStats ? App.cacheStats() : null;
     var fmt = (App && App.fmtBytes) ? App.fmtBytes : function (n) { return n + ' B'; };
+    /* 「能清的」和「留着的」分开算：
+       以前把「设置与记录」也算进「当前占用」的合计里，而它**永远不会变**，
+       于是用户清完再看剩余，怎么都对不上账（清得再干净也有那几十 KB）。
+       现在只报两个数：可清理多少、保留多少。 */
+    function split(st) {
+      if (!st) return null;
+      var keep = st.prefs || 0;
+      var reclaim = Math.max(0, (st.total || 0) - keep);
+      return { keep: keep, reclaim: reclaim, st: st };
+    }
 
-    var detail = '';
-    if (before) {
+    function statsHtml(st) {
+      if (!st) {
+        return '<div class="ch-tip" style="margin-top:10px">' +
+          window.I18n.t('这台设备读不到占用明细，清除功能本身不受影响。') + '</div>';
+      }
       var rows = [
-        [window.I18n.t('网页缓存与本地存储'), before.webview || 0],
-        [window.I18n.t('图片与临时文件'), (before.cache || 0) + (before.extCache || 0)],
-        [window.I18n.t('安装包副本'), before.apks || 0],
-        [window.I18n.t('下载残留'), before.stage || 0],
-        [window.I18n.t('设置与记录') + window.I18n.t('（会保留）'), before.prefs || 0]
+        [window.I18n.t('网页缓存与本地存储'), st.webview || 0],
+        [window.I18n.t('图片与临时文件'), (st.cache || 0) + (st.extCache || 0)],
+        [window.I18n.t('安装包副本'), st.apks || 0],
+        [window.I18n.t('下载残留'), st.stage || 0],
+        [window.I18n.t('通道测速缓存'), st.probe || 0]
       ];
-      detail = '<div class="ch-tip" style="margin-top:10px">' +
-        window.I18n.t('当前占用') + '：<b>' + fmt(before.total) + '</b></div>' +
-        '<div class="set-group" style="margin-top:6px">' +
+      var sum = split(st);
+      return '<div class="set-group" style="margin-top:6px">' +
         rows.map(function (r) {
           return '<div class="set-row static" style="padding:9px 12px">' +
             '<span class="k" style="font-size:13px">' + U.esc(r[0]) + '</span>' +
             '<span class="v">' + fmt(r[1]) + '</span></div>';
         }).join('') +
-        /* 通道测速：单独一行 + 单独一个「清」。
-           测速本身不落盘（样本只读进内存算吞吐），这条存档是上一版为了
-           「面板一打开就有数字」留的成绩；现在停测即删，所以通常这里是空，
-           老版本升上来的会显示真实字节数，点「清」立刻归零。 */
         '<div class="set-row static" style="padding:9px 12px">' +
-        '<span class="k" style="font-size:13px">' + window.I18n.t('通道测速缓存') + '</span>' +
-        '<span class="v"><span id="cc-probe-n">' + fmt(before.probe || 0) + '</span>' +
-        (before.probe ? '<button class="btn sm" id="cc-probe" style="margin-left:8px">' +
-          window.I18n.t('清') + '</button>' : '') +
-        '</span></div>' +
-        '</div>';
+        '<span class="k" style="font-size:13px;color:var(--fg-subtle)">' +
+        window.I18n.t('设置与记录') + window.I18n.t('（会保留）') + '</span>' +
+        '<span class="v" style="color:var(--fg-subtle)">' + fmt(sum.keep) + '</span></div>' +
+        '</div>' +
+        '<div class="ch-tip" style="margin-top:8px">' +
+        '<span id="cc-reclaim">' + window.I18n.t('可清理') + ' <b>' + fmt(sum.reclaim) + '</b></span>' +
+        '<span id="cc-keep" style="margin-left:10px;color:var(--fg-subtle)">' +
+        window.I18n.t('保留') + ' ' + fmt(sum.keep) + '</span></div>';
     }
+
+    var before = App && App.cacheStats ? App.cacheStats() : null;
+
+    var detail = '<div id="cc-stats">' + statsHtml(before) + '</div>';
 
     /*
       「勾选类设置」开关：首页挑了哪几个仓库、探索页活动勾了哪几类。
@@ -1718,51 +1731,75 @@ var ed = UI.$('#edit', host);
       icon: 'trash',
       body: '<div style="font-size:13px;line-height:1.6">' +
         window.I18n.t("清除接口缓存、页面缓存、译文缓存、搜索历史、图片缓存、安装包副本、下载残留与通道测速缓存。") +
-        window.I18n.t("登录状态和所有设置项都会保留（首页仓库选择、活动分类勾选也算设置）。") + '</div>' + pickOpt + detail,
+        window.I18n.t("登录状态和所有设置项都会保留（首页仓库选择、活动分类勾选也算设置）。") + '</div>' +
+        pickOpt + detail,
       foot: '<button class="btn" data-no>' + window.I18n.t('取消') + '</button>' +
             '<button class="btn primary" data-yes>' + window.I18n.t('清除') + '</button>',
       onMount: function () {
         var root = document.getElementById('sheet-root');
         var no = root.querySelector('[data-no]');
         var yes = root.querySelector('[data-yes]');
-        var pr = root.querySelector('#cc-probe');
-        if (pr) pr.onclick = function () {
-          var nb = window.NativeBridge;
-          var n = 0;
-          try { n = (nb && typeof nb.clearProbeCache === 'function') ? +nb.clearProbeCache() || 0 : 0; } catch (e) {
-         }
-          var label = root.querySelector('#cc-probe-n');
-          if (label) label.textContent = fmt(0);
-          pr.remove();
-          if (before) before.probe = 0;
-          UI.toast(n > 0 ? window.I18n.t('已清除 ') + fmt(n) : window.I18n.t('通道测速缓存是空的'));
-        };
+        var statsBox = root.querySelector('#cc-stats');
+        var pickRow = root.querySelector('label[for="cc-picks"]');
         if (no) no.onclick = function () { UI.closeSheet(); };
-        if (yes) yes.onclick = function () {
+        if (!yes) return;
+        yes.onclick = function () {
+          if (yes.getAttribute('data-busy') === '1') return;   // 连点两下不再清一遍
           var cb = root.querySelector('#cc-picks');
           var withPicks = !!(cb && cb.checked);
-          UI.closeSheet();
+          yes.setAttribute('data-busy', '1');
+          yes.classList.add('disabled');
+          yes.textContent = window.I18n.t('清理中…');
+          if (no) no.classList.add('disabled');
+
           var res = null;
           try { res = App.clearAllData({ picks: withPicks }); } catch (e) {
          }
-          /* WebView 那部分在 UI 线程异步清，等一拍再读一次，账才对得上 */
+
+          /*
+            清完**不关面板**：先把账目原地刷新成清完的样子，再报一句清了多少。
+            以前是关面板 + 一句「已清除 X」，用户看不到「还剩多少」，
+            也没法确认 WebView 那部分到底有没有降下来。
+
+            WebView 的 HTTP 缓存是在 UI 线程异步清的，紧跟着读会读到旧数字。
+            所以 0.4s 先报一次（数字立刻有反馈），再在 1.2s / 2.4s 各补读一次，
+            只在**确实变小**时改写账目 —— 不掐一个固定时刻去猜。
+          */
+          function settle(st) {
+            if (statsBox && statsBox.isConnected && st) statsBox.innerHTML = statsHtml(st);
+          }
           setTimeout(function () {
-            var after = App && App.cacheStats ? App.cacheStats() : null;
+            var a1 = App && App.cacheStats ? App.cacheStats() : null;
+            settle(a1);
+            if (pickRow) pickRow.remove();      // 勾选设置已重置，这条留着只会误导
             var freed = (res && res.freed) || 0;
-            if (before && after) {
-              var delta = (before.total || 0) - (after.total || 0);
-              if (delta > freed) freed = delta;      // 以实际缩小量为准
+            if (before && a1) {
+              var delta = (before.total || 0) - (a1.total || 0);
+              if (delta > freed) freed = delta;
             }
             if (freed < 0) freed = 0;
-            var tail = withPicks
-              ? window.I18n.t('，勾选设置也已重置')
-              : window.I18n.t('，登录状态与设置已保留');
             UI.toast(freed > 0
-              ? window.I18n.t('已清除 ') + fmt(freed) + tail
-              : (withPicks
-                ? window.I18n.t("缓存已清除，勾选设置也已重置")
-                : window.I18n.t("缓存已清除，登录状态与设置已保留")));
-          }, 900);
+              ? window.I18n.t('已清除 ') + fmt(freed)
+              : window.I18n.t("没有可清理的内容了"));
+            yes.removeAttribute('data-busy');
+            yes.classList.remove('primary');
+            yes.textContent = window.I18n.t('完成');
+            yes.onclick = function () { UI.closeSheet(); };
+            if (no) {
+              /* 清完之后「取消」已经没有意义（再点也是关掉），留一个明确的关闭口 */
+              no.classList.remove('disabled');
+              no.textContent = window.I18n.t('关闭');
+              no.onclick = function () { UI.closeSheet(); };
+            }
+            var last = a1 ? (a1.total || 0) : -1;
+            [800, 1200].forEach(function (d) {
+              setTimeout(function () {
+                var a = App && App.cacheStats ? App.cacheStats() : null;
+                if (!a) return;
+                if (last < 0 || (a.total || 0) < last) { last = a.total || 0; settle(a); }
+              }, d);
+            });
+          }, 400);
         };
       }
     });
@@ -2469,26 +2506,6 @@ var ed = UI.$('#edit', host);
     return v.replace(/^v/i, '') || '1.1.2';
   }
 
-  /**
-   * 本机安装包的签名证书指纹（**完整 64 位**），拿不到就返回空。
-   * 走原生层读 —— 那是系统给的安装包签名，比在 JS 里猜靠谱。
-   * 读不到宁可不显示，也不编一个假的出来。
-   *
-   * 以前这里返回前 16 位 + 省略号，结果和 Release 页显示的完整值
-   * 「看着像两个东西」—— 用户根本没法拿它去比对。现在统一给完整值。
-   */
-  function certSha() {
-    try {
-      if (window.NativeBridge && typeof window.NativeBridge.certSha256 === 'function') {
-        var s = String(window.NativeBridge.certSha256() || '').toLowerCase();
-        if (s.length >= 40) return s;
-      }
-    } catch (e) {
-    }
-    return '';
-  }
-
-  /** 保留旧名，内部几处调用仍指同一个东西 */
 
   /* 原来这里有一组作者信息（QQ 群、项目主页、问题反馈、TIPS 链接）以及
      配套的 openLink / copyText 两个小工具。「关于」页按前面的要求精简成
