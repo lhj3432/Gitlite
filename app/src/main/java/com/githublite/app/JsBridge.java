@@ -3075,7 +3075,9 @@ public class JsBridge {
     private void watchTick() {
         try {
             DownloadManager dm = (DownloadManager) activity.getSystemService(Context.DOWNLOAD_SERVICE);
-            if (dm == null || downloads.isEmpty()) {
+            /* ⚠️ 以前这里只看 downloads：只有接管任务在跑时（换道之后），
+               监控直接退出 —— 速度再烂也没人管。接管任务也在这里判。 */
+            if (dm == null || (downloads.isEmpty() && resumeTasks.isEmpty())) {
                 watching = false;
                 return;
             }
@@ -3192,38 +3194,56 @@ public class JsBridge {
                     t.slowStrikes = 0;
                     continue;
                 }
-                if (now - t.firstDataAt < GRACE_MS) continue;
-                if (++t.slowStrikes >= SLOW_STRIKES) {
-                    /*
-                      ═══ 进度保护 ═══
-
-                      仅仅因为「慢」要换道时，先算一笔账：
-
-                        换道 = 换 URL = DownloadManager 无法续传，
-                               已经下好的部分很可能全部作废。
-
-                      已经下了**过半**、且速度还没低到绝望（还有
-                      KEEP_GOING_SPEED_BPS = 200KB/s 的一半，100KB/s），
-                      那就继续等 —— 重来的代价大概率大于继续等的代价。
-
-                      注意这里用的是 sofar（DownloadManager 报的已下载字节），
-                      不依赖是否接管成功，判据稳定；百分比的分母优先用
-                      DownloadManager 报的总长，没有才退回 HEAD 探到的
-                      expectedBytes —— 两个都没有时算不出百分比，
-                      这时不做保护（宁可换道，也别在一个下不完的通道上死等）。
-                    */
-                    long pct = percentOf(sofar, dmTotal, t.expectedBytes);
-                    if (pct > KEEP_GOING_PERCENT && speed >= KEEP_GOING_SPEED_BPS) {
-                        t.slowStrikes = 0;    // 清零，下个窗口重新观察
-                        continue;
-                    }
-                    /* 走到这里 = 真的因为慢要换道了，这是一次实打实的「慢」 */
+                /* 已经认定「最后一条也慢、不换了」：不再计慢，也不再换道 */
+                if (t.slowGiveUp) continue;
+                /* 判定统一在 slowToSwitch()，三类下载共用同一份阈值 */
+                if (slowToSwitch(now, t.firstDataAt, ++t.slowStrikes,
+                        sofar, dmTotal, t.expectedBytes, speed)) {
                     recordSlowEvent(now);
                     switchChannel(t, "速度太慢");
                 }
             }
+            /*
+              ═══ 接管任务（换道续传）也要判慢 ═══
+
+              ⚠️ 这一段是这次补的。接管任务不在 DownloadManager 里，上面那个
+              循环根本看不到它 —— 所以「换过一次道之后」就再没有任何速度判定：
+              用户看到的是一条 30KB/s 的下载，明明低于阈值，却再也不换道了。
+
+              速度由 ResumeDownloader 的进度回调报上来（t.bps），判据、宽限期、
+              保护线全部和 DownloadManager 那条一致（同一批常量，不另立标准）。
+            */
+            if (!resumeTasks.isEmpty()) {
+                for (Map.Entry<Long, ResumeTask> e
+                        : new ArrayList<>(resumeTasks.entrySet())) {
+                    ResumeTask rt = e.getValue();
+                    if (!rt.running || rt.slowGiveUp) continue;
+                    if (rt.done <= 0) continue;         /* 还没出首字节：建连期不算慢 */
+                    long rnow = System.currentTimeMillis();
+                    if (rt.firstDataAt == 0) rt.firstDataAt = rnow;
+                    if (rt.bps >= MIN_SPEED_BPS) { rt.slowStrikes = 0; continue; }
+                    if (!slowToSwitch(rnow, rt.firstDataAt, ++rt.slowStrikes,
+                            rt.done, rt.total, -1, rt.bps)) continue;
+                    DlTask owner = rt.owner;
+                    if (owner == null || owner.idx + 1 >= owner.urls.size()) {
+                        /* 没有下一条了：安静地下完，别把还能下完的文件掐死 */
+                        rt.slowGiveUp = true;
+                        Diag.n(Diag.ALGO, "接管的最后一条通道也慢：停止换道，继续下载 · "
+                                + rt.filename);
+                        continue;
+                    }
+                    recordSlowEvent(rnow);
+                    Diag.n(Diag.ALGO, "接管任务速度太慢：换下一条 · " + rt.filename
+                            + " · " + (rt.bps / 1024) + "KB/s");
+                    rt.running = false;
+                    ResumeDownloader.Handle h = rt.handle;
+                    if (h != null) h.cancel();
+                    resumeTasks.remove(rt.id);
+                    resumeTakeoverFailed(rt, "速度太慢");
+                }
+            }
         } catch (Throwable ignored) { }
-        if (downloads.isEmpty()) {
+        if (downloads.isEmpty() && resumeTasks.isEmpty()) {
             watching = false;
             return;
         }
@@ -3448,13 +3468,44 @@ public class JsBridge {
      * 以及所有通道都走完了（那条长提示见下面 first 分支）。
      */
     private void switchChannel(DlTask t, String why, long bytes, boolean quiet) {
+        switchChannel(t, why, bytes, quiet, false);
+    }
+
+    /**
+     * @param wrap true = 到末尾就**回绕到第一条**（手动换道用）。
+     *
+     * 为什么手动要回绕、自动不回绕：
+     *   自动换道是「这条不行换下一条」，一条不剩就是真失败，绕回去只是把
+     *   刚失败的路再走一遍；而手动是用户自己的判断（「这条现在不快，换一条
+     *   试试」），停在最后一条时他想要的显然是「从头再走一圈」，不是按钮消失。
+     */
+    private void switchChannel(DlTask t, String why, long bytes, boolean quiet, boolean wrap) {
         DownloadManager dm = (DownloadManager) activity.getSystemService(Context.DOWNLOAD_SERVICE);
         /* ── 先把「已经拿到多少字节」问出来，再摘掉这个下载 ──
            摘掉之后 DownloadManager 就查不到了，顺序不能反。 */
         long got = bytes > 0 ? bytes : queryBytesSoFar(dm, t.id);
         if (got < 0) got = 0;
 
+        if (wrap && t.idx + 1 >= t.urls.size()) {
+            /* 手动换道：回绕。idx 先退一格，下面的 idx++ 会把它变回 0 */
+            Diag.n(Diag.ALGO, "手动换道：已到最后一条，回到第一条重走");
+            t.idx = -1;
+        }
         if (t.idx + 1 >= t.urls.size()) {
+            /*
+              慢到最后一条通道：不再换，也不再报失败 —— 让它安静下完。
+
+              ⚠️ 以前这里直接当「所有通道都试过了」处理：一个已经下了六成、
+              只是慢的文件，会因为「慢」被掐死在最后一条通道上。慢不是失败，
+              没有别的路可走时，用户的期望是「慢就慢吧，下完就行」。
+            */
+            if (!wrap && "速度太慢".equals(why) && !t.slowGiveUp) {
+                t.slowGiveUp = true;
+                t.slowStrikes = 0;
+                Diag.n(Diag.ALGO, "最后一条通道也慢：停止换道，继续下载 · "
+                        + t.filename + " · " + t.channel());
+                return;
+            }
             if (dm != null && t.id > 0) {
                 try { dm.remove(t.id); } catch (Throwable ignored) { }
                 downloads.remove(t.id);
@@ -3475,6 +3526,7 @@ public class JsBridge {
         Diag.n(Diag.ALGO, "下载换道：" + t.channel() + " → 下一条（共 " + t.urls.size() + " 条）");
         t.idx++;
         t.slowStrikes = 0;
+        t.slowGiveUp = false;          /* 换了新通道，慢判定重新上岗 */
         /*
           换到新通道，两个时间戳必须一起归零：
             firstDataAt 不清零 → 新通道一上来就被当成「早就出过数据」，
@@ -3909,6 +3961,11 @@ public class JsBridge {
                 if (len > 0) st.total = len;
             }
             long lastTick = 0;
+            /* 慢判定的采样状态（这条通道内有效，换通道就重置）：
+                 spAt/spBytes —— 上一次采样的时刻与字节数，算「这一秒多少」
+                 firstAt      —— 出首字节的时刻，宽限期从这里起算 */
+            long spAt = 0, spBytes = 0, firstAt = 0;
+            int strikes = 0;
             try (java.io.InputStream in = c.getInputStream();
                  java.io.OutputStream fos = new java.io.FileOutputStream(out)) {
                 byte[] buf = new byte[64 * 1024];
@@ -3923,8 +3980,38 @@ public class JsBridge {
                     if (total > 2L * 1024 * 1024 * 1024) throw new java.io.IOException("文件超过 2GB");
                     if (st != null) {
                         long now = System.currentTimeMillis();
-                        /* 节流：每 200ms 刷一次就够前端 800ms 的轮询看，写太密没意义 */
+                        /* 节流：每 200ms 刷一次就够前端 1 秒的轮询看，写太密没意义 */
                         if (now - lastTick > 200) { st.done = total; lastTick = now; }
+                        /* ── 慢判定 ──
+                           ⚠️ 这一段以前没有：流式下载只管「连不上 / 报错」，速度再烂
+                           也一路下到底。GitHub 的 Release 附件走的正是这条路，
+                           所以用户在下载管理里看到的「速度太低却一直不换道」就是它。 */
+                        if (firstAt == 0) {
+                            firstAt = now;
+                            spAt = now;
+                            spBytes = total;
+                        } else if (now - spAt >= 1_000) {
+                            long sp = (total - spBytes) * 1000L / (now - spAt);
+                            st.bps = sp;
+                            spAt = now;
+                            spBytes = total;
+                            if (sp >= MIN_SPEED_BPS) {
+                                strikes = 0;
+                            } else if (!st.slowGiveUp && slowToSwitch(now, firstAt,
+                                    ++strikes, total, st.total, -1, sp)) {
+                                if (st.candIdx + 1 >= st.candCount) {
+                                    /* 没有下一条可换：别掐死还能下完的文件 */
+                                    st.slowGiveUp = true;
+                                    Diag.n(Diag.ALGO, "流式下载的最后一条通道也慢：继续下载 · "
+                                            + st.filename + " · " + (sp / 1024) + "KB/s");
+                                } else {
+                                    Diag.n(Diag.ALGO, "流式下载速度太慢：换下一条 · "
+                                            + st.filename + " · " + st.channel
+                                            + " · " + (sp / 1024) + "KB/s");
+                                    throw new java.io.IOException("速度太慢");
+                                }
+                            }
+                        }
                     }
                 }
                 fos.flush();
@@ -4010,6 +4097,7 @@ public class JsBridge {
             }
             st.candIdx = ci;
             st.switchReq = false;
+            st.slowGiveUp = false;      /* 新通道，慢判定重新上岗 */
             st.channel = DownloadChannels.DIRECT.equals(DownloadChannels.channelKey(cand))
                     ? "直连" : DownloadChannels.channelKey(cand);
             st.done = 0;
@@ -4026,6 +4114,14 @@ public class JsBridge {
                    还是被 disconnect() 打断的 read，都按「手动更换」记账，
                    别让「连接已关闭」这种内部异常名出现在用户眼前。 */
                 if (st.switchReq) reason = "已手动更换通道";
+                /* 已经在最后一条上手动换道：回绕到第一条（只绕一圈，
+                   下一次再点才再绕 —— 靠 wrapReq 一次性消费，不会自己转圈）。 */
+                if (st.wrapReq) {
+                    st.wrapReq = false;
+                    st.switchReq = false;
+                    ci = -1;                 /* for 的 ci++ 会把它变回 0 */
+                    continue;
+                }
                 continue;
             }
             if (n <= 0) { reason = "内容是空的"; continue; }
@@ -4380,8 +4476,14 @@ public class JsBridge {
         volatile boolean canceled = false;
         /** 正在用第几条候选（与 candCount 一起判「还有没有下一条」） */
         volatile int candIdx = 0;
+        /** 读循环里算出来的实时速度（慢判定用；展示走 meter） */
+        volatile long bps = 0;
         /** 用户点了「更换通道」：读循环看到就中断，交给候选循环换下一条 */
         volatile boolean switchReq = false;
+        /** 手动换道时已经在最后一条：下一轮从第一条重新开始（由读循环处理） */
+        volatile boolean wrapReq = false;
+        /** 慢判定放弃（最后一条也慢）：继续下，别再抛异常把活着的下载掐死 */
+        volatile boolean slowGiveUp = false;
         /**
          * 当前这条通道正在用的连接。
          *
@@ -4400,7 +4502,8 @@ public class JsBridge {
         }
 
         boolean canSwitch() {
-            return candIdx + 1 < candCount;
+            /* 最后一条也显示：点了回绕到第一条（见 switch 分支里的 wrapReq） */
+            return candCount > 1;
         }
     }
 
@@ -4423,6 +4526,12 @@ public class JsBridge {
         volatile long bps = 0;
         volatile boolean running = true;
         volatile ResumeDownloader.Handle handle;
+        /* ── 慢判定（接管任务也要判，见 watchTick 里的第二段）──
+           以前这里没有这几个字段：接管一旦跑起来，速度再烂也没人管，
+           用户看到的就是「换过一次道之后就再也不换了，一直几十 KB/s」。 */
+        volatile long firstDataAt = 0;
+        volatile int slowStrikes = 0;
+        volatile boolean slowGiveUp = false;
 
         /**
          * 发起这次接管的原任务。接管自己失败时要用它**接着走剩下的通道** ——
@@ -4466,12 +4575,26 @@ public class JsBridge {
         long lastBytes = 0;
         long lastAt = 0;
         int slowStrikes = 0;
+        /**
+         * 慢判定彻底放弃了。
+         *
+         * 只在「慢、而后面已经没有别的通道」时置位：这时换道换不出新东西，
+         * 报失败又等于把一个还能下完的文件掐死 —— 安静地下完才是对的。
+         * 手动换道不受它影响，用户想折腾仍可循环。
+         */
+        volatile boolean slowGiveUp = false;
+
         /** 给下载管理页算实时速度用（DownloadManager 本身不报速度） */
         final SpeedMeter meter = new SpeedMeter();
 
-        /** 还有下一条通道可换吗（换道中当然不算 —— 那时正在换） */
+        /**
+         * 能不能手动换道：只要不止一条通道就行。
+         *
+         * ⚠️ 以前这里是「还有下一条」，于是停在最后一条时按钮直接不显示 ——
+         * 用户看到的是「想换却没得换」。现在最后一条也显示，点了**回绕到第一条**。
+         */
         boolean canSwitch() {
-            return !switching && idx + 1 < urls.size();
+            return urls.size() > 1;
         }
         /**
          * 第一个字节到达的时刻，0 = 还没出过数据。
@@ -5705,8 +5828,9 @@ public class JsBridge {
                 o.put("sofar", t.done);
                 o.put("total", t.total);
                 o.put("speed", t.bps);
-                /* 接管任务能不能手动换道，取决于它背后的原任务还有没有下一条 */
-                o.put("sw", (t.owner != null && t.owner.idx + 1 < t.owner.urls.size()) ? 1 : 0);
+                /* 接管任务能不能手动换道：只要原任务不止一条通道就行
+                   （最后一条也显示，点了回绕到第一条） */
+                o.put("sw", (t.owner != null && t.owner.urls.size() > 1) ? 1 : 0);
                 arr.put(o);
             }
 
@@ -5943,6 +6067,46 @@ public class JsBridge {
         if (total <= 0 || done <= 0) return -1;
         if (done >= total) return 100;
         return done * 100L / total;
+    }
+
+    /**
+     * 「这条通道慢到该换了吗」—— **三类下载共用这一份判定**。
+     *
+     * <p>为什么要提出来：DownloadManager 任务、换道接管任务、自写流式下载是三条
+     * 独立的执行路径，慢判定的阈值原本只写在 DownloadManager 那条里。于是
+     * 「换过一次道」之后（转成接管）或 GitHub 附件那条路（走流式）就再没有速度
+     * 判定 —— 用户看到一条 30KB/s 的下载，明明低于阈值却永远不换道。
+     * 现在三处都调这里，阈值改一次三处同时生效。
+     *
+     * @param now          当前时刻
+     * @param firstDataAt  这条通道出首字节的时刻（0 = 还没出过，建连期不算慢）
+     * @param strikes      含本拍在内的连续慢拍数，由调用方自增
+     * @param done         已下字节（算进度保护用）
+     * @param total        本次响应的总长（≤0 表示不知道）
+     * @param expected     兜底总长（发车前 HEAD 探的，≤0 表示没探到）
+     * @param speed        这一拍的速度（字节/秒）
+     */
+    private static boolean slowToSwitch(long now, long firstDataAt, int strikes,
+                                        long done, long total, long expected, long speed) {
+        if (firstDataAt <= 0) return false;                  /* 还没出首字节：在建连，不是慢 */
+        if (speed >= MIN_SPEED_BPS) return false;
+        if (now - firstDataAt < GRACE_MS) return false;       /* 宽限期内不判 */
+        if (strikes < SLOW_STRIKES) return false;
+
+        /*
+          ═══ 进度保护 ═══
+
+          仅仅因为「慢」要换道时，先算一笔账：换道 = 换 URL = 已经下好的部分
+          很可能作废（DownloadManager 续不了，接管也未必成）。所以已经下了
+          **过半**、且速度还没低到绝望（KEEP_GOING_SPEED_BPS = 100KB/s），
+          就继续等 —— 重来的代价大概率大于继续等的代价。
+
+          百分比算不出来（服务端不给总长）时不做保护：宁可换道，
+          也别在一个下不完的通道上死等。
+        */
+        long pct = percentOf(done, total, expected);
+        if (pct > KEEP_GOING_PERCENT && speed >= KEEP_GOING_SPEED_BPS) return false;
+        return true;
     }
 
     /* 换道预检的探测超时常量已删 —— 那次探测本身已经去掉，
@@ -7255,14 +7419,16 @@ public class JsBridge {
                     StreamTask st = streamTasks.get(id);
                     if (st != null) {
                         if (!st.canSwitch()) {
-                            toast("已经没有别的通道了");
+                            toast("只有这一条通道可走");
                             return;
                         }
                         /* 只置标志：读循环下一拍（64KB 一块）就会中断，
                            候选循环接着换下一条 —— 和「连不上」同一条路。
+                           已经是最后一条就顺手置回绕标志，读循环会绕回第一条。
                            连接上再补一下 disconnect：通道真卡死时 read 会一直
                            等到超时，不打断的话点了像没反应。 */
                         st.switchReq = true;
+                        if (st.candIdx + 1 >= st.candCount) st.wrapReq = true;
                         java.net.HttpURLConnection cc = st.conn;
                         if (cc != null) { try { cc.disconnect(); } catch (Throwable ignored) { } }
                         toast("正在更换通道…");
@@ -7271,13 +7437,15 @@ public class JsBridge {
                     ResumeTask rt = resumeTasks.get(id);
                     if (rt != null) {
                         DlTask owner = rt.owner;
-                        if (owner == null || owner.idx + 1 >= owner.urls.size()) {
-                            toast("已经没有别的通道了");
+                        if (owner == null || owner.urls.size() < 2) {
+                            toast("只有这一条通道可走");
                             return;
                         }
                         /* 接管任务没有自己的候选表：掐掉它，交给原任务接着换下一条。
+                           已经是最后一条就把指针退到 -1，下面的 idx++ 会绕回 0。
                            和监听器里的收尾同一个顺序（先摘表再交接），
                            否则这条任务会在表里留一个 running=false 的空壳。 */
+                        if (owner.idx + 1 >= owner.urls.size()) owner.idx = -1;
                         rt.running = false;
                         ResumeDownloader.Handle h = rt.handle;
                         if (h != null) h.cancel();
@@ -7291,7 +7459,7 @@ public class JsBridge {
                 if (t == null) return;
                 if (t.switching) { toast("正在更换通道…"); return; }
                 if (!t.canSwitch()) {
-                    toast("已经没有别的通道了");
+                    toast("只有这一条通道可走");
                     return;
                 }
                 toast("正在更换通道…");
@@ -7299,7 +7467,8 @@ public class JsBridge {
                    否则 watchTick（1 秒一拍）可能在这中间也判一次「慢」，
                    两边各 idx++ 一次 —— 一条通道被跳过，甚至跳到不存在的下标。 */
                 t.switching = true;
-                pool.execute(() -> switchChannel(t, "手动换道"));
+                /* wrap=true：停在最后一条时回绕到第一条重走 */
+                pool.execute(() -> switchChannel(t, "手动换道", -1, false, true));
                 return;
             }
             if ("cancel".equals(act)) {
