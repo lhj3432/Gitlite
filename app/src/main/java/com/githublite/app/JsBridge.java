@@ -293,6 +293,7 @@ public class JsBridge {
         refreshDlRoot();   /* 自定义下载位置：进程启动即读入用户设定，留空=默认 Download/GitLite */
         refreshDlTuning(); /* 换道阈值（下载设置面板可调），进程启动即读入 */
         ensureChannelsLoaded();   /* 用户改过的通道清单（增删改）在这里恢复 */
+        pruneLegacyDlPrefs();     /* 已删机制留下的旧存档，启动时清掉 */
         this.webView = webView;
         watchDownloads();
     }
@@ -4099,8 +4100,10 @@ public class JsBridge {
             st.candIdx = ci;
             st.switchReq = false;
             st.slowGiveUp = false;      /* 新通道，慢判定重新上岗 */
-            st.channel = DownloadChannels.DIRECT.equals(DownloadChannels.channelKey(cand))
-                    ? "直连" : DownloadChannels.channelKey(cand);
+            /* 显示名，不是前缀地址 —— channelKey() 给的是
+               "https://gh-proxy.at9.net/" 这种拼接口子，直接印在下载
+               列表里就是一行 URL，用户认不出「这是哪条通道」。 */
+            st.channel = DownloadChannels.channelName(cand);
             st.done = 0;
             st.total = -1;
             st.meter.reset();          /* 换了一条通道，速度从头算，别把上一条的余温接着显示 */
@@ -4161,8 +4164,9 @@ public class JsBridge {
             if (!moved) { reason = "落盘失败（存储空间或权限）"; continue; }
             final String fSaved = (outName[0] == null || outName[0].isEmpty()) ? safeName(name) : outName[0];
             final long fBytes = n;
-            final String fChannel = DownloadChannels.DIRECT.equals(DownloadChannels.channelKey(cand))
-                    ? "直连" : DownloadChannels.channelKey(cand);
+            /* 存显示名：这条记录将来任何地方回显时，用户看到的都该是
+               「加速4」而不是 https://gh-proxy.at9.net/ */
+            final String fChannel = DownloadChannels.channelName(cand);
             final boolean fInstall = willInstall;
             activity.runOnUiThread(() -> {
                 try {
@@ -5016,31 +5020,6 @@ public class JsBridge {
      */
     /** 是否在持续测速中（面板开着 = true） */
     private volatile boolean probing = false;
-    /**
-     * 各通道连续失败次数。
-     *
-     * 通道从 10 扩到 24 之后，死链会明显变多。如果每轮都在这些死链上
-     * 完整等一遍超时，一轮能拖到一分钟以上 —— 用户点开面板半天看不到
-     * 结果，体验直接崩掉。
-     *
-     * 所以连续失败达到阈值就让这条「休眠」几轮：休眠期间直接标成不可用
-     * 并跳过，不发起连接。冷却结束后再给它一次机会（免费镜像随时可能
-     * 复活，不能永久拉黑）。
-     */
-    private final java.util.Map<String, Integer> probeFails =
-            new java.util.HashMap<>();
-    /** 连续失败几次进入休眠 */
-    private static final int PROBE_FAIL_MAX = 2;
-    /** 休眠几轮 */
-    private static final int PROBE_COOL_ROUNDS = 3;
-    /** 通道 key -> 还剩几轮休眠 */
-    private final java.util.Map<String, Integer> probeCool =
-            new java.util.HashMap<>();
-    /** 两轮测速之间的间隔（毫秒） */
-    private static final int PROBE_GAP_MS = 1_500;
-    /** 测速循环用的主线程 Handler */
-    private final android.os.Handler probeHandler =
-            new android.os.Handler(android.os.Looper.getMainLooper());
     private final java.util.concurrent.ExecutorService probePool =
             java.util.concurrent.Executors.newFixedThreadPool(8);
 
@@ -5167,9 +5146,26 @@ public class JsBridge {
                 if (!DownloadChannels.validPrefix(p)) continue;
                 String id = o.optString("id", "");
                 if (id.isEmpty()) id = p;
-                String label = o.optString("label", "");
-                if (label.isEmpty()) label = hostOf(p);
                 boolean builtin = o.optBoolean("builtin", false);
+                /*
+                  名字必须是人能认的「哪条通道」，不能是一段地址。
+
+                  老存档里的 label 有两种坏法：
+                    · 空 —— 早期版本根本没存名字，只在界面上按下标拼「加速N」，
+                      存档里就没有这一栏；
+                    · 直接就是域名 —— 上一版的兜底是 hostOf(prefix)，
+                      于是「加速4」在存档里被写成了 gh-proxy.at9.net。
+                  两种落到下载列表里都是一行 URL，用户认不出是哪条路。
+
+                  所以这里按来源分开处理：内置条目一律用**出厂清单里的名字**
+                  （顺带让以后改名也能跟着走），用户自建且没名字（或名字就是
+                  域名）的给一个序号名。
+                */
+                String label = o.optString("label", "").trim();
+                String factory = builtin ? DownloadChannels.builtinLabelOf(p) : null;
+                if (label.isEmpty() || label.equalsIgnoreCase(hostOf(p))) {
+                    label = factory != null ? factory : autoChannelLabel(l);
+                }
                 /*
                   内置通道被新版「下架」的，升级后就该跟着消失。
 
@@ -5228,6 +5224,24 @@ public class JsBridge {
         return out.toString();
     }
 
+    /**
+     * 自建通道没填名字时的序号名：「自建通道 1」……
+     *
+     * <p>以前用域名兜底（hostOf），结果下载列表里显示的是一行地址，
+     * 用户认不出「这是哪条通道」。名字是给人看的，地址只该出现在编辑面板里。
+     */
+    private String autoChannelLabel(java.util.List<DownloadChannels.Ch> list) {
+        for (int n = 1; n < 999; n++) {
+            String cand = "自建通道 " + n;
+            boolean used = false;
+            for (DownloadChannels.Ch c : list) {
+                if (cand.equals(c.label)) { used = true; break; }
+            }
+            if (!used) return cand;
+        }
+        return "自建通道";
+    }
+
     /** 新增一条通道；成功返回 true。地址非法 / 已存在都算失败。 */
     @JavascriptInterface
     public boolean channelAdd(String prefix, String label) {
@@ -5239,7 +5253,7 @@ public class JsBridge {
             if (p.equalsIgnoreCase(c.prefix)) return false;   // 同一条路不重复加
         }
         String name = label == null ? "" : label.trim();
-        if (name.isEmpty()) name = hostOf(p);
+        if (name.isEmpty() || name.equalsIgnoreCase(hostOf(p))) name = autoChannelLabel(l);
         if (name.length() > 24) name = name.substring(0, 24);
         l.add(new DownloadChannels.Ch(DownloadChannels.newId(), name, p, false, true));
         DownloadChannels.setList(l);
@@ -5263,7 +5277,7 @@ public class JsBridge {
         }
         if (at < 0) return false;
         String name = label == null ? "" : label.trim();
-        if (name.isEmpty()) name = hostOf(p);
+        if (name.isEmpty() || name.equalsIgnoreCase(hostOf(p))) name = autoChannelLabel(l);
         if (name.length() > 24) name = name.substring(0, 24);
         DownloadChannels.Ch old = l.get(at);
         l.set(at, new DownloadChannels.Ch(old.id, name, p, old.builtin, old.verified));
@@ -5273,13 +5287,11 @@ public class JsBridge {
            拿着上一个地址的速度给新地址打分 */
         synchronized (probeLock) {
             probeBps.remove(id);
-            probeCool.remove(id);
-            probeFails.remove(id);
         }
         return true;
     }
 
-    /** 删一条通道；删的正好是当前选中的那条就把选择清回自动 */
+    /** 删一条通道（清单至少要留一条） */
     @JavascriptInterface
     public boolean channelRemove(String id) {
         ensureChannelsLoaded();
@@ -5297,8 +5309,6 @@ public class JsBridge {
         saveChannels();
         synchronized (probeLock) {
             probeBps.remove(id);
-            probeCool.remove(id);
-            probeFails.remove(id);
         }
         return true;
     }
@@ -5310,8 +5320,6 @@ public class JsBridge {
         try { dlPrefs().edit().remove(KEY_CH_LIST).apply(); } catch (Throwable ignored) { }
         synchronized (probeLock) {
             probeBps.clear();
-            probeCool.clear();
-            probeFails.clear();
         }
     }
 
@@ -5327,6 +5335,33 @@ public class JsBridge {
      */
     private static final String SP_PROBE_AT = "probe_at";
     private static final String SP_PROBE_VAL = "probe_val";
+
+    /**
+     * 清掉**已经不存在对应功能**的旧存档。
+     *
+     * <p>机制删了、界面删了，存档还躺在 prefs 里，就是一条条「谁也读不到、
+     * 谁也改不了」的死数据：占着位置，翻 SharedPreferences 时还会误导后来的人
+     * 以为这功能还在。所以启动时按名删一次（幂等，删不到就算了）。
+     *
+     * <p>要删的键：
+     * <ul>
+     *   <li>{@code ch_pref} —— 手动锁定通道。选择功能已移除：留着它也没人读，
+     *       万一哪天有人把读的代码加回来，就会把下载钉死在一条早已下架的路上。</li>
+     *   <li>{@code dl_policy} —— 通道策略三档（镜像优先 / 官方优先 / 只走官方），
+     *       候选顺序已固定为「直连打头、镜像兜底」。</li>
+     * </ul>
+     */
+    private void pruneLegacyDlPrefs() {
+        try {
+            android.content.SharedPreferences sp =
+                    activity.getSharedPreferences(PREF_DL, Context.MODE_PRIVATE);
+            android.content.SharedPreferences.Editor ed = sp.edit();
+            boolean any = false;
+            if (sp.contains("ch_pref")) { ed.remove("ch_pref"); any = true; }
+            if (sp.contains("dl_policy")) { ed.remove("dl_policy"); any = true; }
+            if (any) ed.apply();
+        } catch (Throwable ignored) { }
+    }
 
     /** 存档当前占多少字节（键名 + 值，与 prefs 文件里的实际占位同量级） */
     private long probeCacheBytes() {
@@ -5360,35 +5395,29 @@ public class JsBridge {
     }
 
     /**
-     * 开启**持续**测速：跑完一轮自动接着跑下一轮，速度数字一直在跳。
+     * 开始测速：**跑一轮就停**，成绩留在 probeBps 里直到下次开测。
      *
-     * 用户要的是「实时数据」—— 面板开着就一直在测，能看到各通道此刻的
-     * 快慢，而不是测一次定终身。所以这里不是测完即止，而是循环。
+     * <p>原来是一轮接一轮地循环（「面板开着就一直在测」）。实测下来这套
+     * 循环的体验是反的：每开一轮就得把上一轮的数字作废重来，面板上一直在
+     * 「测量中 → 出数 → 又测量中」地跳，用户反而抓不住「到底多快」。
+     * 现在改成：开测（开面板 / 点「重新测速」）时清空旧成绩、跑一轮，
+     * 跑完就停，数字原地不动 —— 想再量一次就自己点「重新测速」。
      *
-     * 必须调 stopChannelProbe() 收摊，否则面板关了线程还在跑（费电、费流量）。
+     * <p>面板关闭时仍要调 stopChannelProbe() 收摊：把成绩存档一并清掉。
      */
     @JavascriptInterface
     public void startChannelProbe() {
         synchronized (probeLock) {
             probing = true;
-            /* 用户主动打开面板：清空休眠，给所有通道一次机会。
-               冷却只是为了避免死链拖慢轮询，不该拦着用户主动测。 */
-            probeCool.clear();
-            probeFails.clear();
-            /*
-              ⚠️ 这里**不要清空** probeBps。
-
-              清空的话每轮一开始所有通道都变回「测量中」，界面整片闪一下
-              再逐个出数字 —— 看着像卡了，也不是「实时」该有的样子。
-              保留上一轮的值，新结果回来时逐个替换，数字直接跳变，
-              这才是持续刷新。只有第一次打开（本来就没值）才会显示
-              「测量中」。
-            */
+            /* 开测即重置：旧成绩全部作废，界面回到「测量中」，再逐个出数。
+               只在「开测」这一下清 —— 跑完不再自动接下一轮，所以一轮的
+               成绩会稳稳留在原地，不会自己刷回去。 */
+            probeBps.clear();
         }
         runProbeRound();
     }
 
-    /** 停止持续测速。面板关闭时必须调 */
+    /** 停止测速（面板关闭时必须调）：只收状态并清成绩存档 */
     @JavascriptInterface
     public void stopChannelProbe() {
         synchronized (probeLock) {
@@ -5398,7 +5427,6 @@ public class JsBridge {
         dropProbeCache();
     }
 
-    /** 跑一轮：11 条通道并发，全部回来后如果还在「持续」就自动接下一轮 */
     /**
      * 选一个**确实存在**的测速靶标。
      *
@@ -5449,32 +5477,8 @@ public class JsBridge {
                       并发线程池形同虚设，一轮要跑好几分钟。
                       只在更新结果那一小段加锁。
                     */
-                    boolean sleep = false;
-                    synchronized (probeLock) {
-                        Integer cool = probeCool.get(k);
-                        if (cool != null && cool > 0) {
-                            /* 休眠中：直接判不可用，不发起连接。
-                               省下的正是「等一个死链超时」的那几秒。 */
-                            probeCool.put(k, cool - 1);
-                            sleep = true;
-                        }
-                    }
-                    long bps = sleep ? -1 : measureChannel(k, asset);
-                    synchronized (probeLock) {
-                        if (!sleep) {
-                            if (bps < 0) {
-                                int f = (probeFails.get(k) == null ? 0 : probeFails.get(k)) + 1;
-                                probeFails.put(k, f);
-                                if (f >= PROBE_FAIL_MAX) {
-                                    probeCool.put(k, PROBE_COOL_ROUNDS);
-                                    probeFails.put(k, 0);
-                                }
-                            } else {
-                                probeFails.put(k, 0);   // 活了就清零
-                            }
-                        }
-                        probeBps.put(k, bps);
-                    }
+                    long bps = measureChannel(k, asset);
+                    synchronized (probeLock) { probeBps.put(k, bps); }
                     /* 全部跑完才落盘：写一半的结果没意义，而且下次读进来
                        会缺几条，面板上就又出现「测量中」。 */
                     if (left.decrementAndGet() != 0) return;
@@ -5492,18 +5496,9 @@ public class JsBridge {
                         }
                     }
                     probeTargetOk = anyBytes;
-                    boolean goon;
-                    synchronized (probeLock) { goon = probing; }
-                    if (!goon) return;
-                    /* 两轮之间喘口气：既避免把镜像打得太狠（都是免费服务），
-                       也让用户有时间看清上一轮的数字。 */
-                    probeHandler.postDelayed(new Runnable() {
-                        @Override public void run() {
-                            boolean goon2;
-                            synchronized (probeLock) { goon2 = probing; }
-                            if (goon2) runProbeRound();
-                        }
-                    }, PROBE_GAP_MS);
+                    /* 一轮跑完就收工：不再排下一轮。成绩留在 probeBps 里给
+                       面板读，直到用户点「重新测速」或关面板才作废。 */
+                    synchronized (probeLock) { probing = false; }
                 }
             });
         }

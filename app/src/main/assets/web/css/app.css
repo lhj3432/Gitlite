@@ -2529,6 +2529,9 @@ input[type="search"]::-webkit-search-decoration { -webkit-appearance: none; disp
   min-width: 76px; justify-content: flex-end; }
 .ch-speed.ok { color: var(--fg); font-weight: 600; }
 .ch-speed.bad { color: var(--fg-subtle, var(--fg-muted)); opacity: .7; }
+/* 「不可用」但在这一轮里还没有任何通道读出数据：先按红色报，别让一整屏
+   灰字把「可能根本没通」这件事糊过去。一旦有一条测出数据就退回上面的灰。 */
+.ch-speed.bad.dead { color: var(--danger); opacity: 1; }
 /* 下载管理页里的「下载通道」入口行 */
 .ch-open { align-items: center; gap: 8px; cursor: pointer; }
 

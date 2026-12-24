@@ -146,7 +146,10 @@
        原生没给（旧任务 / 刚发车还没采到样）就整段不显示，不占位不显示假数字。 */
     var sp = U.speed(t.speed);
     if (sp) desc += ' · ' + sp;
-    if (t.ch) desc += ' · ' + t.ch;
+    /* 通道名（「云析通道」「加速4」「自建通道 1」）。原生侧保证给的是名字，
+       万一是旧任务留下的地址（老存档里的兜底值），宁可不显示，
+       也别在列表里甩一行 https://… 让用户猜这是哪条路。 */
+    if (t.ch && !/^https?:\/\//i.test(t.ch)) desc += ' · ' + t.ch;
     var paused = t.status === STATUS_PAUSED;
     var failed = t.status === STATUS_FAILED;
     if (paused) desc += window.I18n.t(" · 等待网络");

@@ -512,7 +512,7 @@
       var NB = window.NativeBridge;
       if (!NB) return;
 
-      /* 先抓一份当前已知成绩（预热过的），面板首帧就有数字 */
+      /* 先抓一份上一轮的成绩（原生在开测时会清掉它），面板首帧就有数字可看 */
       var cached = {};
       try {
         (JSON.parse(NB.channelProbe() || '[]') || []).forEach(function (r) {
@@ -534,29 +534,25 @@
           · Esc 键：UI.sheet 内部已监听
           · 点遮罩 / ✕：都是标准行为
           · 外观与「翻译」等其它设置弹窗完全一致
-
-        这是修根子，不是给 handleBack 再补一条特判 —— 那个做法在扫码
-        浮层上用过一次，结果每加一个自造浮层就得补一次，迟早漏。
       */
       var timer = null;
-      /* 速度格式化统一在 U.speed（下载管理页也用那一份）——
-         以前这里自己写了一套，两处小数位/取整规则迟早走岔。 */
+      /* 速度格式化统一在 U.speed（下载管理页也用那一份） */
       function fmtBps(bps) { return U.speed(bps); }
 
       UI.sheet({
         title: window.I18n.t('下载通道测速'),
         icon: 'pulse',
         body:
-          '<div class="ch-tip">' + window.I18n.t('面板开着就一直在测，下面的速度是此刻的实测值，') +
-          window.I18n.t("每轮都会刷新。这里只量速度，不改走哪条 —— 下载时慢了会自动换道。") +
-          window.I18n.t("「不可用」只是这一轮没连上，不代表这条通道坏了 —— 下一轮可能就活了。") +
+          '<div class="ch-tip">' + window.I18n.t('点开就量一轮，量完就停。下面的速度是这一轮的实测值，') +
+          window.I18n.t('这个面板只量速度，不改走哪条 —— 下载时慢了会自动换道。') +
+          window.I18n.t('「不可用」只是这一轮没连上，不代表这条通道坏了 —— 再测一次可能就活了。') +
           window.I18n.t("标「待观察」的是 CI 测不出速度的，多半是海外 IP 被拒，") +
           window.I18n.t('你这边未必 —— 测一下就知道。</div>') +
           '<div class="ch-warn" id="ch-warn" hidden></div>' +
           '<div class="list-row ch-row" id="ch-re">' +
           '<span class="ch-ico">' + window.icon('sync', 15) + '</span>' +
           '<span class="row-main"><span class="row-title">' + window.I18n.t('重新测速') + '</span>' +
-          '<span class="row-desc">' + window.I18n.t('立刻重跑一轮，不等自动轮次') + '</span></span>' +
+          '<span class="row-desc">' + window.I18n.t('再量一轮，量完就停') + '</span></span>' +
           '</div>' +
           '<div class="list ch-list" id="ch-list"></div>',
         onMount: function (bodyEl) {
@@ -564,7 +560,23 @@
           if (!list) return;
           var warnEl = bodyEl.querySelector('#ch-warn');
 
+          /*
+            「不可用」的红/灰：
+
+              · 这一轮还**一条通道都没读出数据**时，红色 —— 这时候多半不是
+                某一家的错，而是整条路（网络 / 样本）有问题，得先看见；
+              · 一旦有任何一条读出过字节，说明「尺子」和网络都在，剩下的
+                失败就只是那条通道自己的事，回到原来的弱化灰；
+              · 这一轮跑完不清这个状态（不重置），只在「重新测速」和
+                关面板时才回到初始 —— 否则一轮结束红字全变灰，
+                用户会以为刚才那屏红色是闪了一下。
+          */
+          var sawBytes = false;
+
           function render(rows, targetOk) {
+            rows.forEach(function (r) {
+              if (r.state === 'ok' && r.bps > 0) sawBytes = true;
+            });
             var html = '';
             rows.forEach(function (r) {
               var v, stale = false;
@@ -574,11 +586,13 @@
                 /* 靶标本身取不到时也不能说通道不可用 —— 那是尺子断了 */
                 v = targetOk === false ? window.I18n.t('无法测速') : window.I18n.t('不可用');
               } else if (cached && cached[r.key] && cached[r.key] > 0) {
-                /* 还在测，但上次有成绩 —— 先显示旧的，别整屏「测量中」 */
+                /* 还在测，但上一轮有成绩 —— 先显示旧的，别整屏「测量中」 */
                 v = fmtBps(cached[r.key]); stale = true;
               } else {
                 v = window.I18n.t('测量中…');
               }
+              /* 「不可用」默认红色；任一通道测出数据后回到原来的灰 */
+              var dead = r.state === 'fail' && targetOk !== false && !sawBytes;
               html += '<div class="list-row ch-row">' +
                 '<span class="ch-ico">' + window.icon('globe', 15) + '</span>' +
                 '<span class="row-main">' +
@@ -590,26 +604,28 @@
                 '</span>' +
                 '<span class="row-acts ch-speed' +
                 (r.state === 'ok' ? ' ok' : (r.state === 'fail' ? ' bad' : '')) +
-                (stale ? ' stale' : '') + '">' + v + '</span>' +
+                (dead ? ' dead' : '') + (stale ? ' stale' : '') + '">' + v + '</span>' +
                 '</div>';
             });
             list.innerHTML = html;
           }
 
-          function tick() {
+          /** 画一帧，返回「这一轮还在跑吗」 */
+          function paint() {
             var rows = [];
             try { rows = JSON.parse(NB.channelProbe() || '[]') || []; } catch (e) {
-     }
+           }
             /* 靶标能不能用，决定「不可用」到底该怪谁。
                原生没这个方法（旧包）时按可用处理，保持原有观感。 */
-            var targetOk = true;
+            var targetOk = true, probing = false;
             try {
               if (typeof NB.probeState === 'function') {
                 var st = JSON.parse(NB.probeState() || '{}') || {};
                 if (st.targetOk === false) targetOk = false;
+                probing = !!st.probing;
               }
             } catch (e) {
-     }
+           }
             if (warnEl) {
               if (targetOk) {
                 warnEl.hidden = true;
@@ -622,27 +638,49 @@
               }
             }
             render(rows, targetOk);
+            return probing;
+          }
+
+          /*
+            轮询只在「这一轮还在跑」期间进行 —— 跑完就撤掉定时器。
+
+            以前是 setInterval 一直挂着（配合原生那种一轮接一轮的循环），
+            现在原生只跑一轮，跑完还在每 500ms 重画同一份结果，纯属白耗电；
+            更糟的是面板上「测量中…」会永远留着，看起来像卡住了。
+          */
+          var ticks = 0;
+          function poll() {
+            if (timer) { clearInterval(timer); timer = null; }
+            paint();
+            timer = setInterval(function () {
+              ticks++;
+              var probing = paint();
+              /* 60 拍（约 30 秒）兜底：原生那边万一没把 probing 收回去，
+                 也不至于让面板一直转圈 */
+              if (!probing || ticks > 60) { clearInterval(timer); timer = null; }
+            }, 500);
           }
 
           var reBtn = bodyEl.querySelector('#ch-re');
           if (reBtn) {
             reBtn.onclick = function () {
+              sawBytes = false;              /* 重新测速 = 回到初始配色 */
+              ticks = 0;
               try { NB.startChannelProbe(); } catch (e) {
-     }
-              tick();
+             }
+              poll();
             };
           }
 
           try { NB.startChannelProbe(); } catch (e) {
-     }
-          tick();
-          timer = setInterval(tick, 500);
+         }
+          poll();
         },
         onClose: function () {
           if (timer) { clearInterval(timer); timer = null; }
           /* 必须通知原生层停：否则面板关了测速线程还在跑，费电又费流量 */
           try { if (NB.stopChannelProbe) NB.stopChannelProbe(); } catch (e) {
-     }
+         }
         }
       });
     },
@@ -938,8 +976,6 @@
               try { done = NB.channelRemove(ch.id); } catch (e) {
              }
               UI.toast(done ? window.I18n.t('已删除') : window.I18n.t('删除失败'));
-              if (done) { try { NB.startChannelProbe(); } catch (e) {
-             } }
               back();
             });
           };
@@ -959,9 +995,9 @@
             }
             if (!done) return UI.toast(window.I18n.t("保存失败：地址不合法，或与已有通道重复"));
             UI.toast(isNew ? window.I18n.t('已新增通道') : window.I18n.t('已保存'));
-            /* 清单变了，正在测的那一轮结果对不上号了 —— 立刻按新清单重测 */
-            try { NB.startChannelProbe(); } catch (e) {
-           }
+            /* 清单变了，旧成绩对不上号 —— 不在管理面板里偷偷起一轮：
+               测速面板一打开本来就会按新清单重跑一轮，这里只需要把
+               已经作废的旧成绩从缓存里去掉，免得首帧还显示着已删通道的数 */
             back();
           };
         }

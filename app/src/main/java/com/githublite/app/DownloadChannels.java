@@ -350,10 +350,18 @@ final class DownloadChannels {
         return null;
     }
 
-    /** 给进度条看的通道名，如「云析通道」/「加速4」/「直连」 */
+    /**
+     * 给进度条看的通道名，如「云析通道」/「加速4」/「自建通道 1」/「直连」。
+     *
+     * <p>只返回名字，**永远不返回前缀地址** —— 下载列表那一行用户的预期是
+     * 「这是哪条通道」，不是「这是哪个域名」。存档里万一还留着空名字，
+     * 退一个中性名字也比甩一串 URL 强。
+     */
     static String channelName(String url) {
         Ch c = forUrl(url);
-        return c == null ? "直连" : c.label;
+        if (c == null) return "直连";
+        String label = c.label == null ? "" : c.label.trim();
+        return label.isEmpty() ? "自建通道" : label;
     }
 
     /**
