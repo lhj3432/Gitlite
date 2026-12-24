@@ -89,7 +89,11 @@
         'gh_tr_auto': 1, 'gh_tr_engine': 1, 'gh_tr_target': 1,
         'gh_tr_order': 1, 'gh_tr_off': 1,
         'gh_tr_deepl_key': 1, 'gh_tr_deepl_host': 1,
-        'gh_tr_baidu_appid': 1, 'gh_tr_baidu_key': 1
+        'gh_tr_baidu_appid': 1, 'gh_tr_baidu_key': 1,
+        /* 探索页活动的时间范围（天数）—— 用户调过的口径，清缓存不许动。
+           它不在 SETTING_KEYS 里：那个名单会跟着「勾选类设置」一起被清，
+           而这一项按用户要求是**任何情况下都留着**。 */
+        'explore_days': 1
       };
       /* 默认把两项勾选设置一起保下来；用户显式要求清时才从白名单里摘掉 */
       if (!opts.picks) {

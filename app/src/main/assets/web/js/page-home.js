@@ -284,12 +284,12 @@
       var epoch = window.Router.viewEpoch;
       // 登录态：只展示「我的仓库」，不出现关注动态、不出现热门仓库
       /*
-        这里以前是 `Promise.all([/user, /search/issues])` —— 两个请求都回来
-        才画第一笔。慢网下用户盯着骨架屏好几秒，只因为「待处理议题」那一节
-        还没到；而资料卡（头像、名字、快捷入口）其实第一个请求回来就能画。
+        首页只发一个请求：`/user`。资料卡（头像、名字、快捷入口）和「我的仓库」
+        只依赖它，一到就整页铺出来。
 
-        改成两段：/user 一到就把整页骨架铺出来（议题那一节放占位），
-        议题自己再流式补进来 —— 见 homeIssues()。
+        以前这里还并着一条 `/search/issues` 去补「待处理议题」一节 —— 那一节
+        已经移除（同一份列表在「我的议题」页里更完整、还能筛），首页因此不再
+        为第二份议题数据等任何东西。
       */
       return window.API.get('/user', null, { cache: 60000 }).then(function (ru) {
         if (epoch !== window.Router.viewEpoch) return;
@@ -328,11 +328,12 @@
           quickGrid(me) +
           '</div>' +
           /*
-            首页正文只有两节：**我挑出来的仓库** + **待处理议题**。
+            首页正文只有一节：**我挑出来的仓库**。
 
             不再抄「最近更新的仓库 / 近期动态」那套概览 —— 那些在「我的主页」里
-            本来就有，首页抄一份只是让两块内容互相追着改。首页要回答的是两件更
-            具体的事：我现在盯的是哪几个仓库、有哪几件议题等我处理。
+            本来就有，首页抄一份只是让两块内容互相追着改。
+            「待处理议题」也一起移除了：它和「我的议题」是同一份查询，首页只截
+            前 8 条、既不能筛也不能翻，放在这里反而是个半成品入口。
           */
           '<div class="section-title">' + window.icon('repo', 14) + ' ' + window.I18n.t("我的仓库") +
           (picks.length ? '<span class="chip" style="padding:0 6px;margin-left:6px">' + picks.length + '</span>' : '') +
@@ -347,12 +348,6 @@
               window.I18n.t("首页还空着：从你 Star 过的仓库里挑几个常看的放上来") + '</div>' +
               '<button class="btn primary block" id="pickrepo2">' + window.icon('star', 14) + ' ' +
               window.I18n.t("从 Star 列表挑选") + '</button></div>') +
-          '<div class="section-title">' + window.icon('issue-opened', 14) + ' ' + window.I18n.t("待处理议题") +
-          '<span class="chip" id="hcnt" style="padding:0 6px;margin-left:6px" hidden></span>' +
-          '<span style="margin-left:auto"><button class="btn sm" data-go="/issues/mine">全部</button></span></div>' +
-          /* 议题这一节先占位，数据由 homeIssues() 流式补进来 —— 不让它挡住
-             上面那张资料卡（以前 Promise.all 就是这么把它拖慢的）。 */
-          '<div id="hissues">' + UI.skeleton(2) + '</div>' +
           '</div>';
         UI.$('#tome', host).onclick = function () { window.Router.go('/' + me.login); };
         ['#pickrepo', '#pickrepo2'].forEach(function (sel) {
@@ -367,8 +362,6 @@
            兜底 —— 于是「刚进首页，仓库简介还是英文」。这一声招呼让缓存里的
            中文立刻回来，新段也马上进常规流程。 */
         touchTran(host);
-        /* 资料卡已经出来了，议题另外补 —— 不挡首屏 */
-        homeIssues(host, epoch);
       }).catch(function (e) {
         if (epoch !== window.Router.viewEpoch) return;
         host.innerHTML = UI.errorBox(e);
@@ -376,51 +369,7 @@
     }
   };
 
-  /*
-    首页「待处理议题」的流式加载。
-
-    和「我的议题 → 待处理」用**同一份查询**（is:issue involves:@me is:open），
-    所以两边永远是同一个集合、同一个数字；首页只取前 8 条展示。
-
-    流式：一页 20 条、最多两页。第一页回来先画 8 条，第二页到了只更新计数
-    （列表永远只显示前 8 条，多出来的是给「全部」那一页用的口径）。
-  */
-  function homeIssues(host, epoch) {
-    var slot = UI.$('#hissues', host);
-    if (!slot) return;
-    var painted = false;
-    window.API.paged('/search/issues',
-      { q: 'is:issue involves:@me is:open archived:false', per_page: 20, sort: 'updated' },
-      2, { cache: 60000 },
-      function (all, done) {
-        if (epoch !== window.Router.viewEpoch) return;
-        if (!document.body.contains(slot)) return;
-        /* 首页只展示前 8 条，计数写真实的累计条数（和「我的议题 → 待处理」同口径） */
-        var list = (all || []).slice(0, 8);
-        var cnt = UI.$('#hcnt', host);
-        if (cnt) {
-          if (all && all.length) { cnt.textContent = all.length; cnt.hidden = false; }
-          else if (done) { cnt.hidden = true; }
-        }
-        if (!list.length) {
-          if (!done) return;   // 这一页还没内容，等下一页
-          slot.innerHTML = UI.empty('check', window.I18n.t("没有待处理的议题"),
-            window.I18n.t("指派给你、还没关闭的议题会出现在这里"));
-          return;
-        }
-        painted = true;
-        slot.innerHTML = '<div class="list">' + list.map(issueRow).join('') + '</div>' +
-          (done ? '' : '<div class="stream-foot">' + window.I18n.t('正在读取…') + '</div>');
-        touchTran(slot);
-      }).catch(function (e) {
-        /* 已经画出内容就别用错误框顶掉；真的一片空白时才报 */
-        if (!painted && document.body.contains(slot) && epoch === window.Router.viewEpoch) {
-          slot.innerHTML = UI.errorBox(e);
-        }
-      });
-  }
-
-  /* ================= 首页：挑仓库 + 待处理议题 ================= */
+  /* ================= 首页：挑仓库 ================= */
   /*
     首页显示哪几个仓库由用户自己从 Star 列表里挑，存的是**仓库快照**
     （和 repo API 字段对齐），不是一个 full_name 数组。
@@ -521,21 +470,6 @@
       closeRaw();
       UI.toast(window.I18n.t('读取 Star 列表失败：') + e.message);
     });
-  }
-
-  /** 待处理议题的一行（议题号、仓库、多久没动） */
-  function issueRow(i) {
-    var repo = (i.repository_url || '').replace('https://api.github.com/repos/', '');
-    var isPR = !!i.pull_request;
-    return '<button class="list-row" data-go="/' + U.esc(repo) + '/' + (isPR ? 'pull/' : 'issues/') + i.number + '">' +
-      '<span style="margin-top:2px;color:var(--success)">' +
-      window.icon(isPR ? 'git-pull-request' : 'issue-opened', 16) + '</span>' +
-      /* tr-body：议题标题是别人写的字，该翻；下面那行 repo #N · 多久前
-         是元信息（仓库名和数字翻了只会更难认），保持原样。 */
-      '<span class="row-main"><span class="row-title tr-body">' + U.esc(i.title) + '</span>' +
-      '<span class="row-desc">' + U.esc(repo) + ' #' + i.number + ' · ' + U.timeAgo(i.updated_at) + '</span></span>' +
-      (i.comments ? '<span class="row-meta" style="flex:none">' + window.icon('comment', 12) + i.comments + '</span>' : '') +
-      '</button>';
   }
 
   function quickGrid(me) {
@@ -2311,7 +2245,7 @@
    *   · 缓存里有且未过期 → 直接用，连请求都不发；
    *   · 过期了去拉，成功了替换缓存；
    *   · 拉失败 → 退回上次的缓存（哪怕已过期），没有缓存就当这一分类为空。
-   * 公告的内容按天在变，6 小时完全够新，也不影响「30 天窗口」的口径。
+   * 公告的内容按天在变，6 小时完全够新，也不影响活动流那条窗口的口径。
    */
   var ANNOUNCE_KEY = 'changelog_feed';
   var ANNOUNCE_TTL = 6 * 60 * 60 * 1000;
@@ -2337,13 +2271,13 @@
       /* 拉回来不是 RSS（代理错误页 / 空体）→ 有旧缓存就用旧的，没有就空着 */
       if (!xml || xml.indexOf('<item') < 0) return (stored && stored.items) || [];
       var out = [], re = /<item[^>]*>([\s\S]*?)<\/item>/gi, m;
-      var since = Date.now() - OWN_WINDOW;
+      var since = Date.now() - winMs();
       while ((m = re.exec(xml)) && out.length < 8) {
         var it = m[1];
         var title = rssTag(it, 'title'), link = rssTag(it, 'link'), date = rssTag(it, 'pubDate');
         if (!title || !link) continue;
-        /* 公告同样只留 30 天内的：RSS 里会挂着几个月前的条目，
-           不筛就会和别的分类口径不一致（别的都只到 30 天）。 */
+        /* 公告同样只留窗口内的：RSS 里会挂着几个月前的条目，
+           不筛就会和别的分类口径不一致（别的分类都按同一个窗口筛）。 */
         var ts = Date.parse(date) || 0;
         if (ts && ts < since) continue;
         out.push({
@@ -2354,8 +2288,9 @@
             '<div class="when">' + U.timeAgo(date) + ' · GitHub Changelog</div></div></div>'
         });
       }
-      /* 缓存的是已经过完 30 天窗口的那几条：6 小时后重新拉时窗口会重新计算，
-         差这几小时不影响判断，省下的是一次几万字节的请求。 */
+      /* 缓存的是已经过完窗口的那几条：6 小时后重新拉时窗口会重新计算，
+         差这几小时不影响判断，省下的是一次几万字节的请求。
+         改窗口天数时这份缓存会被作废（它是按旧窗口筛完才存的）。 */
       try {
         if (window.Store) window.Store.setJSON(ANNOUNCE_KEY, { t: Date.now(), items: out });
       } catch (e) {
@@ -2392,10 +2327,34 @@
   }
 
   /** 活动流：五路数据并行取，合成一条按时间倒序的列表 */
-  /* 活动流的时间窗口：**30 天**。半年前的 star / 两年前发的版混进「活动」里，
-     读起来就是「刚发生」—— 宁可不显示。全部分类共用这一个窗口，
-     渲染前 visibleItems() 还会再兜一刀（防止哪个源漏过滤）。 */
-  var OWN_WINDOW = 30 * 864e5;
+  /* 活动流的时间窗口：默认 **15 天**，可在「活动筛选」面板里改（1～90 天）。
+     半年前的 star / 两年前发的版混进「活动」里，读起来就是「刚发生」—— 宁可
+     不显示。全部分类共用这一个窗口，取数时按它筛、渲染前 visibleItems() 再兜
+     一刀（防止哪个源漏过滤）。
+
+     窗口是**设置项**而不是常量：存 `explore_days`，和「勾哪几类」一样属于用户
+     的选择。它还在 App.clearAllData 的保留名单里 —— 清缓存不动它，否则用户刚
+     调好的口径会被一次清理打回默认。 */
+  var EXPLORE_DAYS_KEY = 'explore_days';
+  var EXPLORE_DAYS_DEF = 15;      // 默认窗口：最近 15 天
+  var EXPLORE_DAYS_MIN = 1;
+  var EXPLORE_DAYS_MAX = 90;
+
+  /** 当前窗口天数：没设过、脏值、越界一律回落到 15 天并夹在 1～90 之间 */
+  function exploreDays() {
+    var n = 0;
+    try { n = parseInt(window.Store.getJSON(EXPLORE_DAYS_KEY, EXPLORE_DAYS_DEF), 10); } catch (e) { n = 0; }
+    if (!isFinite(n) || n < EXPLORE_DAYS_MIN) n = EXPLORE_DAYS_DEF;
+    if (n > EXPLORE_DAYS_MAX) n = EXPLORE_DAYS_MAX;
+    return n;
+  }
+
+  function saveExploreDays(n) {
+    try { window.Store.setJSON(EXPLORE_DAYS_KEY, n); } catch (e) { }
+  }
+
+  /** 当前窗口的毫秒数（每次取数现算，改了设置立刻生效） */
+  function winMs() { return exploreDays() * 864e5; }
 
   /** 「alice star 了你的仓库 lhj3432/x」这类行 */
   function ownActRow(who, verb, full, when, iconName) {
@@ -2453,11 +2412,11 @@
 
     全量扫描不等于全量请求：被 star / fork 过的仓库，GitHub 会把它的 `updated_at`
     刷成当时（和「star 后立刻刷新」是同一条实测结论），所以先用 `updated_at` / `pushed_at`
-    把 45 天内动过的仓库筛出来，其余一个请求都不发。真的是几百个仓库都在窗口内动过时，
+    把窗口内（默认最近 15 天）动过的仓库筛出来，其余一个请求都不发。真的是几百个仓库都在窗口内动过时，
     才按 OWN_PARALLEL 分批发，最多 OWN_REPO_PAGES 页。
   */
   function ownRepoActivity(me, onPartial) {
-    var since = Date.now() - OWN_WINDOW;
+    var since = Date.now() - winMs();
     return fetchMyRepos(since).then(function (all) {
       var repos = all.filter(function (r) {
         return (Date.parse(r.updated_at) || 0) >= since || (Date.parse(r.pushed_at) || 0) >= since;
@@ -2535,7 +2494,7 @@
      所以「谁最近发了版」在倒序列表里天然排前面。两处（发行版 / 建议）共用它，
      API 层还有 10 分钟缓存，第二次调用不会再发请求。 */
   function myStarredPages() {
-    var since = Date.now() - OWN_WINDOW, page = 1, repos = [];
+    var since = Date.now() - winMs(), page = 1, repos = [];
     function step() {
       return window.API.get('/user/starred',
         { per_page: 100, page: page, sort: 'updated', direction: 'desc' }, { cache: 600000 })
@@ -2558,7 +2517,7 @@
      被当成「刚发布」；而且只看 Star 列表前 6 个仓库。现在按 published_at 过滤窗口，
      每仓库只留最新一条。 */
   function starredReleases(onPartial) {
-    var since = Date.now() - OWN_WINDOW, out = [], seen = {};
+    var since = Date.now() - winMs(), out = [], seen = {};
     return myStarredPages().then(function (all) {
       var cand = all.filter(function (x) {
         return (Date.parse(x.pushed_at) || 0) >= since || (Date.parse(x.updated_at) || 0) >= since;
@@ -2604,9 +2563,9 @@
       });
       var lang = Object.keys(cnt).sort(function (a, b) { return cnt[b] - cnt[a]; })[0] || '';
       if (!lang) return [];
-      /* 「建议」没有时间戳，就用「最近 30 天内有推送」当作同一把尺子：
+      /* 「建议」没有时间戳，就用「窗口内有推送」当作同一把尺子：
          推荐一个一年没动过的仓库，和活动流里别的分类不是一个口径。 */
-      var d = new Date(Date.now() - OWN_WINDOW).toISOString().slice(0, 10);
+      var d = new Date(Date.now() - winMs()).toISOString().slice(0, 10);
       return window.API.get('/search/repositories', {
         q: 'language:' + lang + ' stars:>2000 pushed:>' + d,
         sort: 'stars', order: 'desc', per_page: 12
@@ -2623,7 +2582,7 @@
 
   /* 关注的人的动态（一次请求喂四类：星标 / 仓库 / 关注 / 发行版） */
   function feedEvents(me) {
-    var since = Date.now() - OWN_WINDOW;
+    var since = Date.now() - winMs();
     return window.API.get('/users/' + me + '/received_events', { per_page: 100 }, { cache: 300000 })
       .then(function (r) {
         return ((r.data) || []).map(function (e) {
@@ -2805,7 +2764,18 @@
 
     function openFilter() {
       function bodyHtml() {
-        return '<div class="muted" style="margin:0 0 8px">' +
+        /* 时间范围放在最上面：它决定「看多长的一段」，比勾哪几类更靠前。
+           数字框在文字右侧，和「下载设置」里慢阈值的排法一致 —— 填个数就走，
+           不必再进下一层。 */
+        return '<div class="list" style="margin:0 0 10px">' +
+          '<div class="list-row ch-row" style="cursor:default">' +
+          '<span class="row-main"><span class="row-title">' + window.I18n.t("时间范围") + '</span>' +
+          '<span class="row-desc">' + window.I18n.t("只显示这段时间内的活动，所有分类共用") + '</span></span>' +
+          '<span class="ds-num"><input class="input" id="exp-days" type="number" inputmode="numeric" min="' +
+          EXPLORE_DAYS_MIN + '" max="' + EXPLORE_DAYS_MAX + '" value="' + exploreDays() + '">' +
+          '<span class="ds-unit">' + window.I18n.t("天") + '</span></span>' +
+          '</div></div>' +
+          '<div class="muted" style="margin:0 0 8px">' +
           window.I18n.t("勾选要在活动里显示的分类") + '</div>' +
           EXPLORE_CATS.map(function (c) {
             var on = !!cats[c.key];
@@ -2848,6 +2818,20 @@
             });
           }
           bind();
+          /* 时间范围：失焦/回车校验，越界夹回 1～90 并写回框里 ——
+             不留「框里 500、实际按 90 跑」这种对不上的状态。 */
+          var dayIn = UI.$('#exp-days', bodyEl);
+          if (dayIn) dayIn.onchange = function () {
+            var v = Math.round(Number(dayIn.value));
+            if (!isFinite(v)) v = exploreDays();
+            if (v < EXPLORE_DAYS_MIN) v = EXPLORE_DAYS_MIN;
+            if (v > EXPLORE_DAYS_MAX) v = EXPLORE_DAYS_MAX;
+            dayIn.value = v;
+            if (v === exploreDays()) return;
+            applyDays(v);
+            dayIn.blur();
+            UI.toast(window.I18n.t("时间范围已更新：") + v + window.I18n.t(" 天"));
+          };
           var done = UI.$('#catdone');
           if (done) done.onclick = close;
         }
@@ -2862,6 +2846,18 @@
     var srcs = FEED_SOURCES.map(function (src) {
       return { cats: src.cats, load: src.load, done: false, running: false };
     });
+
+    /* 改窗口天数 = 换口径：池子、去重表、「已取过」标记一起作废，重新按新窗口取。
+       公告那份缓存是**按旧窗口筛完才存的**，不丢掉的话放宽天数也看不到更早的条目。
+       在飞的那几个请求不用打断 —— 它们的条目在 visibleItems() 里还会被新窗口再筛一次。 */
+    function applyDays(n) {
+      saveExploreDays(n);
+      pool = []; poolKeys = {};
+      srcs.forEach(function (src) { src.done = false; src.running = false; });
+      try { window.Store.setJSON(ANNOUNCE_KEY, null); } catch (e) { }
+      paintFeed();
+      ensureLoad();
+    }
     /* 合并去重：流式加载下，一个源会分好几批把**累计**结果交上来，
        不去重就会同一条上屏两次。条目自带 key（公告链接 / 事件 id /
        仓库+人+时间 / 仓库名），没有 key 的（旧数据）照旧直接收。 */
@@ -2882,11 +2878,11 @@
 
     /** 当前勾选下要显示的条目：按时间倒序，发行版同仓库只留最新一条 */
     function visibleItems() {
-      var since = Date.now() - OWN_WINDOW;
+      var since = Date.now() - winMs();
       var all = pool.filter(function (it) {
         if (!cats[it.cat]) return false;
-        /* 窗口兜底：任何分类都不显示 30 天以前的条目（「建议」没有时间，t=0，
-           它自己已经按「最近 30 天有推送」筛过）。 */
+        /* 窗口兜底：任何分类都不显示窗口外的条目（「建议」没有时间，t=0，
+           它自己已经按同一个窗口有推送筛过）。 */
         if (it.t && it.t < since) return false;
         return true;
       }).sort(function (a, b) { return (b.t || 0) - (a.t || 0); });
@@ -3027,9 +3023,14 @@
       render: function (ctx, host) {
         if (!window.Session.isLogin) return needLogin(host);
         var state = ctx.query.state || 'open';
+        /* 筛选框放在最上面（分段控件之下、列表之上）：这一页动辄上百条，
+           找一条得先把范围缩小 —— 本地筛，不发请求，边打边出。 */
         host.innerHTML = '<div class="seg-wrap" style="padding:10px 12px">' +
           UI.seg('mseg', [{ key: 'open', label: window.I18n.t('待处理') }, { key: 'closed', label: window.I18n.t('已完成') }, { key: 'all', label: window.I18n.t('全部') }], state) +
-          '</div><div id="mlist">' + UI.skeleton(4) + '</div>';
+          '</div>' +
+          '<div style="padding:0 12px 10px"><input class="input" id="mq" autocomplete="off" spellcheck="false" ' +
+          'placeholder="' + U.esc(window.I18n.t("筛选标题、仓库名或编号")) + '"></div>' +
+          '<div id="mlist">' + UI.skeleton(4) + '</div>';
         UI.$$('#mseg button', host).forEach(function (b) {
           b.onclick = function () { window.Router.go((kind === 'pr' ? '/pulls/mine' : '/issues/mine') + '?state=' + b.getAttribute('data-v')); };
         });
@@ -3040,7 +3041,18 @@
         */
         var box = UI.$('#mlist', host);
         if (!box) return;
-        var seen = {}, painted = false;
+        /* data：流式累加的全部条目；kw：筛选框里的关键词（小写）。
+           筛选只在**已经拿到的**条目上做 —— 分页照旧往下取，筛选不会缩窄请求，
+           否则「后端只返回匹配项」和「本地已取 100 条里挑」会是两个不同口径。 */
+        var data = [], seen = {}, painted = false, doneAll = false, kw = '';
+
+        function repoOf(i) { return (i.repository_url || '').replace('https://api.github.com/repos/', ''); }
+
+        /** 命中：标题 / 仓库名 / #编号 三处任一包含关键词即可 */
+        function hit(i) {
+          if (!kw) return true;
+          return ((i.title || '') + ' ' + repoOf(i) + ' #' + i.number).toLowerCase().indexOf(kw) >= 0;
+        }
 
         function rowHtml(i) {
           var repo = (i.repository_url || '').replace('https://api.github.com/repos/', '');
@@ -3053,33 +3065,48 @@
             (i.comments ? '<span class="row-meta"><span>' + window.icon('comment', 12) + i.comments + '</span></span>' : '') + '</span></button>';
         }
 
-        function paint(r, done) {
-          var items = (r && r.items) || [];
-          items = items.filter(function (i) { return i && !seen[i.id]; });
-          items.forEach(function (i) { seen[i.id] = 1; });
-          if (!painted) {
-            if (!items.length) {
-              if (!done) return;
-              box.innerHTML = UI.empty('check', window.I18n.t("没有相关内容"), '');
-              painted = true;
-              return;
-            }
-            box.innerHTML = '<div class="list" id="mrows"></div>' +
-              '<div class="stream-foot" id="mfoot">' + window.I18n.t('正在读取…') + '</div>';
-            painted = true;
+        /* 整段重画而不是追加：筛选一改就得把已上屏的行换掉，
+           而且这一页最多 100 条，重画比「记住哪几行该藏」简单可靠。 */
+        function paint(items, done) {
+          if (!document.body.contains(box)) return;
+          if (typeof items !== 'undefined') {
+            (items || []).forEach(function (i) {
+              if (!i || seen[i.id]) return;
+              seen[i.id] = 1;
+              data.push(i);
+            });
           }
-          var rows = UI.$('#mrows', box);
-          if (rows && items.length) rows.insertAdjacentHTML('beforeend', items.map(rowHtml).join(''));
-          var foot = UI.$('#mfoot', box);
-          if (foot && done) foot.remove();
+          if (done) doneAll = true;
+          var list = kw ? data.filter(hit) : data;
+          if (!list.length) {
+            /* 一条数据都还没到、也还没取完 —— 骨架留着，别先摆一句「没有相关内容」。
+               已经取到过条目却零命中就照常出空态：否则筛了「zzz」列表还挂着上一批
+               不匹配的行，看着像筛选没生效。 */
+            if (!data.length && !doneAll) return;
+            box.innerHTML = kw
+              ? UI.empty('search', window.I18n.t("没有匹配的条目"), window.I18n.t("换个关键词：标题、仓库名或 #编号"))
+              : UI.empty('check', window.I18n.t("没有相关内容"), '');
+            return;
+          }
+          painted = true;
+          box.innerHTML = '<div class="list" id="mrows">' + list.map(rowHtml).join('') + '</div>' +
+            (doneAll ? '' : '<div class="stream-foot">' + window.I18n.t('正在读取…') + '</div>');
           bindRepoCards(box);
-          if (items.length) touchTran(box);
+          touchTran(box);
         }
+
+        /* 筛选框：本地筛，边打边出，不发请求 */
+        var qIn = UI.$('#mq', host);
+        if (qIn) qIn.oninput = function () {
+          kw = String(qIn.value || '').trim().toLowerCase();
+          paint();
+        };
 
         return window.API.paged('/search/issues', { q: q, per_page: 50, sort: 'updated' }, 2, null,
           function (all, done) {
             if (!document.body.contains(box)) return;
-            paint({ items: all }, done);
+            /* paged 交上来的是**累计**列表：本地按 id 去重后再整段重画 */
+            paint(all, done);
           }).catch(function (e) {
             if (!painted) box.innerHTML = UI.errorBox(e);
             else UI.toast(window.I18n.t('读取失败：') + e.message);

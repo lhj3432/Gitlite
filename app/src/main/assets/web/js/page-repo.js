@@ -2905,7 +2905,7 @@
       UI.seg('aseg', [{ key: 'all', label: window.I18n.t('全部') }, { key: 'success', label: window.I18n.t("成功") }, { key: 'failure', label: window.I18n.t('失败') }, { key: 'in_progress', label: window.I18n.t("运行中") }], status) +
       '<button class="btn block mt8" id="wffilter">' + window.icon('workflow', 15) +
         ' <span id="wfname">工作流：全部</span> ' + window.icon('chevron-down', 14) + '</button>' +
-      (canRun ? '<button class="btn primary block mt8" id="runwf">' + window.icon('zap', 15) + ' 手动触发构建</button>' : '') +
+      (canRun ? '<button class="btn primary block mt8" id="runwf">' + window.icon('zap', 15) + ' ' + window.I18n.t('手动触发工作流') + '</button>' : '') +
       '</div><div id="alist">' + UI.skeleton(4) + '</div>';
 
     UI.$$('#aseg button', box).forEach(function (b) {
@@ -2992,7 +2992,7 @@
     return paint();
   }
 
-  /* ============ 手动触发构建（workflow_dispatch） ============ */
+  /* ============ 手动触发工作流（workflow_dispatch） ============ */
   /**
    * 官网在 Actions 页右上角提供「Run workflow」。
    * 只有声明了 workflow_dispatch 的工作流才能手动触发，这里先筛选再让用户选分支。
