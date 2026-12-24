@@ -1030,11 +1030,11 @@
        · 用户要知道是哪家不好用（不然只能猜「这页怎么没翻」）；
        · 一家挂了的时候，一页里可能失败十几批，同一句话连弹十几遍就是噪音。
 
-     做法：按引擎记「近 10 分钟失败几次」，降级时一次性点名（带次数）；
+     做法：按引擎记「近 5 分钟失败几次」，降级时一次性点名（带次数）；
      提示本身限频 —— 首次立刻弹，之后每被抑制一次就把间隔翻倍
      （1 分钟起，最长 15 分钟）；等到有一轮**全胜**（没有失败批次）再复位。
      翻页、换引擎不会复位：坏的还是那家，没必要重新认识一遍。 */
-  var FAIL_WINDOW = 10 * 60 * 1000;      // 记账窗口：10 分钟
+  var FAIL_WINDOW = 5 * 60 * 1000;       // 记账窗口：5 分钟（原来是 10 分钟）
   var FAIL_TIP_MIN = 60 * 1000;          // 最短间隔
   var FAIL_TIP_MAX = 15 * 60 * 1000;     // 最长间隔
   var failBook = {};                     // k -> { n: 次数, at: 最近一次时间 }
@@ -2080,10 +2080,11 @@
       state.busy = false; setBusy(false);
       /* 不指路「换引擎」：换引擎是用户自己的事，这里只需要说清「停了、会再试」 */
       toast(window.I18n.t("翻译卡住了，稍后会自动重试"));
-    /* 30 秒（原来 45 秒）：整页翻完的实测是 2 秒级，30 秒还没收尾就是真卡了。
-       这道闸门只兜「永远不回，busy 一直挂着」，比它更早的失败由上面那两道
-       超时（REQ_TIMEOUT 8s / 海外闸门 2.5s）逐批判掉并改派。 */
-    }, prefGet('gh_tr_busy_timeout', 30000) | 0 || 30000);
+    /* 10 秒（45s → 30s → 10s）：整页翻完的实测是 2 秒级，10 秒还没收尾就是真卡了。
+       这道闸门只兜「永远不回，busy 一直挂着」，比它更早的失败仍由上面那两道
+       超时（REQ_TIMEOUT 8s / 海外闸门 2.5s）逐批判掉并改派 ——
+       10 秒取在「比最慢的整页稍宽」与「别让用户盯着转圈」之间。 */
+    }, prefGet('gh_tr_busy_timeout', 10000) | 0 || 10000);
 
     var engName = '';   // 引擎名存到外层：完成提示在外层 then 里，直接写 name
                         // 会命中全局 window.name（空字符串），提示就变成「」了
@@ -2876,17 +2877,17 @@
     orderList().forEach(function (k) {
       if (!ENGINES[k]) return;
       if (isOff(k)) return;      // 停用的不在菜单里露脸，要回来去「引擎管理」开
-      /* 菜单里只写引擎名，不再缀「（已配置）/（未填 Key）」：
-         没填 Key 也能选、选了就真去请它，缺什么由失败提示点名说清
-         （「DeepL API：未填写 DeepL API Key」）—— 名称后面挂一串括号
-         反而让人以为这一项不能点。 */
-      items.push({ key: k, label: ENGINES[k].label, icon: 'globe' });
+      /* 这一列只写引擎名（短名），一个括号都不挂：
+         「百度翻译（需填 APP ID 与密钥）」「MyMemory（兜底，有日限额）」
+         在这里既占地方又像限制说明 —— 没填 Key 也能选、选了就真去请它，
+         缺什么由失败提示点名；配额、要不要 Key 这些去「翻译引擎管理」看。 */
+      items.push({ key: k, label: engShort(k), icon: 'globe' });
     });
     var cur = currentEngine();
     if (window.UI && UI.choose) {
       UI.choose(window.I18n.t("选择翻译引擎"), items, cur, function (k) {
         if (k === 'manage') { engineManager(); return; }
-        applyEngine(k, k === 'auto' ? window.I18n.t("已设为自动选择，马上重翻本页") : window.I18n.t("已切换到 ") + ENGINES[k].label + window.I18n.t("，马上重翻本页"));
+        applyEngine(k, k === 'auto' ? window.I18n.t("已设为自动选择，马上重翻本页") : window.I18n.t("已切换到 ") + engShort(k) + window.I18n.t("，马上重翻本页"));
       });
     } else {
       var v = prompt('引擎：auto/deeplapi/mymemory');
