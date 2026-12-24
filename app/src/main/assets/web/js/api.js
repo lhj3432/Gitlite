@@ -1817,7 +1817,7 @@
      * 拿输出的哈希对「设置 → 关于 → 源码指纹」里显示的那串，
      * 一致就说明手上的包确实来自这份源码。
      */
-    SRC_SHA256: '8704a68de049ddc7e639f6a2daad6fa319c0c8dea93f538b48e81843c95e1cad'
+    SRC_SHA256: '9a2d327809c9d3fd152f8dc347cf925a1493537cea6f807d01a284bbde593051'
   };
 
   window.API = API;

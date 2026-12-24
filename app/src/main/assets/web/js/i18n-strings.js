@@ -843,6 +843,7 @@
     "请选择源分支": "Please select the source branch",
     "读取提交失败": "Failed to read commit",
     "读取 Gist 失败：": "Failed to load gist: ",
+    "返回内容为空": "Empty response",
     "读取日志超时": "Reading the log timed out",
     "返回条数不符": "Unexpected number of items returned",
     "返回结构不符": "Unexpected response structure",

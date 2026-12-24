@@ -1262,9 +1262,22 @@ var ed = UI.$('#edit', host);
   }
 
   /** 编辑某个 Gist：列表项里没有文件正文，先拉一份完整的再进编辑器 */
-  function editGistById(id) {
-    window.API.get('/gists/' + id, null, { cache: 0 }).then(editGist)
-      .catch(function (e) { UI.toast(window.I18n.t('读取 Gist 失败：') + e.message); });
+  function editGistById(id, hint) {
+    /* 详情页手上已经有完整内容（含每个文件的正文），不用再拉一次 */
+    if (hint && hint.files) {
+      var hn = Object.keys(hint.files);
+      if (hn.length && hint.files[hn[0]] && hint.files[hn[0]].content != null) {
+        return editGist(hint);
+      }
+    }
+    window.API.get('/gists/' + id, null, { cache: 0 }).then(function (r) {
+      /* API.get 回的是 { data, status, headers } 这层信封，不是 Gist 本身。
+         以前直接把信封递给 editGist，g.files 当然是 undefined ——
+         于是「编辑」永远弹「这个 Gist 没有文件」。这里取 .data。 */
+      var g = r && r.data;
+      if (!g || !g.id) throw new Error(window.I18n.t('返回内容为空'));
+      editGist(g);
+    }).catch(function (e) { UI.toast(window.I18n.t('读取 Gist 失败：') + e.message); });
   }
 
   /**
@@ -1313,7 +1326,7 @@ var ed = UI.$('#edit', host);
       ]);
       UI.menu(window.I18n.t('操作'), items).then(function (k) {
         if (!k) return;
-        if (k === 'edit') return editGistById(g.id);
+        if (k === 'edit') return editGistById(g.id, g);
         if (k === 'del') return deleteGist(g.id);
         if (k === 'star') return toggleGistStar(g.id, starred);
         if (k === 'clone') return UI.copy(g.git_pull_url || ('https://gist.github.com/' + g.id), window.I18n.t('已复制'));
