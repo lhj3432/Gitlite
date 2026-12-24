@@ -5024,6 +5024,23 @@ public class JsBridge {
             java.util.concurrent.Executors.newFixedThreadPool(8);
 
     private final Object probeLock = new Object();
+
+    /**
+     * 测速轮次号。**旧轮次的结果一律作废**。
+     *
+     * <p>为什么需要：一轮里每条通道各跑一个线程，跑完往 probeBps 里塞成绩，
+     * 最后一条收尾时把 probing 置 false。用户在轮次没跑完时再点一次「重新测速」
+     * （或者关掉面板又立刻打开），就会变成两轮同时跑：
+     * <ul>
+     *   <li>旧轮次的线程还在跑，它写进来的 -1 会把新轮次刚测出的成绩盖成
+     *       「不可用」—— 用户看到的就是「这条明明刚测出速度，怎么又变红」；</li>
+     *   <li>旧轮次先收尾，把 probing 置回 false，前端以为新轮次也结束了，
+     *       当场停掉轮询，剩下几条永远停在「测量中…」。</li>
+     * </ul>
+     * 所以每轮发一个号，写结果 / 收尾前先对号，不是当前轮次的动作全部丢弃。
+     */
+    private final java.util.concurrent.atomic.AtomicLong probeRound =
+            new java.util.concurrent.atomic.AtomicLong();
     /** 通道 key -> 实测速度（字节/秒）；-1 = 不可用；没有这个 key = 还在测 */
     private volatile java.util.Map<String, Long> probeBps = new java.util.HashMap<>();
 
@@ -5407,14 +5424,25 @@ public class JsBridge {
      */
     @JavascriptInterface
     public void startChannelProbe() {
+        final long round = probeRound.incrementAndGet();
         synchronized (probeLock) {
             probing = true;
             /* 开测即重置：旧成绩全部作废，界面回到「测量中」，再逐个出数。
                只在「开测」这一下清 —— 跑完不再自动接下一轮，所以一轮的
                成绩会稳稳留在原地，不会自己刷回去。 */
             probeBps.clear();
+            /*
+              「样本取不到」是**一轮的结论**，不能跨轮沿用。
+
+              它只在整轮跑完时才重算，这里不清的话，上一轮要是全灭，
+              新一轮刚开始那几秒里每条失败的通道都会被这条旧结论判成
+              「无法测速」（灰），而不是「不可用」（红）—— 看起来就像
+              红色被别的（上一轮的）状态干扰了。
+            */
+            probeTargetOk = true;
+            probeAsset = null;
         }
-        runProbeRound();
+        runProbeRound(round);
     }
 
     /** 停止测速（面板关闭时必须调）：只收状态并清成绩存档 */
@@ -5444,7 +5472,7 @@ public class JsBridge {
         return asset;
     }
 
-    private void runProbeRound() {
+    private void runProbeRound(final long round) {
         ensureChannelsLoaded();
         final java.util.List<String> keys = new java.util.ArrayList<>();
         for (DownloadChannels.Ch c : DownloadChannels.list()) keys.add(c.id);
@@ -5457,13 +5485,16 @@ public class JsBridge {
         */
         probePool.execute(new Runnable() {
             @Override public void run() {
+                if (probeRound.get() != round) return;      // 派活前这一轮就作废了
                 final String asset = resolveProbeAsset();
-                dispatchProbeRound(keys, asset);
+                if (probeRound.get() != round) return;
+                dispatchProbeRound(keys, asset, round);
             }
         });
     }
 
-    private void dispatchProbeRound(final java.util.List<String> keys, final String asset) {
+    private void dispatchProbeRound(final java.util.List<String> keys, final String asset,
+                                    final long round) {
         final java.util.concurrent.atomic.AtomicInteger left =
                 new java.util.concurrent.atomic.AtomicInteger(keys.size());
         for (final String k : keys) {
@@ -5478,10 +5509,17 @@ public class JsBridge {
                       只在更新结果那一小段加锁。
                     */
                     long bps = measureChannel(k, asset);
-                    synchronized (probeLock) { probeBps.put(k, bps); }
+                    /* 这一轮已经被「重新测速」顶掉了：这条结果属于上一轮，
+                       丢 —— 否则它会把新轮次的成绩盖成「不可用」 */
+                    if (probeRound.get() != round) return;
+                    synchronized (probeLock) {
+                        if (probeRound.get() != round) return;
+                        probeBps.put(k, bps);
+                    }
                     /* 全部跑完才落盘：写一半的结果没意义，而且下次读进来
                        会缺几条，面板上就又出现「测量中」。 */
                     if (left.decrementAndGet() != 0) return;
+                    if (probeRound.get() != round) return;      // 收尾也让给新轮次
                     /*
                       整轮跑完，才轮到判「样本取不到没有」。
 
@@ -5491,14 +5529,17 @@ public class JsBridge {
                     */
                     boolean anyBytes = false;
                     synchronized (probeLock) {
+                        if (probeRound.get() != round) return;
                         for (Long v : probeBps.values()) {
                             if (v != null && v > 0) { anyBytes = true; break; }
                         }
+                        probeTargetOk = anyBytes;
                     }
-                    probeTargetOk = anyBytes;
                     /* 一轮跑完就收工：不再排下一轮。成绩留在 probeBps 里给
                        面板读，直到用户点「重新测速」或关面板才作废。 */
-                    synchronized (probeLock) { probing = false; }
+                    synchronized (probeLock) {
+                        if (probeRound.get() == round) probing = false;
+                    }
                 }
             });
         }

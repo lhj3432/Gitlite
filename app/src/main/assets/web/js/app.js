@@ -561,22 +561,22 @@
           var warnEl = bodyEl.querySelector('#ch-warn');
 
           /*
-            「不可用」的红/灰：
+            「不可用」什么时候红：**只看这一条通道自己**。
 
-              · 这一轮还**一条通道都没读出数据**时，红色 —— 这时候多半不是
-                某一家的错，而是整条路（网络 / 样本）有问题，得先看见；
-              · 一旦有任何一条读出过字节，说明「尺子」和网络都在，剩下的
-                失败就只是那条通道自己的事，回到原来的弱化灰；
-              · 这一轮跑完不清这个状态（不重置），只在「重新测速」和
-                关面板时才回到初始 —— 否则一轮结束红字全变灰，
-                用户会以为刚才那屏红色是闪了一下。
+            上一版是按整屏聚合的 —— 只要任意一条通道读出过字节，其余所有
+            「不可用」都转灰。结果是：A 通道红了，B 通道随后测出速度，
+            A 那一行的红当场消失，看起来像「A 的红色被 B 的测速状态带跑了」。
+            可 A 确实不通，它红不红跟 B 通不通没有关系。
+
+            现在这条规则是逐行的、互不影响的：
+              · 这一行这一轮一个字节都没读到（state=fail）→ 红；
+              · 这一行读到了数据 → 它本来显示的就是速度（ok 色），谈不上红；
+              · 「无法测速」是样本本身取不到（整轮零数据），由面板顶部的
+                提示条统一说明，行上仍是弱化灰，不跟着凑热闹。
+            于是红色只由「它自己通不通」决定，测速跑完也不会自己变，
+            点「重新测速」就是新一轮的判定。
           */
-          var sawBytes = false;
-
           function render(rows, targetOk) {
-            rows.forEach(function (r) {
-              if (r.state === 'ok' && r.bps > 0) sawBytes = true;
-            });
             var html = '';
             rows.forEach(function (r) {
               var v, stale = false;
@@ -591,8 +591,8 @@
               } else {
                 v = window.I18n.t('测量中…');
               }
-              /* 「不可用」默认红色；任一通道测出数据后回到原来的灰 */
-              var dead = r.state === 'fail' && targetOk !== false && !sawBytes;
+              /* 只有「这一条自己没读到数据」才是红；别的通道什么状态都不影响它 */
+              var dead = r.state === 'fail' && r.bps <= 0 && targetOk !== false;
               html += '<div class="list-row ch-row">' +
                 '<span class="ch-ico">' + window.icon('globe', 15) + '</span>' +
                 '<span class="row-main">' +
@@ -664,8 +664,7 @@
           var reBtn = bodyEl.querySelector('#ch-re');
           if (reBtn) {
             reBtn.onclick = function () {
-              sawBytes = false;              /* 重新测速 = 回到初始配色 */
-              ticks = 0;
+              ticks = 0;                     /* 新一轮 = 重新判定每一行 */
               try { NB.startChannelProbe(); } catch (e) {
              }
               poll();
