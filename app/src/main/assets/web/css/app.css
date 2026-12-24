@@ -2501,6 +2501,11 @@ input[type="search"]::-webkit-search-decoration { -webkit-appearance: none; disp
 
 /* ---- 下载通道选择面板 ---- */
 .ch-tip { color: var(--fg-muted); font-size: calc(12px * var(--ui-scale, 1)); line-height: 1.5; margin-bottom: 10px; }
+/* 通道管理面板顶部的按钮组（恢复默认 / 新增通道）。
+   原来是面板底栏，为了让清单落到最下方，挪进了 body —— 这里补上底栏那种
+   「两枚按钮各占一半」的排布，省掉底栏那条分隔线和底部安全区间距。 */
+.ch-acts { display: flex; gap: 8px; margin: 0 0 4px; }
+.ch-acts .btn { flex: 1; }
 /* 靶标取不到时的提示条：说清「不是你的通道坏了」，别再让用户去逐个改通道 */
 .ch-warn { margin: 0 0 10px; padding: 9px 11px; border-radius: 10px;
   background: var(--attention-subtle, rgba(212,167,44,.12));

@@ -29,12 +29,12 @@ public class SlowSim {
         m = c.getDeclaredMethod("slowToSwitch", long.class, long.class, int.class,
                 long.class, long.class, long.class, long.class);
         m.setAccessible(true);
-        MIN = get(c, "MIN_SPEED_BPS");
-        KEEP = get(c, "KEEP_GOING_SPEED_BPS");
+        MIN = get(c, "sSlowBps");                    /* 慢阈值：可配置，默认 200KB/s */
+        KEEP = (long) (MIN * getDbl(c, "sKeepRatio")); /* 进度保护线 = 慢阈值 × 比例 */
         GRACE = get(c, "GRACE_MS");
         STRIKES = (int) get(c, "SLOW_STRIKES");
 
-        System.out.println("常量：MIN_SPEED_BPS=" + MIN / KB + "KB/s  KEEP_GOING=" + KEEP / KB
+        System.out.println("阈值：慢=" + MIN / KB + "KB/s  保护线=" + KEEP / KB
                 + "KB/s  GRACE_MS=" + GRACE + "  SLOW_STRIKES=" + STRIKES);
         System.out.println();
 
@@ -71,6 +71,24 @@ public class SlowSim {
         check("用 expectedBytes 算进度（保护）", false, T0 + 9_000, T0, 4,
                 30L * 1024 * 1024, -1, TOTAL, 150 * KB);
 
+        /* 11) 阈值可调：把慢阈值改成 500KB/s、比例 0.5（保护线 250KB/s），
+               同一条 300KB/s 的通道在「没过半」时就该被判慢 —— 证明判定读的是
+               存档里的值，不是编译期常量。改完立刻改回默认，别影响别的用例。 */
+        Class<?> cls = m.getDeclaringClass();
+        setLong(cls, "sSlowBps", 500 * KB);
+        setDbl(cls, "sKeepRatio", 0.5);
+        check("调成 500KB/s 后，300KB/s 判慢", true, T0 + 9_000, T0, 4,
+                5L * 1024 * 1024, TOTAL, -1, 300 * KB);
+        check("调成 500KB/s 后，600KB/s 不判慢", false, T0 + 9_000, T0, 4,
+                5L * 1024 * 1024, TOTAL, -1, 600 * KB);
+        /* 保护线也跟着走：过半且 300KB/s（高于 250KB/s）→ 保；220KB/s → 换 */
+        check("调阈值后保护线仍生效（300KB/s）", false, T0 + 9_000, T0, 4,
+                30L * 1024 * 1024, TOTAL, -1, 300 * KB);
+        check("调阈值后保护线以下（220KB/s）", true, T0 + 9_000, T0, 4,
+                30L * 1024 * 1024, TOTAL, -1, 220 * KB);
+        setLong(cls, "sSlowBps", MIN);
+        setDbl(cls, "sKeepRatio", 0.5);
+
         System.out.println();
         System.out.println("结果：" + pass + " 通过 / " + fail + " 失败");
         if (fail > 0) System.exit(1);
@@ -80,6 +98,24 @@ public class SlowSim {
         java.lang.reflect.Field f = c.getDeclaredField(name);
         f.setAccessible(true);
         return f.getLong(null);
+    }
+
+    static double getDbl(Class<?> c, String name) throws Exception {
+        java.lang.reflect.Field f = c.getDeclaredField(name);
+        f.setAccessible(true);
+        return f.getDouble(null);
+    }
+
+    static void setLong(Class<?> c, String name, long v) throws Exception {
+        java.lang.reflect.Field f = c.getDeclaredField(name);
+        f.setAccessible(true);
+        f.setLong(null, v);
+    }
+
+    static void setDbl(Class<?> c, String name, double v) throws Exception {
+        java.lang.reflect.Field f = c.getDeclaredField(name);
+        f.setAccessible(true);
+        f.setDouble(null, v);
     }
 
     static int pass = 0, fail = 0;

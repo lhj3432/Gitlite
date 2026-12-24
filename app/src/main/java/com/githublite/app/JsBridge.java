@@ -291,6 +291,7 @@ public class JsBridge {
     JsBridge(Activity activity, WebView webView) {
         this.activity = activity;
         refreshDlRoot();   /* 自定义下载位置：进程启动即读入用户设定，留空=默认 Download/GitLite */
+        refreshDlTuning(); /* 换道阈值（通道策略面板可调），进程启动即读入 */
         ensureChannelsLoaded();   /* 用户改过的通道清单（增删改）在这里恢复 */
         this.webView = webView;
         watchDownloads();
@@ -3190,7 +3191,7 @@ public class JsBridge {
                       —— 这种用户是干等着，最需要一句提示
                 */
                 noteSlowSample(now, sofar, speed);
-                if (speed >= MIN_SPEED_BPS) {
+                if (speed >= slowBps()) {
                     t.slowStrikes = 0;
                     continue;
                 }
@@ -3221,7 +3222,7 @@ public class JsBridge {
                     if (rt.done <= 0) continue;         /* 还没出首字节：建连期不算慢 */
                     long rnow = System.currentTimeMillis();
                     if (rt.firstDataAt == 0) rt.firstDataAt = rnow;
-                    if (rt.bps >= MIN_SPEED_BPS) { rt.slowStrikes = 0; continue; }
+                    if (rt.bps >= slowBps()) { rt.slowStrikes = 0; continue; }
                     if (!slowToSwitch(rnow, rt.firstDataAt, ++rt.slowStrikes,
                             rt.done, rt.total, -1, rt.bps)) continue;
                     DlTask owner = rt.owner;
@@ -3995,7 +3996,7 @@ public class JsBridge {
                             st.bps = sp;
                             spAt = now;
                             spBytes = total;
-                            if (sp >= MIN_SPEED_BPS) {
+                            if (sp >= slowBps()) {
                                 strikes = 0;
                             } else if (!st.slowGiveUp && slowToSwitch(now, firstAt,
                                     ++strikes, total, st.total, -1, sp)) {
@@ -4314,7 +4315,108 @@ public class JsBridge {
      * 别把这个值当成「下载快慢的期望值」—— 它只用来决定**什么时候换道**，
      * 真正的「下载慢」提示另有阈值（SLOW_THRESHOLD_BPS = 100KB/s）。
      */
-    private static final long MIN_SPEED_BPS = 200 * 1024;
+    private static final long DEFAULT_MIN_SPEED_BPS = 200 * 1024;
+    /** 进度保护比例的出厂值（0.5 = 慢阈值的一半），用户可在通道策略面板里改 */
+    private static final double DEFAULT_KEEP_RATIO = 0.5;
+    /**
+     * 当前生效的慢阈值（字节/秒）。默认 200KB/s，**用户可在「通道策略」面板里改**。
+     *
+     * 为什么改成可调：这条线是「多慢才值得换道」，而它该多大取决于用户的网 ——
+     * 百兆宽带下 200KB/s 已经算废，几十 KB/s 的老宽带/移动数据下，
+     * 200KB/s 可能是这条路能给的全部，一路换下去只是白等。
+     * 值存在 SharedPreferences（见 refreshDlTuning），改完下一拍就生效。
+     */
+    private static volatile long sSlowBps = DEFAULT_MIN_SPEED_BPS;
+    /**
+     * 进度保护线的比例：速度仍高于「慢阈值 × 这个比例」就不换道。默认 0.5。
+     *
+     * 只在已经下了过半时才用（见 slowToSwitch 的进度保护）。范围 0.1～1：
+     *   1   = 只要低于慢阈值就换（等于没有保护线，只剩「过半」这一条）
+     *   0.1 = 慢到慢阈值的十分之一才认输（保护最激进）
+     */
+    private static volatile double sKeepRatio = DEFAULT_KEEP_RATIO;
+    private static final String DL_SLOW_KEY = "dl_slow_bps";
+    private static final String DL_KEEP_KEY = "dl_keep_ratio";
+
+    /** 当前慢阈值（字节/秒） */
+    static long slowBps() { return sSlowBps; }
+
+    /** 进度保护线（字节/秒）= 慢阈值 × 比例 */
+    static long keepGoingBps() { return (long) (sSlowBps * sKeepRatio); }
+
+    /** 从存档刷进静态缓存；非法/缺省一律回落默认 */
+    void refreshDlTuning() {
+        long slow = DEFAULT_MIN_SPEED_BPS;
+        double ratio = DEFAULT_KEEP_RATIO;
+        try {
+            android.content.SharedPreferences sp =
+                    activity.getSharedPreferences(DL_PREFS, Context.MODE_PRIVATE);
+            slow = sp.getLong(DL_SLOW_KEY, DEFAULT_MIN_SPEED_BPS);
+            ratio = Double.longBitsToDouble(sp.getLong(DL_KEEP_KEY,
+                    Double.doubleToRawLongBits(DEFAULT_KEEP_RATIO)));
+        } catch (Throwable ignored) { }
+        sSlowBps = clampSlowBps(slow);
+        sKeepRatio = clampKeepRatio(ratio);
+    }
+
+    /** 慢阈值允许 32KB/s ～ 10MB/s：再小等于永不判慢，再大等于什么都嫌慢 */
+    private static long clampSlowBps(long v) {
+        long lo = 32 * 1024L, hi = 10 * 1024 * 1024L;
+        return v < lo ? lo : (v > hi ? hi : v);
+    }
+
+    /** 保护比例允许 0.1 ～ 1 */
+    private static double clampKeepRatio(double v) {
+        if (Double.isNaN(v)) return DEFAULT_KEEP_RATIO;
+        return v < 0.1 ? 0.1 : (v > 1 ? 1 : v);
+    }
+
+    /**
+     * 通道策略面板读当前两个设置。
+     *
+     * 单位上用 KB/s（用户看得懂，也不用担心 1024 的换算）：slowKb 是慢阈值，
+     * keepRatio 是进度保护比例。slowBps 一并给出，省得前端再乘一次。
+     */
+    @JavascriptInterface
+    public String getDlTuning() {
+        refreshDlTuning();
+        JSONObject o = new JSONObject();
+        try {
+            o.put("slowKb", sSlowBps / 1024);
+            o.put("slowBps", sSlowBps);
+            o.put("keepRatio", sKeepRatio);
+            o.put("defaultKb", DEFAULT_MIN_SPEED_BPS / 1024);
+            o.put("defaultRatio", DEFAULT_KEEP_RATIO);
+            o.put("minKb", 32);
+            o.put("maxKb", 10240);
+        } catch (Throwable ignored) { }
+        return o.toString();
+    }
+
+    /**
+     * 写这两个设置。越界一律夹到允许范围（不弹错，也不悄悄丢），落盘后立即生效。
+     *
+     * json: {"slowKb":200,"keepRatio":0.5}
+     */
+    @JavascriptInterface
+    public void setDlTuning(String json) {
+        try {
+            JSONObject o = new JSONObject(json == null ? "{}" : json);
+            final long slow = clampSlowBps((long) (o.optDouble("slowKb", 200) * 1024));
+            final double ratio = clampKeepRatio(o.optDouble("keepRatio", DEFAULT_KEEP_RATIO));
+            try {
+                activity.getSharedPreferences(DL_PREFS, Context.MODE_PRIVATE).edit()
+                        .putLong(DL_SLOW_KEY, slow)
+                        .putLong(DL_KEEP_KEY, Double.doubleToRawLongBits(ratio))
+                        .apply();
+            } catch (Throwable ignored) { }
+            sSlowBps = slow;
+            sKeepRatio = ratio;
+            Diag.n(Diag.ALGO, "换道阈值已更新：慢 " + (slow / 1024) + "KB/s，保护线 "
+                    + ((long) (slow * ratio) / 1024) + "KB/s（×" + ratio + "）");
+        } catch (Throwable ignored) { }
+    }
+
     /**
      * 监控间隔。
      *
@@ -4324,7 +4426,7 @@ public class JsBridge {
      */
     private static final long WATCH_MS = 1_000;
     /**
-     * 连续几拍都低于 {@link #MIN_SPEED_BPS} 才真的换道（免得刚起步的抖动被误判）。
+     * 连续几拍都低于慢阈值（{@link #sSlowBps}，默认 200KB/s）才真的换道。
      *
      * 历史：2 轮 → 1 轮 → 2 轮 → 现在 3 拍。
      *
@@ -6046,10 +6148,9 @@ public class JsBridge {
      */
     private static final int KEEP_GOING_PERCENT = 50;
     /**
-     * 但也不能因为「已经下了过半」就永远死等：速度低到这个程度
-     * （MIN_SPEED_BPS 的一半，即 100KB/s）说明通道基本废了，重来比干等划算。
+     * 但也不能因为「已经下了过半」就永远死等：速度低到「慢阈值 × 这个比例」
+     * （见 DEFAULT_KEEP_RATIO）说明通道基本废了，重来比干等划算。
      */
-    private static final long KEEP_GOING_SPEED_BPS = MIN_SPEED_BPS / 2;
 
     /**
      * 算「下到百分之几」，算不出来返回 -1。
@@ -6089,7 +6190,7 @@ public class JsBridge {
     private static boolean slowToSwitch(long now, long firstDataAt, int strikes,
                                         long done, long total, long expected, long speed) {
         if (firstDataAt <= 0) return false;                  /* 还没出首字节：在建连，不是慢 */
-        if (speed >= MIN_SPEED_BPS) return false;
+        if (speed >= slowBps()) return false;
         if (now - firstDataAt < GRACE_MS) return false;       /* 宽限期内不判 */
         if (strikes < SLOW_STRIKES) return false;
 
@@ -6098,14 +6199,14 @@ public class JsBridge {
 
           仅仅因为「慢」要换道时，先算一笔账：换道 = 换 URL = 已经下好的部分
           很可能作废（DownloadManager 续不了，接管也未必成）。所以已经下了
-          **过半**、且速度还没低到绝望（KEEP_GOING_SPEED_BPS = 100KB/s），
+          **过半**、且速度还没低到绝望（默认 = 慢阈值 × 0.5 = 100KB/s），
           就继续等 —— 重来的代价大概率大于继续等的代价。
 
           百分比算不出来（服务端不给总长）时不做保护：宁可换道，
           也别在一个下不完的通道上死等。
         */
         long pct = percentOf(done, total, expected);
-        if (pct > KEEP_GOING_PERCENT && speed >= KEEP_GOING_SPEED_BPS) return false;
+        if (pct > KEEP_GOING_PERCENT && speed >= keepGoingBps()) return false;
         return true;
     }
 

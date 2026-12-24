@@ -727,22 +727,111 @@
       return '';
     },
 
-    /** 三选一；选完立刻写回原生侧，onDone 用来就地刷新描述行 */
+    /**
+     * 通道策略面板：三档 + 两个「多慢算慢」的刻度。
+     *
+     * 以前是 UI.choose 的三选一 —— 但三档只是「按什么顺序排」，真正决定
+     * 「什么时候换道」的阈值一行都改不了，只有重打包。现在合成一个面板：
+     * 上面选档位（点一下就地生效，不关面板），下面两个输入框调刻度。
+     *
+     * 刻度的含义（和原生 slowToSwitch 一一对应）：
+     *   慢阈值     —— 连续 3 拍都低于它才换道。默认 200KB/s。
+     *   保护比例   —— 已经下过半时，只要速度还高于「慢阈值 × 比例」就继续等。
+     *                 默认 0.5（即 100KB/s），填 1 等于关掉这层保护。
+     *
+     * 两个值都落在原生 SharedPreferences 里（getDlTuning/setDlTuning），
+     * 写完下一拍就用新值 —— 不用重启，也不用重装。
+     */
     pickChannelPolicy: function (onDone) {
+      var NB = window.NativeBridge;
       var cur = App.channelPolicy();
-      UI.choose(window.I18n.t('通道策略'),
-        App.CHANNEL_POLICY.map(function (row) {
-          return { key: row[0], label: window.I18n.t(row[1]) + ' · ' + window.I18n.t(row[2]) };
-        }),
-        cur,
-        function (k) {
-          try {
-            if (window.NativeBridge && window.NativeBridge.setDownloadPolicy) window.NativeBridge.setDownloadPolicy(k);
-          } catch (e) {
-          }
-          UI.toast(window.I18n.t('通道策略已更新'));
-          if (onDone) onDone();
-        });
+      var tun = { slowKb: 200, keepRatio: 0.5, minKb: 32, maxKb: 10240 };
+      try { tun = JSON.parse((NB && NB.getDlTuning ? NB.getDlTuning() : '') || '{}') || tun; } catch (e) {
+     }
+      var state = { slowKb: Number(tun.slowKb) || 200, keepRatio: Number(tun.keepRatio) };
+      if (!(state.keepRatio > 0)) state.keepRatio = 0.5;
+      var minKb = Number(tun.minKb) || 32;
+      var maxKb = Number(tun.maxKb) || 10240;
+
+      var opts = App.CHANNEL_POLICY.map(function (row) {
+        return '<button class="opt opt-2line' + (row[0] === cur ? ' on' : '') + '" data-k="' + row[0] + '">' +
+          '<span class="opt-ico">' + window.icon(row[0] === cur ? 'check' : 'dot', 18) + '</span>' +
+          '<span class="opt-txt"><span class="opt-label">' + U.esc(window.I18n.t(row[1])) + '</span>' +
+          '<span class="opt-desc">' + U.esc(window.I18n.t(row[2])) + '</span></span></button>';
+      }).join('');
+
+      var body = opts +
+        '<div class="section"></div>' +
+        '<div class="field"><label>' + window.I18n.t('慢阈值（KB/s）') + '</label>' +
+        '<input class="input" id="ch-slow" type="number" inputmode="numeric" min="' + minKb + '" max="' + maxKb + '" value="' + state.slowKb + '">' +
+        '<div class="hint">' + window.I18n.t("连续 3 秒都低于这个速度才换道。默认 ") + (Number(tun.defaultKb) || 200) +
+        window.I18n.t(' KB/s，可填 ') + minKb + '～' + maxKb + window.I18n.t('。') + '</div></div>' +
+        '<div class="field"><label>' + window.I18n.t('进度保护速度比例') + '</label>' +
+        '<input class="input" id="ch-keep" type="number" inputmode="decimal" step="0.1" min="0.1" max="1" value="' + state.keepRatio + '">' +
+        '<div class="hint">' + window.I18n.t("已经下过半时，速度还高于「慢阈值 × 这个比例」就不换道。默认 ") +
+        (Number(tun.defaultRatio) || 0.5) + window.I18n.t('，可填 0.1～1（填 1 等于不保护）。') + '</div></div>';
+
+      UI.sheet({
+        title: window.I18n.t('通道策略'), icon: 'server', body: body,
+        onMount: function (b, close) {
+          var root = document.getElementById('sheet-root');
+          /* 两个数字框共用：落盘 + 提示 + 让上层刷新描述行。
+             选档位不走这里 —— 策略本来就有自己的 setDownloadPolicy，
+             顺手再写一遍阈值只会多一次无意义的落盘。 */
+          var saveTune = function (msg) {
+            try {
+              if (NB && NB.setDlTuning) NB.setDlTuning(JSON.stringify(state));
+            } catch (e) {
+            }
+            UI.toast(msg);
+            if (onDone) onDone();
+          };
+          /* 档位：点一下就生效，面板留着 —— 改完策略往往还想顺手调刻度 */
+          UI.$$('.opt', root).forEach(function (btn) {
+            btn.onclick = function () {
+              var k = btn.getAttribute('data-k');
+              try {
+                if (NB && NB.setDownloadPolicy) NB.setDownloadPolicy(k);
+              } catch (e) {
+              }
+              UI.$$('.opt', root).forEach(function (o) {
+                var on = o === btn;
+                o.classList.toggle('on', on);
+                var ico = o.querySelector('.opt-ico');
+                if (ico) ico.innerHTML = window.icon(on ? 'check' : 'dot', 18);
+              });
+              UI.toast(window.I18n.t('通道策略已更新'));
+              if (onDone) onDone();
+            };
+          });
+
+          /* 两个数字框：失焦/回车时校验，越界夹回范围并把合法值写回去，
+             不留「框里是 50000、实际按 10240 跑」这种对不上的状态 */
+          var slowIn = root.querySelector('#ch-slow');
+          if (slowIn) slowIn.onchange = function () {
+            var v = Math.round(Number(slowIn.value));
+            if (!isFinite(v)) v = state.slowKb;
+            if (v < minKb) v = minKb;
+            if (v > maxKb) v = maxKb;
+            slowIn.value = v;
+            if (v === state.slowKb) return;
+            state.slowKb = v;
+            saveTune(window.I18n.t('慢阈值已更新：') + v + ' KB/s');
+          };
+          var keepIn = root.querySelector('#ch-keep');
+          if (keepIn) keepIn.onchange = function () {
+            var v = Number(keepIn.value);
+            if (!isFinite(v)) v = state.keepRatio;
+            if (v < 0.1) v = 0.1;
+            if (v > 1) v = 1;
+            v = Math.round(v * 100) / 100;
+            keepIn.value = v;
+            if (v === state.keepRatio) return;
+            state.keepRatio = v;
+            saveTune(window.I18n.t('进度保护比例已更新：') + v);
+          };
+        }
+      });
     },
 
     /* ---------------- 下载通道管理 / 新增通道 ----------------
@@ -791,20 +880,16 @@
      }
       var sampleDesc = probe.custom || window.I18n.t("默认（本项目的测速样本 speed-test.txt）");
 
-      var body =
-        '<div class="ch-tip">' + window.I18n.t("共 ") + rows.length + window.I18n.t(" 条通道。点一条可以改地址或名字，右侧垃圾桶直接删掉；改完下一轮测速立刻按新清单走。") +
-        window.I18n.t("内置通道删掉后也能「恢复默认」找回来。") + '</div>' +
-        '<div class="list">' + rows.map(function (r, i) {
-          return '<div class="list-row ch-row" data-ch-i="' + i + '">' +
-            '<span class="ch-ico">' + window.icon('globe', 15) + '</span>' +
-            '<span class="row-main">' +
-            '<span class="row-title">' + U.esc(r.label || r.host || '') +
-            (r.builtin ? ' <span class="ch-tag">' + window.I18n.t("内置") + '</span>' : '') + '</span>' +
-            '<span class="row-desc mono">' + U.esc(r.prefix || '') + '</span></span>' +
-            '<span class="row-acts"><button class="icon-btn" data-del="' + i + '" aria-label="' + window.I18n.t("删除") + '">' +
-            window.icon('trash', 16) + '</button></span></div>';
-        }).join('') + '</div>' +
-        '<div class="section"></div>' +
+      /* 按钮组（恢复默认 / 新增通道）原来压在面板底栏，和通道清单隔着样本、
+         选通道、策略三行 —— 想动清单得先滑过一整屏设置。现在按钮在上、清单在下：
+         上半屏是「能做什么」，下半屏才是「现在有什么」。 */
+      var acts =
+        '<div class="ch-acts">' +
+        '<button class="btn" data-reset>' + window.I18n.t('恢复默认') + '</button>' +
+        '<button class="btn primary" data-add>' + window.I18n.t('新增通道') + '</button>' +
+        '</div>';
+
+      var settings =
         '<div class="list">' +
         '<div class="list-row ch-row" id="ch-sample">' +
         '<span class="ch-ico">' + window.icon('link', 15) + '</span>' +
@@ -821,7 +906,7 @@
         '<span class="row-acts">' + window.icon('chevron-right', 16) + '</span>' +
         '</div>' +
         /* 通道策略紧跟在「下载通道」下面：一个是「走哪条」，一个是「按什么规矩
-           排先后」，两件事连在一起看才明白。三档的含义见 POLICY 注释。 */
+           排先后」，两件事连在一起看才明白。三档 + 两个刻度都在这里改。 */
         '<div class="list-row ch-row" id="ch-policy">' +
         '<span class="ch-ico">' + window.icon('server', 15) + '</span>' +
         '<span class="row-main"><span class="row-title">' + window.I18n.t('通道策略') + '</span>' +
@@ -829,10 +914,28 @@
         '<span class="row-acts">' + window.icon('chevron-right', 16) + '</span>' +
         '</div></div>';
 
+      /* 清单本体（放最后）：每条一行，点开改、右侧删 */
+      var chList = '<div class="list">' + rows.map(function (r, i) {
+        return '<div class="list-row ch-row" data-ch-i="' + i + '">' +
+          '<span class="ch-ico">' + window.icon('globe', 15) + '</span>' +
+          '<span class="row-main">' +
+          '<span class="row-title">' + U.esc(r.label || r.host || '') +
+          (r.builtin ? ' <span class="ch-tag">' + window.I18n.t("内置") + '</span>' : '') + '</span>' +
+          '<span class="row-desc mono">' + U.esc(r.prefix || '') + '</span></span>' +
+          '<span class="row-acts"><button class="icon-btn" data-del="' + i + '" aria-label="' + window.I18n.t("删除") + '">' +
+          window.icon('trash', 16) + '</button></span></div>';
+      }).join('') + '</div>';
+
+      var body =
+        '<div class="ch-tip">' + window.I18n.t("共 ") + rows.length + window.I18n.t(" 条通道。点一条可以改地址或名字，右侧垃圾桶直接删掉；改完下一轮测速立刻按新清单走。") +
+        window.I18n.t("内置通道删掉后也能「恢复默认」找回来。") + '</div>' +
+        acts +
+        '<div class="section"></div>' + settings +
+        '<div class="section"></div>' + chList;
+
       UI.sheet({
+        /* 不再用底栏：两个按钮已经在 body 里（清单上方） */
         title: window.I18n.t('下载通道管理'), icon: 'gear', body: body,
-        foot: '<button class="btn" data-reset>' + window.I18n.t('恢复默认') + '</button>' +
-              '<button class="btn primary" data-add>' + window.I18n.t('新增通道') + '</button>',
         onMount: function (bodyEl, closeFn) {
           var root = document.getElementById('sheet-root');
           UI.$$('[data-ch-i]', bodyEl).forEach(function (el) {
