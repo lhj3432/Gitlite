@@ -4250,8 +4250,14 @@ public class JsBridge {
 
     /** 低于这个速度算「太慢」，连续观察几轮还这样就换道 */
     private static final long MIN_SPEED_BPS = 15 * 1024;
-    /** 监控间隔 */
-    private static final long WATCH_MS = 1_500;
+    /**
+     * 监控间隔。
+     *
+     * 1.5 秒 → 1 秒：判慢、判卡死都靠这一拍一拍地看，间隔本身就是
+     * 「发现走错通道」的固有延迟。缩到 1 秒，最坏等待也跟着少三分之一，
+     * 而每条判断都有连续命中的门槛，不会因为看得勤就更容易误判。
+     */
+    private static final long WATCH_MS = 1_000;
     /**
      * 连续几轮判定太慢才真的换道（免得刚起步的抖动被误判）。
      *
@@ -4275,19 +4281,20 @@ public class JsBridge {
      * firstDataAt。所以它现在衡量的是「出过数据之后，允许低速多久才认账」。
      *
      * 原来是 8 秒，后来压到 3 秒。压到 3 秒时配合的是「从入队算起」的老语义，
-     * 那正是「明明在下却弹速度太慢」的根源。现在语义对了，3 秒够用：
-     * 出过数据还连续 3 秒低于 15KB/s，基本可以判定这条通道被限速了。
+     * 那正是「明明在下却弹速度太慢」的根源。现在语义对了，2 秒够用：
+     * 出过数据还连续 2 秒低于 15KB/s，基本可以判定这条通道被限速了。
      */
-    private static final long GRACE_MS = 3_000;
+    private static final long GRACE_MS = 2_000;
     /**
      * 出过数据之后，**一个字节都不进**超过这个时长就换道。
      *
      * 为什么必须有它：建连阶段不再判慢之后，如果一条通道「发了起始几个包
      * 然后就彻底不动」，就会永远挂着不动。慢（还在爬）和卡死（完全不动）
      * 要分开对待：慢给宽限期，卡死直接切。
-     * 8 秒是权衡 —— 短了会误切正在重试的通道，长了用户等得难受。
+     * 5 秒是权衡 —— 出过数据的通道 5 秒一个字节都不进，基本就是断了；
+     * 再长只是让用户干等（每条候选都要等一遍，等得越久越像「下载坏了」）。
      */
-    private static final long STALL_LIMIT = 8_000;
+    private static final long STALL_LIMIT = 5_000;
     /**
      * 从发车算起，多久还拿不到**第一个字节**就认定这条通道连不通。
      *
@@ -4295,12 +4302,12 @@ public class JsBridge {
      *   STALL_LIMIT    —— 出过数据、后来不动了（半路卡死），8 秒；
      *   CONNECT_LIMIT  —— 从头到尾一个字节都没有（压根没连上），15 秒。
      *
-     * 15 秒看着长，但这里是「连握手都没完成」的量级：DownloadManager 排队、
+     * 10 秒看着长，但这里是「连握手都没完成」的量级：DownloadManager 排队、
      * DNS、TLS、镜像的 302 跳转都算在里面，直连 GitHub 在弱网下十几秒也正常。
-     * 反过来，超过 15 秒还没动静的通道基本没有抢救价值，
-     * 后面还有 5 条候选，早点让位更划算。
+     * 反过来，超过 10 秒还没动静的通道基本没有抢救价值，
+     * 后面还有好几条候选，早点让位更划算。
      */
-    private static final long CONNECT_LIMIT = 15_000;
+    private static final long CONNECT_LIMIT = 10_000;
 
     /**
      * 完成时「大小对不上多少才算坏包」。
@@ -4615,33 +4622,20 @@ public class JsBridge {
      * 只要还有一个能装上的安装包，就还有一把能用的尺子。
      * 文件约 1.2MB，读 64KB 就够算速度，不会真的把整包拉一遍。
      */
-    private static final String PROBE_TARGET =
-            "https://github.com/lhj3432/Gitlite/releases/download/v" + BuildConfig.VERSION_NAME
-                    + "/GitLite-" + BuildConfig.VERSION_NAME + "-arm64-v8a.apk";
-    /**
-     * 备用靶标：主靶标取不到时按顺序试。
+    /* 测速样本：仓库自己发的一个纯文本文件。
      *
-     * <p><b>为什么要有备用</b>：上一版写的靶子是
-     * {@code github.com/git/git/releases/download/v2.39.0/git-2.39.0.tar.gz}，
-     * 而 git/git 的发布页**没有上传过附件** —— 那个路径只对「手工上传的 asset」
-     * 成立，源码头文件在 {@code /archive/refs/tags/…}。于是它一直回 404：
-     * 直连判「不可用」，每条镜像也拿同一个 404 去测，全部一起判「不可用」。
-     * 用户看到的「测速坏了、所有通道都不可用」就是这么来的 —— 不是通道挂了，
-     * 是**尺子本身断了**。
+     * 用固定 tag（v1.2.21）而不是当前版本号：样本与 App 版本解耦，升级时
+     * 不必跟着换 tag，也就不会出现「新版本的样本还没传上去、测速两头空」。
+     * 它是 Release 附件，所有加速镜像都代理这类路径 —— 换成网页地址的话，
+     * 镜像要么不认要么回一段 HTML 错误页，测出来的全是「不可用」。
      *
-     * <p>所以现在：主靶标 + 备用靶标，开测前先验一次，全都取不到就如实告诉
-     * 前端「靶标不可用」，而不是把锅甩给用户自己加的通道。
+     * **只有这一个样本，没有备用**：以前挂过三个别人的老附件兜底，结果是
+     * 「主样本早就不在了也照样显示一片数字」—— 尺子换了却没人知道。
+     * 现在取不到就是取不到，面板上会明说。
      */
-    private static final String[] PROBE_TARGETS = {
-            PROBE_TARGET,
-            /* 备用仍然是别人的老附件：自有附件万一被删（换 tag、清 Release），
-               还有两条十几年的老链接兜底，不至于整块功能变哑 */
-            "https://github.com/cli/cli/releases/download/v2.63.2/gh_2.63.2_linux_amd64.tar.gz",
-            /* jq 的静态二进制，约 4MB，十几年的老附件，几乎不会消失 */
-            "https://github.com/stedolan/jq/releases/download/jq-1.6/jq-linux64",
-            /* 最后兜底：GitHub 自动生成的源码包（不在 releases/download 下，但能下） */
-            "https://github.com/git/git/archive/refs/tags/v2.39.0.tar.gz"
-    };
+    private static final String PROBE_TARGET =
+            "https://github.com/lhj3432/Gitlite/releases/download/v1.2.21/speed-test.txt";
+
     /* ================= 用户自定义测速样本 =================
      *
      * 「尺子」以前写死在代码里：主靶标（现在是本项目自己的 Release 附件）+ 三个备用。
@@ -4659,8 +4653,6 @@ public class JsBridge {
     private static final String CH_PROBE_KEY = "ch_probe_url";
     /** 自定义样本地址的进程内缓存；null = 还没从存档里读过 */
     private volatile String chProbeUrl = null;
-    /** 自定义样本这一轮是否取到了；false = 已退回内置靶标（面板要标出来） */
-    private volatile boolean probeCustomOk = true;
 
     /** 读自定义样本地址（空串 = 用内置默认靶标） */
     private String chProbeUrl() {
@@ -4705,10 +4697,8 @@ public class JsBridge {
         JSONObject o = new JSONObject();
         try {
             o.put("custom", custom);
-            o.put("def", PROBE_TARGETS[0]);
+            o.put("def", PROBE_TARGET);
             o.put("inUse", probeAsset == null ? "" : probeAsset);
-            o.put("customOk", probeCustomOk);
-            o.put("fallback", !custom.isEmpty() && !probeCustomOk);
         } catch (Throwable ignored) { }
         return o.toString();
     }
@@ -4726,22 +4716,24 @@ public class JsBridge {
                     .edit().putString(CH_PROBE_KEY, s).apply();
         } catch (Throwable ignored) { }
         chProbeUrl = s;
-        /* 尺子换了，上一把量出来的成绩全部作废：清缓存、等下一轮重验 */
+        /* 尺子换了：上一把量出来的成绩全部作废，等下一轮重测 */
         probeAsset = null;
-        probeAssetAt = 0;
-        probeCustomOk = true;
         /* 提示交给前端 toast（它知道当前语言）；这里只负责落盘 + 让下一轮重测 */
         try { startChannelProbe(); } catch (Throwable ignored) { }
         return true;
     }
 
-    /** 当前选中的靶标（验过可用才写），null = 还没验过或全不可用 */
+    /** 当前用的靶标（就是上面那一串，或用户自定义的那一个） */
     private volatile String probeAsset = null;
-    /** 靶标最近一次验证时间 */
-    private volatile long probeAssetAt = 0;
-    /** 靶标验证结果的有效期：10 分钟内不再重复验 */
-    private static final long PROBE_ASSET_TTL_MS = 10 * 60 * 1000L;
-    /** 本轮测速靶标是否可用 —— 前端据此区分「通道挂」和「尺子断」 */
+    /**
+     * 这一轮**样本到底取没取到** —— 前端据此区分「通道挂」和「尺子断」。
+     *
+     * <p>判定口径：一轮测下来，直连和所有通道**都没读到任何一个字节**才算取不到。
+     * 以前是开测前先用直连探一眼样本，探不到就直接把结果作废 —— 可直连本身
+     * 受网络环境影响（国内很多宽带连 GitHub 直连就是不通），于是明明每条
+     * 镜像都能下，面板却一片「无法测速」。测速是拿通道去量尺子，不是拿直连
+     * 去量尺子，直连不通不该牵连别的通道。
+     */
     private volatile boolean probeTargetOk = true;
     /*
       为什么不用本软件自己的 Release 附件去测：本软件的仓库名已经改掉，
@@ -4790,16 +4782,6 @@ public class JsBridge {
      */
     /** 是否在持续测速中（面板开着 = true） */
     private volatile boolean probing = false;
-    /**
-     * 测速结果的新鲜度上限。
-     *
-     * 自动模式要拿「当前」最快的通道，但不能用一小时前的速度做决定 ——
-     * 那时最快的现在未必还快。超过这个时长没测过，就当没数据，退回固定
-     * 顺序，让换道机制去兜底。
-     */
-    private static final long PROBE_FRESH_MS = 10 * 60 * 1000L;
-    /** 最后一次跑完一整轮测速的时间戳（0 = 从没测过） */
-    private volatile long probeAt = 0;
     /**
      * 各通道连续失败次数。
      *
@@ -5249,34 +5231,6 @@ public class JsBridge {
         savePreferredChannel(key);
     }
 
-    /** 已知测速结果里最快的那条；没有新鲜结果返回 null */
-    private String fastestKnownChannel() {
-        return fastestKnownChannel(-1);
-    }
-
-    /**
-     * 已知测速结果里最快的那条。
-     *
-     * @param maxAgeMs 允许的最大数据年龄；<0 表示用默认新鲜度（PROBE_FRESH_MS）
-     * @return 最快的通道 key；没有结果 / 数据过期 返回 null
-     */
-    private String fastestKnownChannel(long maxAgeMs) {
-        long budget = maxAgeMs < 0 ? PROBE_FRESH_MS : maxAgeMs;
-        long at = probeAt;
-        if (at <= 0) return null;                                  // 从没测过
-        if (System.currentTimeMillis() - at > budget) return null;  // 数据过期
-        String best = null;
-        long bv = 0;
-        synchronized (probeLock) {
-            for (java.util.Map.Entry<String, Long> e : probeBps.entrySet()) {
-                Long v = e.getValue();
-                if (v == null || v <= 0) continue;
-                if (v > bv) { bv = v; best = e.getKey(); }
-            }
-        }
-        return best;
-    }
-
     /* ═══════════ 测速的「产出」只有一条存档 ═══════════
      *
      * 测速本身不落盘：样本只读前 1MB 进内存算吞吐，读完就丢。
@@ -5284,8 +5238,8 @@ public class JsBridge {
      * （GitLite_dl 里的 probe_at / probe_val）。
      *
      * 现在这条存档不再常驻：停止测速即删，清除缓存面板里也单列一行、
-     * 可以单独清。内存里的 probeBps 保留 —— 它不占磁盘，而且
-     * 「自动选通道」要靠它挑出当前最快的那条。
+     * 可以单独清。内存里的 probeBps 保留 —— 它不占磁盘，面板上要拿它
+     * 标出哪条最快（下载选道不再参考它，见 candidateUrls 的说明）。
      */
     private static final String SP_PROBE_AT = "probe_at";
     private static final String SP_PROBE_VAL = "probe_val";
@@ -5337,9 +5291,6 @@ public class JsBridge {
                冷却只是为了避免死链拖慢轮询，不该拦着用户主动测。 */
             probeCool.clear();
             probeFails.clear();
-            /* 靶标也重新验一次：用户点「重新测速」时最可能刚换了网络，
-               上次验不过的靶子这次也许通了（反之亦然）。 */
-            probeAssetAt = 0;
             /*
               ⚠️ 这里**不要清空** probeBps。
 
@@ -5375,58 +5326,10 @@ public class JsBridge {
      * @return 可用的靶标地址；全都取不到时返回 null
      */
     private String resolveProbeAsset() {
-        long now = System.currentTimeMillis();
-        /* 先看用户自定义的样本：填了就优先用它当尺子 */
         String custom = chProbeUrl();
-        if (!custom.isEmpty()) {
-            String c0 = probeAsset;
-            if (custom.equals(c0) && now - probeAssetAt < PROBE_ASSET_TTL_MS) {
-                probeCustomOk = true;
-                return c0;
-            }
-            if (probeUrlAlive(custom)) {
-                probeAsset = custom;
-                probeAssetAt = now;
-                probeCustomOk = true;
-                return custom;
-            }
-            /* 自定义样本取不到：退回内置靶标，但要留痕，面板上会说明 */
-            probeCustomOk = false;
-        }
-        String cached = probeAsset;
-        if (cached != null && now - probeAssetAt < PROBE_ASSET_TTL_MS) return cached;
-        for (String u : PROBE_TARGETS) {
-            if (probeUrlAlive(u)) {
-                probeAsset = u;
-                probeAssetAt = now;
-                return u;
-            }
-        }
-        probeAsset = null;
-        probeAssetAt = now;
-        return null;
-    }
-
-    /** 只取 1 个字节，够判断「这个地址还在不在」了 */
-    private static boolean probeUrlAlive(String url) {
-        HttpURLConnection c = null;
-        try {
-            c = (HttpURLConnection) new URL(url).openConnection();
-            c.setRequestMethod("GET");
-            c.setInstanceFollowRedirects(true);
-            c.setConnectTimeout(6_000);
-            c.setReadTimeout(6_000);
-            c.setRequestProperty("User-Agent", "GitLite");
-            c.setRequestProperty("Range", "bytes=0-0");
-            int code = c.getResponseCode();
-            if (code < 200 || code >= 300) return false;
-            InputStream in = c.getInputStream();
-            try { return in.read() >= 0; } finally { try { in.close(); } catch (Throwable ignored) { } }
-        } catch (Throwable t) {
-            return false;
-        } finally {
-            if (c != null) { try { c.disconnect(); } catch (Throwable ignored) { } }
-        }
+        String asset = custom.isEmpty() ? PROBE_TARGET : custom;
+        probeAsset = asset;
+        return asset;
     }
 
     private void runProbeRound() {
@@ -5443,7 +5346,6 @@ public class JsBridge {
         probePool.execute(new Runnable() {
             @Override public void run() {
                 final String asset = resolveProbeAsset();
-                probeTargetOk = (asset != null);
                 dispatchProbeRound(keys, asset);
             }
         });
@@ -5492,8 +5394,20 @@ public class JsBridge {
                     /* 全部跑完才落盘：写一半的结果没意义，而且下次读进来
                        会缺几条，面板上就又出现「测量中」。 */
                     if (left.decrementAndGet() != 0) return;
-                    /* 整轮跑完，这批数据才算「新鲜」，可以拿去做自动选择 */
-                    probeAt = System.currentTimeMillis();
+                    /*
+                      整轮跑完，才轮到判「样本取不到没有」。
+
+                      口径：直连 + 所有通道全都一个字节没读到，才认定尺子断了。
+                      只要有一条读到过（哪怕只有几十 KB/s），就说明样本本身在，
+                      别的通道测不出来是通道自己的问题，不该甩锅给样本。
+                    */
+                    boolean anyBytes = false;
+                    synchronized (probeLock) {
+                        for (Long v : probeBps.values()) {
+                            if (v != null && v > 0) { anyBytes = true; break; }
+                        }
+                    }
+                    probeTargetOk = anyBytes;
                     boolean goon;
                     synchronized (probeLock) { goon = probing; }
                     if (!goon) return;
@@ -5659,7 +5573,6 @@ public class JsBridge {
             o.put("targetOk", probeTargetOk);
             o.put("asset", probeAsset == null ? "" : probeAsset);
             o.put("custom", chProbeUrl());
-            o.put("customOk", probeCustomOk);
             o.put("probing", probing);
         } catch (Throwable ignored) { }
         return o.toString();
@@ -5738,20 +5651,19 @@ public class JsBridge {
         if (pref == null || pref.isEmpty() || c.size() <= 1) return c;
 
         /*
-          自动模式：**每次发车都重新查**当前最快的那条。
+          自动模式：**不拿测速样本的成绩来排通道**。
 
-          这里就是「实时选择」的落点 —— 存的不是某条通道，而是 "auto"
-          这个意图，所以实时数据变了，起步通道跟着变，不需要用户再点一次。
+          通道面板里的测速是「用户主动量尺子」，量的是那个几十 KB 的样本，
+          和这次要下的文件（几 MB 的包 / 一堆源码）不是一回事 —— 样本上快，
+          不代表这个文件在这条通道上快；拿它定起步通道，用户看到的就是
+          「面板说这条最快，结果起步就卡住，然后再换道」。
 
-          查不到新鲜数据（从没测过 / 结果过期）就退回固定顺序，
-          剩下的交给换道机制：走错了也会被 switchChannel 换掉。
+          所以自动一律按策略顺序起步（镜像优先 / 官方优先），
+          真正慢不慢由下载过程自己判：watchTick 每 1 秒看一次实际进度，
+          慢了或卡死立刻换下一条。测速结果只留在面板里给人看。
         */
         final boolean isAuto = "auto".equals(pref);
-        if (isAuto) {
-            String best = fastestKnownChannel();
-            if (best == null) return c;
-            pref = best;
-        }
+        if (isAuto) return c;
 
         /*
           ⚠️ 手动挑的通道可能**压根进不了候选链**。

@@ -148,7 +148,6 @@
     if (paused) desc += window.I18n.t(" · 等待网络");
     if (failed) desc += window.I18n.t(" · 失败");
     return U.h`<div class="list-row dl-row-in" data-id="${t.id}">
-      <span class="dlh-ico run">${U.raw(window.icon('download', 15))}</span>
       <span class="row-main">
         <span class="row-title mono tiny">${t.name || window.I18n.t('下载中')}</span>
         <span class="row-desc">${desc}</span>
@@ -210,7 +209,6 @@
     acts += U.h`<span class="row-act danger" data-del="${r.name || ''}" data-id="${dlId}" data-uri="${r.uri || ''}" data-sub="${r.sub || ''}" title="${T('删除')}">${U.raw(window.icon('trash', 15))}</span>`;
     /* 重试需要原始地址，放在 data 里（JSON 整体转义进隐藏节点） */
     return U.h`<div class="list-row" data-rec>
-      <span class="dlh-ico ${ok ? 'ok' : 'bad'}">${U.raw(window.icon(ok ? 'check' : 'x', 15))}</span>
       <span class="row-main">
         <span class="row-title mono tiny">${r.name || ''}</span>
         <span class="row-desc">${bits.join(' · ')}</span>

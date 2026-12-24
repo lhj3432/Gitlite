@@ -20,20 +20,6 @@
 }
 #dl-page .dl-clear:active { background: var(--canvas-inset, #f6f8fa); color: var(--danger, #cf222e); }
 
-/* 行首状态徽标 */
-#dl-page .dlh-ico {
-  flex: none;
-  width: 26px;
-  height: 26px;
-  line-height: 26px;
-  border-radius: 50%;
-  text-align: center;
-}
-#dl-page .dlh-ico svg { vertical-align: -3px; }
-#dl-page .dlh-ico.run { background: color-mix(in srgb, var(--accent, #0969da) 14%, transparent); color: var(--accent, #0969da); }
-#dl-page .dlh-ico.ok  { background: color-mix(in srgb, var(--success, #1a7f37) 14%, transparent); color: var(--success, #1a7f37); }
-#dl-page .dlh-ico.bad { background: color-mix(in srgb, var(--danger, #cf222e) 12%, transparent); color: var(--danger, #cf222e); }
-
 /* 行内进度线（比悬浮条的细一点，贴在文字下面） */
 #dl-page .dlh-track {
   height: 3px;

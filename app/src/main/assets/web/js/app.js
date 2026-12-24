@@ -654,28 +654,12 @@
      }
             if (warnEl) {
               if (targetOk) {
-                /* 样本换成了自己的、但取不到 —— 这一轮用的是内置默认。
-                   不说一声的话，用户会以为「我填的地址在起作用」。 */
-                var fb = false;
-                var cu = '';
-                try {
-                  var ps = JSON.parse(NB.channelProbeUrl() || '{}') || {};
-                  fb = !!ps.fallback;
-                  cu = ps.custom || '';
-                } catch (e) {
-               }
-                if (fb) {
-                  warnEl.hidden = false;
-                  warnEl.textContent = window.I18n.t('你自定义的测速样本取不到：') + cu +
-                    window.I18n.t('本轮的数值是拿内置默认样本测的。');
-                } else {
-                  warnEl.hidden = true;
-                  warnEl.textContent = '';
-                }
+                warnEl.hidden = true;
+                warnEl.textContent = '';
               } else {
                 warnEl.hidden = false;
                 warnEl.textContent = window.I18n.t(
-                  '测速用的样本文件这会儿取不到（GitHub 直连不通，或所有备用地址都失败），' +
+                  '测速用的样本文件这会儿取不到：直连和你已选的所有通道都没读到数据，' +
                   '所以每条通道都测不出速度。这不代表你的通道坏了 —— 换个网络再点「重新测速」。');
               }
             }
@@ -792,7 +776,7 @@
         var cur = '';
         try { cur = (NB.getChannel && NB.getChannel()) || ''; } catch (e) {
        }
-        if (!cur || cur === 'auto') return window.I18n.t('自动（最快）');
+        if (!cur || cur === 'auto') return window.I18n.t('自动（按策略换道）');
         if (cur === 'direct') return window.I18n.t('直连');
         var name = '';
         (list || []).forEach(function (r) {
@@ -808,14 +792,10 @@
 
       /* 测速样本：原生侧默认是 cli/cli 的一个 Release 附件，这里允许换。
          换的理由只有一个 —— 「尺子」自己对你这边的网络不友好，量出来全是 0。 */
-      var probe = { custom: '', def: '', fallback: false };
+      var probe = { custom: '', def: '' };
       try { probe = JSON.parse((typeof NB.channelProbeUrl === 'function' ? NB.channelProbeUrl() : '') || '{}') || probe; } catch (e) {
      }
-      var sampleDesc = probe.custom
-        ? (probe.fallback
-          ? probe.custom + window.I18n.t("（取不到，暂用内置默认）")
-          : probe.custom)
-        : window.I18n.t("默认（本项目的 Release 附件）");
+      var sampleDesc = probe.custom || window.I18n.t("默认（本项目的测速样本 speed-test.txt）");
 
       var body =
         '<div class="ch-tip">' + window.I18n.t("共 ") + rows.length + window.I18n.t(" 条通道。点一条可以改地址或名字，右侧垃圾桶直接删掉；改完下一轮测速立刻按新清单走。") +
@@ -950,7 +930,7 @@
           '<div class="hint">' + window.I18n.t("留空就用内置默认样本。") +
           (cur.def ? '<br>' + window.I18n.t('内置默认：') + U.esc(cur.def) : '') + '</div></div>' +
           '<div class="ch-tip">' + window.I18n.t("必须是一个能直接下载的文件地址（Release 附件、raw 文件都行），普通网页不行 —— 加速通道只代理文件。") +
-          window.I18n.t("填了却取不到时，会自动退回内置样本，并在面板上标一句，不会让所有通道一起判「不可用」。") + '</div>',
+          window.I18n.t("直连取不到不等于样本失踪：一轮测下来直连和所有通道都读不到数据，才判样本取不到，并在面板上说明。") + '</div>',
         foot: '<button class="btn" data-def>' + window.I18n.t('恢复默认') + '</button>' +
               '<button class="btn primary" data-yes>' + window.I18n.t('保存') + '</button>',
         onMount: function () {
