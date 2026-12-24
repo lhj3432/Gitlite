@@ -142,18 +142,25 @@
     var sofar = Number(t.sofar) || 0;
     var pct = total > 0 ? Math.max(0, Math.min(100, Math.round(sofar * 100 / total))) : null;
     var desc = (pct == null ? U.bytes(sofar) : pct + '% · ' + U.bytes(sofar) + ' / ' + U.bytes(total));
+    /* 实时速度：原生每拍喂一次累计字节算出来的（不是全程平均），
+       原生没给（旧任务 / 刚发车还没采到样）就整段不显示，不占位不显示假数字。 */
+    var sp = U.speed(t.speed);
+    if (sp) desc += ' · ' + sp;
     if (t.ch) desc += ' · ' + t.ch;
     var paused = t.status === STATUS_PAUSED;
     var failed = t.status === STATUS_FAILED;
     if (paused) desc += window.I18n.t(" · 等待网络");
     if (failed) desc += window.I18n.t(" · 失败");
+    /* 只有还剩别的通道时才给「更换通道」——没有下一条的按钮点了也没用 */
+    var swBtn = t.sw ? '<span class="row-act" data-switch="' + t.id + '" title="' +
+      window.I18n.t('更换通道') + '">' + window.icon('sync', 16) + '</span>' : '';
     return U.h`<div class="list-row dl-row-in" data-id="${t.id}">
       <span class="row-main">
         <span class="row-title mono tiny">${t.name || window.I18n.t('下载中')}</span>
         <span class="row-desc">${desc}</span>
         <div class="dlh-track"><div class="dlh-fill${pct == null ? ' indeterminate' : ''}" style="width:${pct == null ? 30 : pct}%"></div></div>
       </span>
-      <span class="row-acts"><span class="row-act" data-cancel="${t.id}" title="${window.I18n.t('取消下载')}">${U.raw(window.icon('x', 16))}</span></span>
+      <span class="row-acts">${U.raw(swBtn)}<span class="row-act" data-cancel="${t.id}" title="${window.I18n.t('取消下载')}">${U.raw(window.icon('x', 16))}</span></span>
     </div>`;
   }
 
@@ -170,6 +177,12 @@
     var label = sec.querySelector('.dl-count');
     if (label) label.textContent = '(' + list.length + ')';
     box.innerHTML = list.map(activeRow).join('');
+    UI.$$('[data-switch]', box).forEach(function (b) {
+      b.onclick = function (ev) {
+        ev.stopPropagation();
+        act({ action: 'switch', id: Number(b.getAttribute('data-switch')) });
+      };
+    });
     UI.$$('[data-cancel]', box).forEach(function (b) {
       b.onclick = function (ev) {
         ev.stopPropagation();
@@ -337,7 +350,9 @@
 
   function start() {
     if (timer) return;
-    timer = setInterval(tick, 800);
+    /* 1 秒一拍：速度要「实时」，800ms 那一档看着还是一格一格跳，
+       而这个页面只在打开时跑，多 200ms 的查询开销可以忽略。 */
+    timer = setInterval(tick, 1000);
     tick();
   }
 

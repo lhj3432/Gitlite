@@ -1816,7 +1816,7 @@
      * 拿输出的哈希对「设置 → 关于 → 源码指纹」里显示的那串，
      * 一致就说明手上的包确实来自这份源码。
      */
-    SRC_SHA256: 'ec5aa5ef6e52b7926170af5054c020018441ce6a501785196257a94f565e847e'
+    SRC_SHA256: '63900a008dafc88f1ed4916104711984ff283a8e55bec696c07a60d6b3bcdac1'
   };
 
   window.API = API;
@@ -1885,6 +1885,15 @@
       var d = new Date(iso);
       if (isNaN(d)) return '';
       return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+    },
+    /** 速度：字节/秒 → 「1.2 MB/s」。0/负值返回空串（没速度就不显示） */
+    speed: function (bps) {
+      bps = +bps || 0;
+      if (bps <= 0) return '';
+      if (bps < 1024) return Math.round(bps) + ' B/s';
+      var u = ['KB/s', 'MB/s', 'GB/s'], i = 0, n = bps / 1024;
+      while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; }
+      return n.toFixed(1) + ' ' + u[i];
     },
     bytes: function (n) {
       if (n === undefined || n === null) return '';

@@ -3874,6 +3874,7 @@ public class JsBridge {
                 throw new java.io.IOException("地址不支持：" + current);
             }
             c = (java.net.HttpURLConnection) new java.net.URL(current).openConnection();
+            if (st != null) st.conn = c;      /* 手动换道时用它打断阻塞的 read */
             c.setInstanceFollowRedirects(false);
             c.setConnectTimeout(15000);
             c.setReadTimeout(45000);
@@ -3914,6 +3915,9 @@ public class JsBridge {
                 int n;
                 while ((n = in.read(buf)) > 0) {
                     if (st != null && st.canceled) throw new java.io.IOException("已取消");
+                    /* 用户点了「更换通道」：中断这一条，让候选循环接着换下一条。
+                       走的是和「连不上」同一条出口，不用另开一套收尾。 */
+                    if (st != null && st.switchReq) throw new java.io.IOException("手动换道");
                     fos.write(buf, 0, n);
                     total += n;
                     if (total > 2L * 1024 * 1024 * 1024) throw new java.io.IOException("文件超过 2GB");
@@ -3989,12 +3993,13 @@ public class JsBridge {
                 "asset-" + System.currentTimeMillis() + "-" + safeName(name));
         /* 登记成「进行中」任务：下载管理页靠它显示进度条和取消按钮。
            没有这一步，页面上什么都看不到 —— 用户在等一个看不见的下载。 */
-        final StreamTask st = new StreamTask(streamSeq.getAndDecrement(), name, category);
+        final StreamTask st = new StreamTask(streamSeq.getAndDecrement(), name, category, cands.size());
         st.total = -1;
         streamTasks.put(st.id, st);
         String reason = "";
         String usedChannel = "";
-        for (String cand : cands) {
+        for (int ci = 0; ci < cands.size(); ci++) {
+            String cand = cands.get(ci);
             if (st.canceled) break;
             java.util.Map<String, String> h = headersFrom(headersJson);
             /* 镜像与签名地址一律不带凭据（见 buildRequest 的同一段说明） */
@@ -4003,10 +4008,13 @@ public class JsBridge {
                 h.remove("Authorization");
                 h.remove("Cookie");
             }
+            st.candIdx = ci;
+            st.switchReq = false;
             st.channel = DownloadChannels.DIRECT.equals(DownloadChannels.channelKey(cand))
                     ? "直连" : DownloadChannels.channelKey(cand);
             st.done = 0;
             st.total = -1;
+            st.meter.reset();          /* 换了一条通道，速度从头算，别把上一条的余温接着显示 */
             long n;
             try {
                 n = streamAssetTo(cand, h, tmp, st);
@@ -4014,6 +4022,10 @@ public class JsBridge {
                 reason = t.getMessage() == null ? "连不上" : t.getMessage();
                 usedChannel = DownloadChannels.channelKey(cand);
                 st.done = 0;
+                /* 用户点了换道：这不是失败 —— 不管是读循环看到的标志，
+                   还是被 disconnect() 打断的 read，都按「手动更换」记账，
+                   别让「连接已关闭」这种内部异常名出现在用户眼前。 */
+                if (st.switchReq) reason = "已手动更换通道";
                 continue;
             }
             if (n <= 0) { reason = "内容是空的"; continue; }
@@ -4314,28 +4326,81 @@ public class JsBridge {
     private final java.util.concurrent.atomic.AtomicLong streamSeq =
             new java.util.concurrent.atomic.AtomicLong(-2_000_000L);
 
+    /**
+     * 实时速度采样器：喂进去「累计字节」，吐出来「字节/秒」。
+     *
+     * DownloadManager 只报累计字节、不报速度；流式下载以前拿
+     * done/elapsed 当速度 —— 那是**全程平均**，一条通道变慢了它还在
+     * 显示一开始的漂亮数字，用户根本看不出「这条现在不行了」。
+     *
+     * 所以统一改成按拍采样（谁问谁喂，见 downloadStatus），三次滑动
+     * 平均压一压跳动；采样间隔太密（多页面同时问）就不出新值。
+     */
+    private static final class SpeedMeter {
+        long bytes = -1;
+        long at = 0;
+        long bps = 0;
+
+        long sample(long sofar) {
+            long now = System.currentTimeMillis();
+            if (at <= 0 || bytes < 0) { bytes = sofar; at = now; return 0; }
+            long dt = now - at;
+            if (dt < 300) return bps;
+            long db = sofar - bytes;
+            long raw = db <= 0 ? 0 : db * 1000L / dt;
+            bps = bps <= 0 ? raw : (bps * 2 + raw) / 3;
+            bytes = sofar;
+            at = now;
+            return bps;
+        }
+
+        /** 换了通道/重新发车：累计字节归零，速度也得跟着归零，否则会显示上一段的余温 */
+        void reset() {
+            bytes = -1;
+            at = 0;
+            bps = 0;
+        }
+    }
+
     /** 一个流式下载任务的实时状态。下载线程写、UI 线程读，字段全部 volatile */
     private static final class StreamTask {
         final long id;
         final String filename;
         final String category;
+        /**
+         * 候选通道条数。1 = 没有别条可换 —— 前端据此决定要不要显示
+         * 「更换通道」按钮（显示了却点不动，比不显示更糟）。
+         */
+        final int candCount;
         final long startedAt = System.currentTimeMillis();
         volatile long done = 0;
         volatile long total = -1;
         volatile String channel = "";
         volatile boolean running = true;
         volatile boolean canceled = false;
+        /** 正在用第几条候选（与 candCount 一起判「还有没有下一条」） */
+        volatile int candIdx = 0;
+        /** 用户点了「更换通道」：读循环看到就中断，交给候选循环换下一条 */
+        volatile boolean switchReq = false;
+        /**
+         * 当前这条通道正在用的连接。
+         *
+         * 光有 switchReq 还不够：读循环只在**读到数据**时才有机会看这个标志，
+         * 通道真卡住的时候 read 会一直等到超时（45s），用户点了换道会像没反应。
+         * 拿着连接直接 disconnect()，阻塞的 read 立刻抛出来 —— 换道才是即时的。
+         */
+        volatile java.net.HttpURLConnection conn = null;
+        final SpeedMeter meter = new SpeedMeter();
 
-        StreamTask(long id, String filename, String category) {
+        StreamTask(long id, String filename, String category, int candCount) {
             this.id = id;
             this.filename = filename;
             this.category = category == null ? "" : category;
+            this.candCount = candCount <= 0 ? 1 : candCount;
         }
 
-        long speed() {
-            long ms = System.currentTimeMillis() - startedAt;
-            if (ms < 500 || done <= 0) return 0;
-            return done * 1000L / ms;
+        boolean canSwitch() {
+            return candIdx + 1 < candCount;
         }
     }
 
@@ -4401,6 +4466,13 @@ public class JsBridge {
         long lastBytes = 0;
         long lastAt = 0;
         int slowStrikes = 0;
+        /** 给下载管理页算实时速度用（DownloadManager 本身不报速度） */
+        final SpeedMeter meter = new SpeedMeter();
+
+        /** 还有下一条通道可换吗（换道中当然不算 —— 那时正在换） */
+        boolean canSwitch() {
+            return !switching && idx + 1 < urls.size();
+        }
         /**
          * 第一个字节到达的时刻，0 = 还没出过数据。
          *
@@ -5587,13 +5659,18 @@ public class JsBridge {
                         continue;
                     }
                     DlTask t = e.getValue();
+                    long sofar = bi < 0 ? 0 : c.getLong(bi);
                     JSONObject o = new JSONObject();
                     o.put("id", e.getKey());
                     o.put("name", t.filename);
                     o.put("ch", t.channel());
                     o.put("status", st);
-                    o.put("sofar", bi < 0 ? 0 : c.getLong(bi));
+                    o.put("sofar", sofar);
                     o.put("total", ti < 0 ? -1 : c.getLong(ti));
+                    /* 速度自己算（每被问一次喂一拍），DownloadManager 不报这玩意 */
+                    o.put("speed", t.meter.sample(sofar));
+                    /* 还有下一条通道才让前端显示「更换通道」按钮 */
+                    o.put("sw", t.canSwitch() ? 1 : 0);
                     arr.put(o);
                 } catch (Throwable ignored) {
                 } finally {
@@ -5628,6 +5705,8 @@ public class JsBridge {
                 o.put("sofar", t.done);
                 o.put("total", t.total);
                 o.put("speed", t.bps);
+                /* 接管任务能不能手动换道，取决于它背后的原任务还有没有下一条 */
+                o.put("sw", (t.owner != null && t.owner.idx + 1 < t.owner.urls.size()) ? 1 : 0);
                 arr.put(o);
             }
 
@@ -5647,7 +5726,8 @@ public class JsBridge {
                 o.put("status", 1);
                 o.put("sofar", t.done);
                 o.put("total", t.total);
-                o.put("speed", t.speed());
+                o.put("speed", t.meter.sample(t.done));
+                o.put("sw", t.canSwitch() ? 1 : 0);
                 arr.put(o);
             }
 
@@ -7162,6 +7242,66 @@ public class JsBridge {
     private void runDlAction(JSONObject o) {
         String act = o.optString("action", "");
         try {
+            /* ── 手动换道 ──
+               自动换道的门槛（连不上 6s / 3 拍慢 / 卡死）是给「没人看着」的场景
+               兜底的；用户既然自己判断这条通道不行，就当场换，不用再等阈值。
+
+               三类任务（DownloadManager / 换道接管 / 流式）各自的换法不一样，
+               这里按 id 分派，换法复用已有的那套（不另写一份下载逻辑）。 */
+            if ("switch".equals(act)) {
+                final long id = o.optLong("id", -1);
+                if (id == 0) return;
+                if (id < 0) {
+                    StreamTask st = streamTasks.get(id);
+                    if (st != null) {
+                        if (!st.canSwitch()) {
+                            toast("已经没有别的通道了");
+                            return;
+                        }
+                        /* 只置标志：读循环下一拍（64KB 一块）就会中断，
+                           候选循环接着换下一条 —— 和「连不上」同一条路。
+                           连接上再补一下 disconnect：通道真卡死时 read 会一直
+                           等到超时，不打断的话点了像没反应。 */
+                        st.switchReq = true;
+                        java.net.HttpURLConnection cc = st.conn;
+                        if (cc != null) { try { cc.disconnect(); } catch (Throwable ignored) { } }
+                        toast("正在更换通道…");
+                        return;
+                    }
+                    ResumeTask rt = resumeTasks.get(id);
+                    if (rt != null) {
+                        DlTask owner = rt.owner;
+                        if (owner == null || owner.idx + 1 >= owner.urls.size()) {
+                            toast("已经没有别的通道了");
+                            return;
+                        }
+                        /* 接管任务没有自己的候选表：掐掉它，交给原任务接着换下一条。
+                           和监听器里的收尾同一个顺序（先摘表再交接），
+                           否则这条任务会在表里留一个 running=false 的空壳。 */
+                        rt.running = false;
+                        ResumeDownloader.Handle h = rt.handle;
+                        if (h != null) h.cancel();
+                        resumeTasks.remove(id);
+                        resumeTakeoverFailed(rt, "手动换道");
+                        return;
+                    }
+                    return;
+                }
+                DlTask t = downloads.get(id);
+                if (t == null) return;
+                if (t.switching) { toast("正在更换通道…"); return; }
+                if (!t.canSwitch()) {
+                    toast("已经没有别的通道了");
+                    return;
+                }
+                toast("正在更换通道…");
+                /* 先在 UI 线程把 switching 立起来，再交给后台线程。
+                   否则 watchTick（1 秒一拍）可能在这中间也判一次「慢」，
+                   两边各 idx++ 一次 —— 一条通道被跳过，甚至跳到不存在的下标。 */
+                t.switching = true;
+                pool.execute(() -> switchChannel(t, "手动换道"));
+                return;
+            }
             if ("cancel".equals(act)) {
                 long id = o.optLong("id", -1);
                 if (id == 0) return;
@@ -8111,7 +8251,7 @@ public class JsBridge {
         /* 同样登记进「进行中」：这条路径虽小（≤8MB 的仓库文件），但一次抓取
            也要一两秒。不登记的话，下载管理页在这段时间里同样是空的 ——
            「点了没反应」的另一半就是这个。 */
-        final StreamTask st = new StreamTask(streamSeq.getAndDecrement(), name, category);
+        final StreamTask st = new StreamTask(streamSeq.getAndDecrement(), name, category, 1);
         st.channel = "直取";
         streamTasks.put(st.id, st);
         pool.execute(() -> {

@@ -117,6 +117,7 @@
     "不再提示": "Don’t ask again",
     "下载中": "Downloading",
     "取消下载": "Cancel download",
+    "更换通道": "Switch channel",
     "取消 Star 失败：": "Unstar failed: ",
     "取消 Star": "Unstar",
     "重新下载": "Download again",

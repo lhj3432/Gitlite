@@ -533,11 +533,9 @@
         浮层上用过一次，结果每加一个自造浮层就得补一次，迟早漏。
       */
       var timer = null;
-      function fmtBps(bps) {
-        if (bps >= 1024 * 1024) return (bps / 1048576).toFixed(1) + ' MB/s';
-        if (bps >= 1024) return Math.round(bps / 1024) + ' KB/s';
-        return bps + ' B/s';
-      }
+      /* 速度格式化统一在 U.speed（下载管理页也用那一份）——
+         以前这里自己写了一套，两处小数位/取整规则迟早走岔。 */
+      function fmtBps(bps) { return U.speed(bps); }
 
       UI.sheet({
         title: window.I18n.t('选择下载通道'),
