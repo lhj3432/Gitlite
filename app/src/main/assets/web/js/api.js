@@ -893,9 +893,8 @@
       var t = Native.getToken();
       if (!t) t = embeddedToken();
       /* 必须让**原生层**也知道内置令牌。
-         原生读的是加密存储，那里没东西 —— 于是下载限速的 Star 判定、
-         保存私有图片、拉 Actions 日志这些跑在原生的功能全都认为
-         「没登录」，点了 Star 也照样限速。 */
+         原生读的是加密存储，那里没东西 —— 于是保存私有图片、拉 Actions
+         日志这些跑在原生的功能都会认为「没登录」。 */
       try {
         if (Native.has && Native.has()) {
           var nb = window.NativeBridge || null;
@@ -1817,7 +1816,7 @@
      * 拿输出的哈希对「设置 → 关于 → 源码指纹」里显示的那串，
      * 一致就说明手上的包确实来自这份源码。
      */
-    SRC_SHA256: 'e85b157e9e5cf4e28964bcb18e35bebc24ab217686d49bd75e9e8d195d19a38a'
+    SRC_SHA256: 'f12e2053c9cf64c68ed0295ce2cbc3f5407b76994538d5cf0d324f3599f61ac5'
   };
 
   window.API = API;

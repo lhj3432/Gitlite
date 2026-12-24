@@ -1833,11 +1833,8 @@ public class JsBridge {
                 java.util.Map<String, String> h = new java.util.HashMap<>();
                 h.put("Accept", accept);       /* 不带令牌 */
                 Http.RawResponse r = Http.requestRaw("GET", murl, h);
-                if (ok200(r)) { noteChannelOk(murl); return r; }
-                noteChannelFail(murl);
-            } catch (Throwable ignored) {
-                noteChannelFail(murl);
-            }
+                if (ok200(r)) return r;
+            } catch (Throwable ignored) { }
         }
         return direct;
     }
@@ -2403,8 +2400,8 @@ public class JsBridge {
           留着的结果就是**所有下载永远被限速** —— 那不是激励，是惩罚。
 
           所以整段逻辑直接删掉：任何下载都走正常的多通道加速。
-          限速下载器（ThrottledDownloader / startThrottledDownload）保留在
-          代码里作为备用通道，但不再被任何门槛触发。
+          配套的「未 Star 走限速」「限速失败退回直链」两条路也在 v1.2.73
+          一并删除（ResumeDownloader 现在只负责换道续传，见它的注释）。
         */
         final String sha = expectedSha == null ? "" : expectedSha.trim().toLowerCase();
         pool.execute(() -> {
@@ -2489,43 +2486,15 @@ public class JsBridge {
     }
 
     /**
-     * 走「限速」那条慢路下载。
+     * 换道续传接管共用的进度与收尾回调。
      *
-     * 和正常下载最大的区别：**不经过 DownloadManager**，由
-     * {@link ThrottledDownloader} 自己拿着字节流写文件（见它的注释：
-     * 要用 sleep 精确控速、还要定时断流，DownloadManager 给不了这个粒度）。
-     *
-     * ⚠️ 注意它下载时**写的是私有目录**，下完才由 moveToPublicDownloads
-     * 搬进 Download/GitLite/ —— 原因见下面这段。
-     *
-     * ═══════════════ 落盘为什么写私有目录 ═══════════════
-     *
-     * 最初想直接写 Download/GitLite/，那是个**必然失败**的做法：
-     * Android 10+ 是分区存储，App 自己 new FileOutputStream 往公共目录写
-     * 会被系统拒绝（EACCES: Permission denied）。正常下载之所以能落那儿，
-     * 是因为它交给 DownloadManager 代写，系统自己有权限。
-     *
-     * 所以限速下载先写进**应用私有目录**（那里随便写），下完再搬到公共目录。
-     * 搬运走 MediaStore 两段式（见 moveToPublicDownloads），Android 10+ 上
-     * 这是唯一被允许的写公共目录的方式。
-     *
-     * ═══════════════ 失败了怎么办 ═══════════════
-     *
-     * **直接切直链**，绝不在限速里死磕。理由很实在：限速是提醒，不是
-     * 「下不到」——用户已经等了半天，再让他失败一次就过分了。
-     * 注意是**直链**，不是加速镜像：加速那 10 条是给「正常用户」的待遇。
-     */
-    /**
-     * 限速下载 / 续传接管共用的进度与收尾回调。
-     *
-     * 抽出来是因为「换道续传接管」走的也是 ThrottledDownloader，只是不限速；
-     * 收尾（校验 → 搬公共目录 → 写历史 → 装 APK）完全一样，
+     * 收尾（校验 → 搬公共目录 → 写历史 → 装 APK）统一在这里，
      * 各写一份迟早改漏一处。
      */
-    private ThrottledDownloader.Listener makeTlListener(TlTask t, String url, String name,
-                                                        String headersJson, String sha,
-                                                        boolean autoInstall, String category) {
-        return new ThrottledDownloader.Listener() {
+    private ResumeDownloader.Listener makeResumeListener(ResumeTask t, String url, String name,
+                                                         String headersJson, String sha,
+                                                         boolean autoInstall, String category) {
+        return new ResumeDownloader.Listener() {
                         @Override public void onProgress(long done, long total, long bps) {
                             t.done = done;
                             t.total = total;
@@ -2550,19 +2519,20 @@ public class JsBridge {
                                       「下对了」成了两回事，旧包就这么被搬进
                                       公共目录甚至装上。
 
-                                      ThrottledDownloader 内部已经按 Content-Length
+                                      ResumeDownloader 内部已经按 Content-Length
                                       判过一轮，这里再拿 t.total 跟落盘文件比对
                                       一次，是第二道闸。
                                     */
                                     bad = verifySize(file, t.total, bytes);
                                 }
                                 if (bad != null) {
-                                    /* 包不对：不留了，也没法装。当失败处理并放行全速。 */
+                                    /* 包不对：不留了，也没法装，按失败收尾。
+                                       调用方（换道续传）会退回整份重下 ——
+                                       不在这里再起一条平行的下载。 */
                                     try { file.delete(); } catch (Throwable ignored) { }
                                     activity.runOnUiThread(() -> {
-                                        throttledTasks.remove(t.id);
-                                        fallbackToDirect(url, name, headersJson, sha,
-                                                autoInstall, "下载的包校验没通过", category);
+                                        resumeTasks.remove(t.id);
+                                        resumeTakeoverFailed(t, "下载的包校验没通过");
                                     });
                                     return;
                                 }
@@ -2573,8 +2543,8 @@ public class JsBridge {
                                     t.outName = movedName[0];
                                 }
                                 activity.runOnUiThread(() -> {
-                                    throttledTasks.remove(t.id);
-                                    finishThrottled(t, true, bytes, null, moved);
+                                    resumeTasks.remove(t.id);
+                                    finishResume(t, true, bytes, null, moved);
                                 });
                             });
                         }
@@ -2582,109 +2552,83 @@ public class JsBridge {
                         @Override public void onFail(String reason, boolean retryable) {
                             t.running = false;
                             activity.runOnUiThread(() -> {
-                                throttledTasks.remove(t.id);
-                                /* 限速彻底不成 → **切直链**，不在这里死磕。
-                                   用户已经等很久了，必须让他拿到东西。 */
-                                fallbackToDirect(url, name, headersJson, sha, autoInstall, reason, category);
+                                resumeTasks.remove(t.id);
+                                /* 接力失败不能就地收场：接着走剩下的通道，
+                                   用户点了下载就得拿到文件。 */
+                                resumeTakeoverFailed(t, reason);
                             });
                         }
                     };
     }
 
-    private void startThrottledDownload(String url, String name, String headersJson,
-                                        String sha, boolean autoInstall, String category) {
-        try {
-            ensureDownloadDir();
-
-            /* 先写私有目录：公共目录在这个阶段写不了（分区存储） */
-            File dir = activity.getExternalFilesDir(null);
-            if (dir == null) dir = activity.getFilesDir();
-            File sub = new File(dir, dlRoot());
-            if (!sub.exists() && !sub.mkdirs()) {
-                /* 私有目录都建不出来，那是真没辙了 —— 直接放行全速 */
-                fallbackToDirect(url, name, headersJson, sha, autoInstall, "无法创建下载目录", category);
-                return;
-            }
-            /* 开工前清一下过期残骸：老版本按文件名命名的 .part 已经读不到了，
-               留着只会占地方（详见 ThrottledDownloader.sweepStale）。 */
-            ThrottledDownloader.sweepStale(sub);
-            File target = new File(sub, safeName(name));
-
-            long tid = throttledSeq.getAndDecrement();
-            TlTask t = new TlTask(tid, name, url, headersJson, sha, autoInstall, target, category);
-            throttledTasks.put(tid, t);
-
-            Map<String, String> headers = headersFrom(headersJson);
-
-            Toast.makeText(activity,
-                    "开始下载 " + name + "（限速通道）",
-                    Toast.LENGTH_SHORT).show();
-            /* 这里原来会注入一段「去点 Star 换个全速」的软提示。
-               门槛已随上游仓库名一起去掉（见 enqueueDownload），这条通道
-               不再被任何条件触发，提示自然也没了意义。 */
-            ThrottledDownloader.Handle h = ThrottledDownloader.start(url, target, headers,
-                    makeTlListener(t, url, name, headersJson, sha, autoInstall, category));
-            t.handle = h;
-
-            startWatch();
-        } catch (Throwable e) {
-            Diag.caught(Diag.NATIVE, e);
-            throttledTasks.remove(0);   // 防呆，正常不会命中的
-            fallbackToDirect(url, name, headersJson, sha, autoInstall, "限速下载启动失败", category);
-        }
-    }
-
     /**
-     * 限速失败后的放行：改用**直链**走正常的 DownloadManager 下载。
+     * 接管失败之后：**接着走剩下的通道**，而不是就地结束。
      *
-     * 为什么是直链而不是「加速 1」：加速镜像是正常用户的待遇，
-     * 没点 Star 的人不该享受。直链能通、下得完，就够了。
+     * 换道本身就是「这条慢了/断了，换下一条」，接力再失败只是「这一条也不行」，
+     * 不是「所有路都堵死」。所以这里：丢弃 .part、把原任务的指针推到下一条，
+     * 重新交给正常的下载链路（DownloadManager 从头下）。
      *
-     * 而且**绝不能再落回限速** —— 这里是最后一道兜底，再失败就是真失败了。
+     * 一条不剩时才按失败收尾 —— 那才是真的没辙。
      */
-    private void fallbackToDirect(String url, String name, String headersJson,
-                                  String sha, boolean autoInstall, String why, String category) {
-        try {
-            Toast.makeText(activity,
-                    "限速通道没走通，已改用直链下载", Toast.LENGTH_SHORT).show();
-
-            DlTask t = new DlTask(name, url, headersJson, null, sha, autoInstall,
-                    DownloadChannels.candidates(url, false),   // false = 不许走镜像
-                    safeCategory(category));
-            if (!startTask(t)) {
-                Diag.e(Diag.DL, "下载失败（用户可见提示）", "组件状态：" + Diag.downloadManagerState(activity), null);
-                    Toast.makeText(activity, "下载失败", Toast.LENGTH_SHORT).show();
+    private void resumeTakeoverFailed(ResumeTask rt, String reason) {
+        Diag.n(Diag.ALGO, "续传接管失败：" + (reason == null ? "未提供" : reason));
+        final DlTask owner = rt.owner;
+        if (owner == null) {
+            finishResume(rt, false, rt.done, reason, false);
+            return;
+        }
+        discardResumePart(owner);
+        owner.switching = false;
+        owner.idx++;
+        if (owner.idx < owner.urls.size()) {
+            if (pool != null) {
+                pool.execute(() -> {
+                    if (!startTask(owner)) {
+                        addHistory(owner, false, rt.done);
+                        final String n = owner.filename;
+                        activity.runOnUiThread(() -> Toast.makeText(activity,
+                                "下载失败：" + n, Toast.LENGTH_SHORT).show());
+                        return;
+                    }
+                    final String ch = owner.channel();
+                    activity.runOnUiThread(() -> Toast.makeText(activity,
+                            (reason == null || reason.isEmpty() ? "继续失败" : reason)
+                                    + "，已改用" + ch + "重新下载",
+                            Toast.LENGTH_SHORT).show());
+                });
                 return;
             }
-            startWatch();
-        } catch (Throwable e) {
-            Diag.caught(Diag.NATIVE, e);
-            Diag.e(Diag.DL, "下载失败（用户可见提示）", "组件状态：" + Diag.downloadManagerState(activity), null);
-                    Toast.makeText(activity, "下载失败", Toast.LENGTH_SHORT).show();
         }
+        addHistory(owner, false, rt.done);
+        final String n = owner.filename;
+        Diag.e(Diag.ALGO, "所有下载通道都试过仍失败",
+                "文件：" + n + "（含换道接力）；原因：" + (reason == null ? "未提供" : reason), null);
+        activity.runOnUiThread(() -> Toast.makeText(activity,
+                "下载失败：" + n + "（所有通道都试过了，请检查网络）",
+                Toast.LENGTH_LONG).show());
     }
 
     /**
-     * 限速任务收尾：写历史、给用户一个交代、必要时拉安装器。
+     * 换道续传接管收尾：写历史、给用户一个交代、必要时拉安装器。
      *
-     * 注意「报失败」和「报成功」都要出声 —— 限速下载用户本来就等得久，
-     * 下完了没动静他会以为又卡死了。
+     * 「报失败」和「报成功」都要出声 —— 接管是在前台盯着的换道过程，
+     * 无声收场等于让用户干等。
      *
      * @param moved 文件是否已经搬进公共目录（Download/GitLite/）。
      *              false = 还留在应用私有目录，提示文案得跟着改，
      *              否则用户按提示去 Download/GitLite/ 里找会扑空。
      */
-    private void finishThrottled(TlTask t, boolean ok, long bytes, String reason, boolean moved) {
-        throttledTasks.remove(t.id);
+    private void finishResume(ResumeTask t, boolean ok, long bytes, String reason, boolean moved) {
+        resumeTasks.remove(t.id);
         try {
             JSONObject o = new JSONObject();
             o.put("name", t.filename);
-            /* 落盘名：限速通道的文件也走 moveToPublicDownloads，
+            /* 落盘名：接管的文件也走 moveToPublicDownloads，
              * 那里同样会避让重名，所以必须记实际名字。 */
             o.put("saved", t.outName == null || t.outName.isEmpty()
                     ? t.filename : t.outName);
             o.put("url", t.originUrl == null ? "" : t.originUrl);
-            o.put("dlId", -1);          // 限速任务没有 DownloadManager id
+            o.put("dlId", -1);          // 接管任务没有 DownloadManager id
             o.put("ok", ok);
             o.put("bytes", bytes);
             o.put("time", System.currentTimeMillis());
@@ -2704,7 +2648,7 @@ public class JsBridge {
         } catch (Throwable ignored) { }
 
         if (!ok) {
-            Diag.e(Diag.ALGO, "限速下载收尾判定失败",
+            Diag.e(Diag.ALGO, "续传接管收尾判定失败",
                     "文件：" + t.filename + "；原因：" + (reason == null ? "未提供" : reason), null);
             Toast.makeText(activity,
                     "下载失败" + (reason == null || reason.isEmpty() ? "" : "：" + reason),
@@ -2777,7 +2721,7 @@ public class JsBridge {
      *
      * 为什么另写一个而不是复用 {@link #verifySha}：那个是给 DownloadManager
      * 的产物用的，它靠 downloadId 去 DownloadProvider 里查权威地址，再走
-     * ContentResolver 打开。限速下载根本没进 DownloadManager，没有 id，
+     * ContentResolver 打开。接管下载根本没进 DownloadManager，没有 id，
      * 文件也是自己写出来的普通路径 —— 硬塞给它一个假 id 只会读不到。
      *
      * @return null 表示校验通过（或调用方没给期望值）；非 null 是拒绝原因
@@ -2831,7 +2775,7 @@ public class JsBridge {
     }
 
     /**
-     * 把限速下载好的文件从应用私有目录搬进公共下载目录 Download/GitLite/。
+     * 把接管下好的文件从应用私有目录搬进公共下载目录 Download/GitLite/。
      *
      * ═══════════════ 为什么不能直接 FileOutputStream 写过去 ═══════════════
      *
@@ -2840,7 +2784,7 @@ public class JsBridge {
      *   1. 交给 DownloadManager 代写（正常下载走的就是这条）；
      *   2. 走 MediaStore —— 把文件"登记"给系统媒体库，由系统落盘。
      *
-     * 限速下载没法用第 1 条（它必须自己控制字节流，见 ThrottledDownloader），
+     * 接管下载没法用第 1 条（它必须自己控制字节流，见 ResumeDownloader），
      * 所以只能走第 2 条。
      *
      * ═══════════════ 两段式为什么必要 ═══════════════
@@ -2853,14 +2797,14 @@ public class JsBridge {
      * 这也是分区存储下唯一被允许的写法。
      *
      * @return true = 已搬进公共目录；false = 没搬成（文件仍留在私有目录，
-     *         调用方据此改提示文案，见 finishThrottled 的 moved 参数）
+     *         调用方据此改提示文案，见 finishResume 的 moved 参数）
      */
     private boolean moveToPublicDownloads(File file, String name, String category,
                                           String[] nameOut) {
         if (file == null || !file.exists()) return false;
         final String cat = safeCategory(category);
 
-        /* 阶段 AJ19：选了任意目录时，限速 / 接管 / 小文件直取这些「自己写字节流」
+        /* 阶段 AJ19：选了任意目录时，接管 / 小文件直取这些「自己写字节流」
            的路径直接发布到 SAF 目录，不再写 MediaStore Downloads。
            落盘名用原名（DlDir.create 内部同名覆盖），与历史里记的 saved 一致。 */
         if (DlDir.isCustom(activity)) {
@@ -2870,7 +2814,7 @@ public class JsBridge {
         }
 
         /*
-          同样要先避让重名 —— 限速通道也会覆盖别人的文件。
+          同样要先避让重名 —— 接管也会覆盖别人的文件。
 
           ⚠️ 以前 Android 9 及以下那支有一句 `if (dst.exists()) dst.delete();`，
           那是覆盖本身；Android 10+ 那边交给了 MediaStore，它会自己把同名
@@ -3294,12 +3238,12 @@ public class JsBridge {
      *   所以上层按磁盘真实大小一验就发现对不上，只好整份重下 —— 用户看到
      *   的就是「换个通道，进度条回到 0，白等半天」，而且**还多等了一轮**。
      *
-     * 于是换道续传改由 ThrottledDownloader 接管：它是自己拿着字节流写文件的，
+     * 于是换道续传改由 ResumeDownloader 接管：它是自己拿着字节流写文件的，
      * 能以 append 模式打开已有的 .part 从指定偏移接着写。
      */
 
-    /** 私有目录里的落盘位置（限速通道与接管通道共用同一套） */
-    private File throttledTarget(String name) {
+    /** 私有目录里的 .part 落盘位置（换道续传用） */
+    private File resumeTarget(String name) {
         File dir = activity.getExternalFilesDir(null);
         if (dir == null) dir = activity.getFilesDir();
         File sub = new File(dir, dlRoot());
@@ -3353,11 +3297,11 @@ public class JsBridge {
             } catch (Throwable ignored) { }
             finally { if (c != null) { try { c.close(); } catch (Throwable ignored) { } } }
 
-            File target = throttledTarget(t.filename);
+            File target = resumeTarget(t.filename);
             if (target == null) return 0;
             /* 用**换道后**的 URL 算 .part 路径 —— 必须与随后 resume() 里
                tmpFile 算出来的完全一致，写错地方等于什么都没接管。 */
-            part = ThrottledDownloader.partFileFor(target, t.url());
+            part = ResumeDownloader.partFileFor(target, t.url());
             File dir = part.getParentFile();
             if (dir != null && !dir.exists() && !dir.mkdirs()) return 0;
 
@@ -3429,22 +3373,22 @@ public class JsBridge {
     }
 
     /**
-     * 接管下载：从 resumeSeed 往后接着下，走 ThrottledDownloader 但**不限速**。
+     * 接管下载：从 resumeSeed 往后接着下，走 ResumeDownloader。
      *
      * @return true = 接管已启动；false = 起不来，调用方应退回整份重下
      */
     private boolean startResumeTakeover(DlTask t) {
         try {
-            File target = throttledTarget(t.filename);
+            File target = resumeTarget(t.filename);
             if (target == null) return false;
             /* 前缀必须还在 —— 期间被清掉就别接管了 */
             if (t.resumePart == null || !t.resumePart.exists()
                     || t.resumePart.length() < t.resumeSeed) return false;
 
-            long tid = throttledSeq.getAndDecrement();
-            TlTask tl = new TlTask(tid, t.filename, t.url(), t.headersJson,
-                    t.expectedSha, t.autoInstall, target, t.category);
-            throttledTasks.put(tid, tl);
+            long tid = resumeSeq.getAndDecrement();
+            ResumeTask tl = new ResumeTask(tid, t.filename, t.url(), t.headersJson,
+                    t.expectedSha, t.autoInstall, target, t.category, t);
+            resumeTasks.put(tid, tl);
 
             Map<String, String> headers = headersFrom(t.headersJson);
             /*
@@ -3461,9 +3405,9 @@ public class JsBridge {
                 headers = safe;
             }
 
-            ThrottledDownloader.Handle h = ThrottledDownloader.resume(
+            ResumeDownloader.Handle h = ResumeDownloader.resume(
                     t.url(), target, headers,
-                    makeTlListener(tl, t.url(), t.filename, t.headersJson,
+                    makeResumeListener(tl, t.url(), t.filename, t.headersJson,
                             t.expectedSha, t.autoInstall, t.category),
                     t.resumeSeed, t.expectedBytes);
             tl.handle = h;
@@ -3519,8 +3463,6 @@ public class JsBridge {
                     Toast.LENGTH_LONG).show());
             return;
         }
-        /* 当前这条刚失败：记账，连续三次就把它在候选链里摘掉十分钟 */
-        noteChannelFail(t.urls.get(Math.min(t.idx, t.urls.size() - 1)));
         Diag.n(Diag.ALGO, "下载换道：" + t.channel() + " → 下一条（共 " + t.urls.size() + " 条）");
         t.idx++;
         t.slowStrikes = 0;
@@ -3548,7 +3490,7 @@ public class JsBridge {
           很多镜像对 HEAD 直接不响应。探不到就永远走不了续传，
           换道必然整份重下。
 
-          现在它只是**软条件**：探到了就顺带校验总长（见 ThrottledDownloader
+          现在它只是**软条件**：探到了就顺带校验总长（见 ResumeDownloader
           的 206 分支），探不到就不校验 —— 反正换过去的是同一个 URL 的内容，
           真出问题还有 sha 兜底。没有总长就不让续传，属于把「更谨慎」
           凌驾于「别让用户白等」之上。
@@ -3628,7 +3570,7 @@ public class JsBridge {
                       跨国镜像常常 1~3 秒，超时上限 8 秒。用户已经因为慢等了
                       一轮，换道时还要干等一次探测，而这期间一个字节都没在下。
 
-                      现在直接接管：总长校验并进正式请求里做（ThrottledDownloader
+                      现在直接接管：总长校验并进正式请求里做（ResumeDownloader
                       的 206 分支会比对 Content-Range），省掉一整次往返。
                       新通道不支持 Range 时它会收到 200，自己截断重写 ——
                       结果等价于从头下，不会比现在更差。
@@ -3787,7 +3729,7 @@ public class JsBridge {
       回 206 且总长一致，才敢接管。问题见 switchChannel 里的说明 ——
       那次探测要花一个完整往返，期间一个字节都没在下。
 
-      现在总长校验并进正式请求（ThrottledDownloader 的 206 分支读
+      现在总长校验并进正式请求（ResumeDownloader 的 206 分支读
       Content-Range 比对），省掉一整次往返。新通道不支持 Range 时它收到
       200，自己截断重写，结果等价于从头下，不会更差。
 
@@ -4062,19 +4004,16 @@ public class JsBridge {
             } catch (Throwable t) {
                 reason = t.getMessage() == null ? "连不上" : t.getMessage();
                 usedChannel = DownloadChannels.channelKey(cand);
-                noteChannelFail(cand);
                 st.done = 0;
                 continue;
             }
-            if (n <= 0) { reason = "内容是空的"; noteChannelFail(cand); continue; }
+            if (n <= 0) { reason = "内容是空的"; continue; }
             /* 免费代理偶尔会「200 + 一张 HTML 错误页」。大小对不上很难查，
                但文件头骗不了人 —— 认不出来的当这条通道失败，换下一条。 */
             if (!looksLikeFile(tmp, name)) {
                 reason = "通道返回的不是文件（多半是代理的错误页）";
-                noteChannelFail(cand);
                 continue;
             }
-            noteChannelOk(cand);
             /*
               要装的话，趁文件还在**私有缓存**里先拷一份给安装器。
               不能等落盘之后再去 Download/ 目录读 —— Android 10+ 分区存储下
@@ -4298,15 +4237,15 @@ public class JsBridge {
      * 从发车算起，多久还拿不到**第一个字节**就认定这条通道连不通。
      *
      * 和 STALL_LIMIT 分工不同：
-     *   STALL_LIMIT    —— 出过数据、后来不动了（半路卡死），8 秒；
-     *   CONNECT_LIMIT  —— 从头到尾一个字节都没有（压根没连上），15 秒。
+     *   STALL_LIMIT    —— 出过数据、后来不动了（半路卡死），5 秒；
+     *   CONNECT_LIMIT  —— 从头到尾一个字节都没有（压根没连上），6 秒。
      *
-     * 10 秒看着长，但这里是「连握手都没完成」的量级：DownloadManager 排队、
-     * DNS、TLS、镜像的 302 跳转都算在里面，直连 GitHub 在弱网下十几秒也正常。
-     * 反过来，超过 10 秒还没动静的通道基本没有抢救价值，
-     * 后面还有好几条候选，早点让位更划算。
+     * 为什么是 6 秒：这条判定的成本是**每条候选都要等一遍**。一条候选
+     * 晾上十秒，后面还有好几条，用户就干等着看进度条不动。而真能连上的
+     * 通道（包括直连 GitHub）握手 + 302 一般在 1~3 秒内就出字节了；
+     * 拖过 6 秒还没动静的，基本是死链或者被墙，早点让位更划算。
      */
-    private static final long CONNECT_LIMIT = 10_000;
+    private static final long CONNECT_LIMIT = 6_000;
 
     /**
      * 完成时「大小对不上多少才算坏包」。
@@ -4324,20 +4263,6 @@ public class JsBridge {
     private static final String KEY_CH_PREF = "ch_pref";
     /** 通道策略：auto（镜像优先）/ officialFirst（官方优先）/ official（只走官方） */
     private static final String KEY_DL_POLICY = "dl_policy";
-    /** 同一条镜像通道连续失败几次就不再排进候选链 */
-    private static final int DL_FAIL_MAX = 3;
-    /** 剔除后多久复活（毫秒）：十分钟足够越过一次网络抖动 */
-    private static final long DL_COOL_MS = 10 * 60 * 1000L;
-    /** 下载失败账的锁：这几笔账在静态方法里读写（单文件兜底下载是静态的），
-     *  不能借用实例上的 probeLock。 */
-    private static final Object DL_LOCK = new Object();
-    /** 下载失败计数（按通道 key） */
-    private static final java.util.Map<String, Integer> dlFailCount =
-            new java.util.concurrent.ConcurrentHashMap<>();
-    /** 通道冷却截止时间（毫秒时间戳） */
-    private static final java.util.Map<String, Long> dlCoolUntil =
-            new java.util.concurrent.ConcurrentHashMap<>();
-
     /** 记录下载任务，便于完成后提示安装 APK / 卡住时换道重下 */
     private final java.util.Map<Long, DlTask> downloads = new java.util.concurrent.ConcurrentHashMap<>();
     /** 需要在下载完成后解压并安装的下载任务 */
@@ -4345,9 +4270,9 @@ public class JsBridge {
     /** 每个下载任务期望的 SHA-256（空串 = 不校验） */
     private final java.util.Map<Long, String> expectedShas = new java.util.HashMap<>();
 
-    /* ═══════════════ 限速通道的状态 ═══════════════
+    /* ═══════════════ 换道续传任务的状态 ═══════════════
      *
-     * 限速那条路不走 DownloadManager（见 ThrottledDownloader 的注释），
+     * 续传接管不走 DownloadManager（见 ResumeDownloader 的注释），
      * 所以它的任务 DownloadManager 一问三不知 —— downloadStatus() 得
      * 自己把这边的情况补进返回值里，否则「下载管理」页上这个任务会凭空消失：
      * 用户点了下载，进度条不出现，文件过一会儿又冒出来了。
@@ -4364,7 +4289,7 @@ public class JsBridge {
      * 这里补一张自己的表，由 downloadStatus() 一起报给前端（前端每 800ms
      * 轮询一次，进度条、右上角角标都靠它）。
      *
-     * id 用 -2_000_000 起往下递减，和限速任务的 -1、-2… 明确隔开：两张表
+     * id 用 -2_000_000 起往下递减，和接管任务的 -1、-2… 明确隔开：两张表
      * 的 key 永不冲突，取消时也一眼能分清是谁的 id。
      * ═══════════════════════════════════════════════════════════════ */
     private final java.util.Map<Long, StreamTask> streamTasks =
@@ -4397,13 +4322,13 @@ public class JsBridge {
         }
     }
 
-    private final java.util.Map<Long, TlTask> throttledTasks =
+    private final java.util.Map<Long, ResumeTask> resumeTasks =
             new java.util.concurrent.ConcurrentHashMap<>();
-    private final java.util.concurrent.atomic.AtomicLong throttledSeq =
+    private final java.util.concurrent.atomic.AtomicLong resumeSeq =
             new java.util.concurrent.atomic.AtomicLong(-1);
 
-    /** 一个限速下载任务的状态。字段都 volatile —— 下载线程写、UI 线程读 */
-    private static final class TlTask {
+    /** 一个换道续传任务的状态。字段都 volatile —— 下载线程写、UI 线程读 */
+    private static final class ResumeTask {
         final long id;
         final String filename;
         final String originUrl;
@@ -4415,11 +4340,19 @@ public class JsBridge {
         volatile long total = -1;
         volatile long bps = 0;
         volatile boolean running = true;
-        volatile ThrottledDownloader.Handle handle;
+        volatile ResumeDownloader.Handle handle;
 
-        TlTask(long id, String filename, String originUrl, String headersJson,
-               String expectedSha, boolean autoInstall, File target, String category) {
+        /**
+         * 发起这次接管的原任务。接管自己失败时要用它**接着走剩下的通道** ——
+         * 否则换了一次道、接力又没成，这份下载就凭空断了（用户什么都没拿到）。
+         */
+        final DlTask owner;
+
+        ResumeTask(long id, String filename, String originUrl, String headersJson,
+               String expectedSha, boolean autoInstall, File target, String category,
+               DlTask owner) {
             this.id = id;
+            this.owner = owner;
             this.filename = filename;
             this.originUrl = originUrl;
             this.headersJson = headersJson;
@@ -4498,7 +4431,7 @@ public class JsBridge {
          * 续传接管：DownloadManager 已经下到的那一段，被复制到这个 .part 里。
          *
          * 换道续传不能再交给 DownloadManager（它只会把「剩余那一段」写进
-         * 另一个文件），所以交给 ThrottledDownloader 从 .part 后面接着写。
+         * 另一个文件），所以交给 ResumeDownloader 从 .part 后面接着写。
          * null = 这次换道不接管（走原来的整份重下）。
          */
         File resumePart = null;
@@ -5112,69 +5045,6 @@ public class JsBridge {
         }
     }
 
-    /**
-     * 记一条「这条通道刚在真实下载里失败了」。
-     *
-     * <p>探活（probeState）只在「通道面板」打开时才跑，用户不点就不测；可
-     * 实际下载每次都会给出最诚实的判断 —— 连不上、404、返回 HTML 错误页。
-     * 这份证据以前用完就扔，死链下次还得再挨个耗一遍超时。现在折进一张
-     * 按时间过期的表：连续 {@link #DL_FAIL_MAX} 次进冷却 {@link #DL_COOL_MS}，
-     * 冷却期内 {@link #candidateUrls} 直接不排它，到点自动复活。
-     *
-     * <p>用时间而不是轮次：探活不跑的时候没人来递减计数器，按轮次冷却会
-     * 永久卡死。直连不参与 —— 它是最后的安全网，剔掉就彻底没路可走。
-     */
-    private static void noteChannelFail(String url) {
-        try {
-            final String key = DownloadChannels.channelKey(url);
-            if (key == null || DownloadChannels.DIRECT.equals(key)) return;
-            synchronized (DL_LOCK) {
-                int f = (dlFailCount.get(key) == null ? 0 : dlFailCount.get(key)) + 1;
-                if (f >= DL_FAIL_MAX) {
-                    dlFailCount.put(key, 0);
-                    dlCoolUntil.put(key, System.currentTimeMillis() + DL_COOL_MS);
-                    Diag.n(Diag.ALGO, "通道连续 " + DL_FAIL_MAX + " 次失败，冷却 "
-                            + (DL_COOL_MS / 60000) + " 分钟：" + key);
-                } else {
-                    dlFailCount.put(key, f);
-                }
-            }
-        } catch (Throwable t) {
-            Diag.caught(Diag.ALGO, t);
-        }
-    }
-
-    /** 下载成功一条，就把它的失败计数清零（活过一次就说明链路是通的） */
-    private static void noteChannelOk(String url) {
-        try {
-            final String key = DownloadChannels.channelKey(url);
-            if (key == null) return;
-            synchronized (DL_LOCK) {
-                dlFailCount.remove(key);
-                dlCoolUntil.remove(key);
-            }
-        } catch (Throwable ignored) { }
-    }
-
-    /** 这条通道是否在下载冷却期（冷却期内不排进候选链） */
-    private boolean channelCooling(String url) {
-        try {
-            final String key = DownloadChannels.channelKey(url);
-            if (key == null) return false;
-            synchronized (DL_LOCK) {
-                Long until = dlCoolUntil.get(key);
-                if (until == null) return false;
-                if (until <= System.currentTimeMillis()) {
-                    dlCoolUntil.remove(key);
-                    return false;
-                }
-                return true;
-            }
-        } catch (Throwable t) {
-            return false;
-        }
-    }
-
     /** 用户指定的通道 key；空 = 自动（按通道清单的固定顺序） */
     private String readPreferredChannel() {
         try {
@@ -5577,24 +5447,6 @@ public class JsBridge {
         return o;
     }
 
-    /**
-     * 摘掉冷却中的镜像通道。
-     *
-     * <p>直连永远留着：它是最后的安全网，哪怕某次失败过也不能删，
-     * 否则「所有通道都不可用」会直接变成「没有任何地址可试」。
-     * 摘完一条不剩时，直连自己就是那条候选。
-     */
-    private List<String> dropCooling(List<String> c) {
-        if (c == null || c.size() <= 1) return c;
-        List<String> keep = new ArrayList<>();
-        for (String u : c) {
-            if (DownloadChannels.DIRECT.equals(DownloadChannels.channelKey(u)) || !channelCooling(u)) {
-                keep.add(u);
-            }
-        }
-        return keep.isEmpty() ? c : keep;
-    }
-
     /** "https://ghfast.top/" -> "ghfast.top" */
     private static String hostOf(String mirrorPrefix) {
         try {
@@ -5617,9 +5469,8 @@ public class JsBridge {
      * 哪个通道」的落点。没挑过（自动）就保持固定顺序。
      */
     private List<String> candidateUrls(String url, boolean allowMirror) {
-        /* 策略决定镜像与直连的先后；冷却中的通道先摘掉再说 */
+        /* 策略决定镜像与直连的先后 */
         List<String> c = DownloadChannels.candidates(url, allowMirror, readDlPolicy());
-        c = dropCooling(c);
         String pref = readPreferredChannel();
         if (pref == null || pref.isEmpty() || c.size() <= 1) return c;
 
@@ -5739,21 +5590,23 @@ public class JsBridge {
                 });
             }
 
-            /* ── 把限速任务也报上去 ──
+            /* ── 把接管任务也报上去 ──
              *
              * 它们不在 DownloadManager 里，不补这一段的话，用户在下载管理页
-             * 看不到任何进度：点了下载，界面静悄悄，过一会儿文件忽然出现。
+             * 看不到任何进度：换道接管之后，这一段的字节就没人报了。
              *
-             * status 固定给 1（对应前端的「进行中」）—— 限速任务是死是活由
+             * status 固定给 1（对应前端的「进行中」）—— 接管是死是活由
              * 这边的 running 标志说话，不适用 DownloadManager 那套状态码。
              */
-            for (Map.Entry<Long, TlTask> e : throttledTasks.entrySet()) {
-                TlTask t = e.getValue();
+            for (Map.Entry<Long, ResumeTask> e : resumeTasks.entrySet()) {
+                ResumeTask t = e.getValue();
                 if (!t.running) continue;
                 JSONObject o = new JSONObject();
                 o.put("id", e.getKey());
                 o.put("name", t.filename);
-                o.put("ch", "限速");
+                /* 通道名按任务自己的原始地址解出来（直连 / 具体哪条镜像），
+                   不要写死 —— 接管可能发生在任意一条通道上。 */
+                o.put("ch", DownloadChannels.channelName(t.originUrl));
                 o.put("status", 1);
                 o.put("sofar", t.done);
                 o.put("total", t.total);
@@ -7274,10 +7127,8 @@ public class JsBridge {
                 long id = o.optLong("id", -1);
                 if (id == 0) return;
 
-                /* 限速任务是负数 id（见 throttledSeq）—— 它不在 DownloadManager
-                   里，得从自己那张表里找，并去中断下载线程。
-                   之前这里写的是 id <= 0 直接 return，会把限速任务的取消整个吞掉：
-                   用户点「取消」，进度条照转，因为压根没人理他。 */
+                /* 负数 id 是 App 自己管的下载（小文件直取 / 换道接管）——
+                   它们不在 DownloadManager 里，得从各自的表里找，并去中断下载线程。 */
                 if (id < 0) {
                     /* 流式下载的 id 在 -2_000_000 以下（见 streamSeq）。它也不在
                        DownloadManager 里，得自己打断下载线程的写入循环。 */
@@ -7289,10 +7140,10 @@ public class JsBridge {
                                 Toast.LENGTH_SHORT).show();
                         return;
                     }
-                    TlTask t = throttledTasks.remove(id);
+                    ResumeTask t = resumeTasks.remove(id);
                     if (t != null) {
                         t.running = false;
-                        ThrottledDownloader.Handle h = t.handle;
+                        ResumeDownloader.Handle h = t.handle;
                         if (h != null) h.cancel();
                         Toast.makeText(activity, "已取消下载 " + t.filename,
                                 Toast.LENGTH_SHORT).show();
@@ -7692,7 +7543,7 @@ public class JsBridge {
      *
      *   1. filesDir/apks/           —— 装 APK 时拷进来的中转副本。
      *      每装一次留一份，1.2MB 一份，谁都没有回头删它。
-     *   2. externalFilesDir/<下载目录>/ —— 限速/换道下载的落盘位置，`.part`
+     *   2. externalFilesDir/<下载目录>/ —— 换道续传的落盘位置，`.part`
      *      与 `.meta`（续传元数据）。下完会挪去公共目录，但取消、失败、
      *      或者挪的时候被系统拦一下，残骸就永久留着。
      *   3. app_webview/            —— WebView 自己的 HTTP 缓存与本地存储。

@@ -11,113 +11,58 @@ import java.security.MessageDigest;
 import java.util.Map;
 
 /**
- * 限速下载器 —— **故意慢**的那条路。
+ * 续传下载器 —— **自己拿着字节流写文件**的那条路，只服务一个场景：换道续传。
  *
  * ═══════════════════════════════════════════════════════════════════
- * 它是什么
+ * 为什么需要「自己写文件」
  * ═══════════════════════════════════════════════════════════════════
  *
- * 给「没有给本软件仓库点 Star」的用户用的下载通道。和其余通道
- * （10 条加速镜像 + 直连，都交给系统 DownloadManager）最大的不同：
- * **这里是自己拿着字节流在写文件**。
+ * 正常下载交给系统 DownloadManager。但它**无法续传**：每次 enqueue 都是
+ * 一个独立任务、写进独立文件；带 Range 头只会让服务端返回「剩余那一段」，
+ * DownloadManager 把这一段当成整个文件写下去（Android 10+ 的 MediaStore
+ * 遇到同名还会自动改名成 xxx(1).apk），绝不会追加到已下了一半的文件上。
  *
- * 为什么必须自己写：限速的关键是「按已下字节数算该花多久，多快就 sleep 补齐」，
- * 以及「每隔一会儿主动断一下」。这两件事都要求能看到**每一个字节**。
- * DownloadManager 是系统服务，它只肯给你「排队的进度百分比」，
- * 想让它精确跑 150KB/s 是做不到的 —— 它的 pause/resume 是分钟级的手感。
- *
- * ═══════════════════════════════════════════════════════════════════
- * ⚠️ 铁律：限速可以，但**绝不能让用户下不到**
- * ═══════════════════════════════════════════════════════════════════
- *
- * 限速是「提醒」，不是「惩罚到死」。用户点了下载，最后必须拿到文件。
- * 所以这个类里有三层保命设计，改代码时一条都不许删：
- *
- *   1. **落盘走应用私有目录中转**（见 JsBridge.startThrottledDownload）——
- *      Android 10+ 分区存储下，App 自己 new FileOutputStream 写公共
- *      Download/ 会被系统拒绝（EACCES），那样限速通道就是 100% 失败。
- *      所以这里只管写私有目录，下完再由上层搬到公共目录。
- *   2. **可重试**：网络抖一下就整包报废是不能接受的（见 JsBridge 的重试）。
- *   3. **兜底直链**：限速通道自己重试完还是不成，上层直接切**直链**——
- *      注意是直链，不是加速、更不是在限速里死磕（见 JsBridge 的策略注释）。
+ * 所以换通道时（加速 A 慢/卡 → 加速 B）要保住进度，必须由 App 自己
+ * 以 append 方式打开 .part，从指定偏移接着写。这就是本类唯一的用途
+ * （见 {@link #resume}），对应的上层入口是 JsBridge.startResumeTakeover。
  *
  * ═══════════════════════════════════════════════════════════════════
- * 它的边界（诚实说明，别指望它办到做不到的事）
+ * 历史：它以前还兼「限速通道」
  * ═══════════════════════════════════════════════════════════════════
  *
- * 它**不是**在封用户的带宽。用户的宽带该多快还是多快，别的 App 该跑满还跑满。
- * 它做的只是：**这条下载走一条慢路**。
+ * 旧版给「没给上游仓库点 Star」的用户走一条故意慢的路（100~200KB/s +
+ * 每 15 秒断流 5~8 秒），就实现在这个类里。
+ * 那个门槛随上游仓库名一起删掉之后，这条慢路再没有任何触发条件；
+ * 本版把它连同控速/断流代码一起删掉，类名也改成现在这个 ——
+ * 它不再限速，只负责「接着下」。
  *
  * ═══════════════════════════════════════════════════════════════════
- * 参数
+ * 保命设计（改代码时别删）
  * ═══════════════════════════════════════════════════════════════════
  *
- *   · 目标速度     100~200 KB/s 之间浮动（取区间内的一个值，不是恒定死数）
- *   · 断流节奏     每 15 秒断一次
- *   · 单次断流     5~8 秒
- *   · 断流硬上限   60 秒 —— 这是**红线**，宁可失败也不能超过
- *   · 总断流预算   120 秒 —— 超过就不再断流，老实把剩余部分下完
+ *   1. **落盘走应用私有目录中转**：Android 10+ 分区存储下，App 自己
+ *      new FileOutputStream 写公共 Download/ 会被系统拒绝（EACCES）。
+ *      这里只管写私有目录的 .part，下完由上层搬到公共目录。
+ *   2. **可重试**：网络抖一下就整包报废是不能接受的（见 runWithRetry），
+ *      每一轮都是 Range 接着上一轮的进度。
+ *   3. **.part 带身份档案**：同名附件的旧残骸不会被当成新文件的前缀。
  */
-final class ThrottledDownloader {
+final class ResumeDownloader {
 
-    private ThrottledDownloader() { }
+    private ResumeDownloader() { }
 
-    /* ─────────────── 限速参数 ─────────────── */
-
-    /**
-     * 目标速度区间：100~200 KB/s。
-     *
-     * 为什么给个区间而不是一个死数：恒定速度看起来太"机械"，而且用户拿
-     * 秒表一掐就能算出规律。在区间内每轮随机取一个，观感上更像"这条通道
-     * 本来就不稳"，而不是"软件在整我"。
-     *
-     * 为什么定在 100KB/s 以上：再低就不是"提醒"而是"没法用"了。
-     * 一个 10MB 的包，150KB/s 大约 70 秒能下完 —— 慢得让人注意到，
-     * 但等得起。压到 30KB/s 的话要 5 分钟，用户直接卸了，Star 也就不用谈了。
-     */
-    private static final long MIN_BYTES_PER_SEC = 100L * 1024L;
-    private static final long MAX_BYTES_PER_SEC = 200L * 1024L;
-
-    /** 每下这么多时间，断一次 */
-    private static final long STALL_EVERY_MS = 15_000L;
-
-    /** 单次断流时长区间 */
-    private static final long STALL_MIN_MS = 5_000L;
-    private static final long STALL_MAX_MS = 8_000L;
-
-    /**
-     * 单次断流的硬上限 —— **60 秒，不许超**。
-     *
-     * 这是需求里明确划的红线。代码里所有算出来的断流时长都必须过一遍
-     * {@link Math#min}，宁可短不可长：断流只是"烦人"，卡死就是"坏了"，
-     * 两者的用户观感天差地别。
-     */
-    static final long STALL_HARD_CAP_MS = 60_000L;
-
-    /** 读缓冲，64KB —— 比默认的 8KB 少一半系统调用，又不至于让 sleep 粒度太粗 */
+    /** 读缓冲，64KB —— 比默认的 8KB 少一半系统调用 */
     private static final int BUF_SIZE = 64 * 1024;
 
     /** 进度回调的最小间隔：太密了刷 UI 反而卡 */
     private static final long PROGRESS_EVERY_MS = 500L;
 
     /**
-     * 整个下载过程中累计的断流时长，也得有个总上限。
-     *
-     * 单次 60 秒是红线，但要是断 20 次呢？那就是 20 分钟 —— 用户早以为
-     * 软件死了。所以总断流预算也给一个：超过就**不再断流**，老老实实
-     * 用限速的速度把剩余部分下完。断流是为了提醒，不是为了折磨。
-     */
-    private static final long STALL_TOTAL_BUDGET_MS = 120_000L;
-
-    /**
      * 最多重试几轮（含第一轮）。
      *
-     * 3 轮是权衡的结果：
-     *   · 太少（1 轮）→ 网络抖一下就失败，这是用户最不能接受的；
-     *   · 太多 → 地址本身有问题时（比如 404），用户要干等好几轮才看到失败。
-     *
-     * 每一轮都是**接着上次的进度**下（Range 续传），所以多来一轮的代价
-     * 只是几秒钟，不会重下已经下好的部分。
+     * 3 轮是权衡的结果：太少（1 轮）→ 网络抖一下就失败；太多 →
+     * 地址本身有问题时（比如 404）用户要干等好几轮才看到失败。
+     * 每一轮都是**接着上次的进度**下（Range 续传），多来一轮的代价只是几秒。
      */
     private static final int MAX_ATTEMPTS = 3;
 
@@ -147,11 +92,10 @@ final class ThrottledDownloader {
     /* ─────────────── 控制句柄 ─────────────── */
 
     /**
-     * 一个正在跑的限速下载。外面拿着它可以取消。
+     * 一个正在跑的流式下载。外面拿着它可以取消。
      *
-     * 为什么要有这个类而不是直接给个 Thread：取消得是**可中断**的。
-     * 线程可能正卡在 sleep（断流那段）或者 read 上，光设个 flag 它不知道，
-     * 得靠 interrupt 把它从阻塞里捅出来。
+     * 为什么要有这个类而不是直接给个 Thread：取消得是**可中断**的 ——
+     * 线程可能正卡在 read 上，光设个 flag 它不知道，得靠 interrupt 把它捅出来。
      */
     static final class Handle {
         private final Thread thread;
@@ -168,23 +112,7 @@ final class ThrottledDownloader {
     }
 
     /**
-     * 起一个限速下载。
-     *
-     * 调用方负责：把文件放到临时位置、下完再改名（避免用户看到一个半成品
-     * 就点开）。这里只管把字节从网上搬到文件里。
-     *
-     * @param url       原始下载地址（不走镜像 —— 限速通道就是要老实直连）
-     * @param target    最终落盘位置
-     * @param headers   要带的请求头（如 Authorization）；可为 null
-     * @param listener  进度回调
-     * @return 控制句柄，可用来取消
-     */
-    static Handle start(String url, File target, Map<String, String> headers, Listener listener) {
-        return start(url, target, headers, listener, true, 0L, 0L);
-    }
-
-    /**
-     * 续传接管 —— **不限速**地从 alreadyBytes 往后接着下。
+     * 续传接管 —— 从 alreadyBytes 往后接着下。
      *
      * ═══ 它解决什么问题 ═══
      *
@@ -198,13 +126,6 @@ final class ThrottledDownloader {
      *
      * 所以换道续传必须交给**自己拿着字节流写文件**的这条路：它能以 append
      * 模式打开已有的 .part，从指定偏移接着写。这就是本方法的用途。
-     *
-     * ═══ 为什么不限速 ═══
-     *
-     * 这个类的默认行为是「故意慢」（给没点 Star 的用户）。但换道续传是
-     * **所有用户都会碰到的正常路径** —— 不能因为换了次通道就把人家从
-     * 满速打成 100~200KB/s，那比从头下还糟。
-     * 所以这里 throttle=false：不控速、不主动断流。
      *
      * @param alreadyBytes 调用方已经写进 .part 的字节数（前缀长度）
      */
@@ -227,23 +148,20 @@ final class ThrottledDownloader {
      */
     static Handle resume(String url, File target, Map<String, String> headers,
                          Listener listener, long alreadyBytes, long expectedTotal) {
-        return start(url, target, headers, listener, false, alreadyBytes, expectedTotal);
+        return start(url, target, headers, listener, alreadyBytes, expectedTotal);
     }
 
     /**
-     * @param throttle     true = 限速（含断流）；false = 全速
      * @param seedBytes    > 0 表示 .part 里已有这么多字节的前缀，直接接着下，
      *                     跳过远端的 .part.meta 校验（那是给"上次没下完"用的，
      *                     接管场景的前缀来源是 DownloadManager，本来就没有 meta，
      *                     拿它比只会误判成"版本变了"然后把前缀丢掉）。
      */
     private static Handle start(String url, File target, Map<String, String> headers,
-                                Listener listener, boolean throttle, long seedBytes,
-                                long expectedTotal) {
+                                Listener listener, long seedBytes, long expectedTotal) {
         Thread t = new Thread(
-                () -> runWithRetry(url, target, headers, listener, throttle, seedBytes,
-                        expectedTotal),
-                throttle ? "throttled-dl" : "resume-dl");
+                () -> runWithRetry(url, target, headers, listener, seedBytes, expectedTotal),
+                "resume-dl");
         Handle h = new Handle(t);
         t.start();
         return h;
@@ -424,18 +342,16 @@ final class ThrottledDownloader {
     /**
      * 带重试的外壳。
      *
-     * 为什么要重试：限速通道下的是大文件（几十 MB 的包很常见），整个过程要
-     * 好几分钟。这么长的时间里网络抖一下、GitHub 那头断一次连接，都是常事。
-     * 要是抖一下就整包报废，用户会看到「等了三分钟，然后下载失败」——
-     * 这比不限速还让人恼火。**限速可以慢，但不能因为慢而失败。**
+     * 为什么要重试：换道要接着下的是大文件（几十 MB 的包很常见），整个过程要
+     * 好几分钟，网络抖一下、GitHub 那头断一次连接都是常事。
+     * 换道本来是「换条更快的路」，要是换过去抖一下就整包报废，
+     * 那比老老实实等在原通道上还糟。
      *
      * 重试是**接着上次的进度继续**（HTTP Range），不是从头再来 ——
      * 否则一个 50MB 的包每抖一次就重下前 30MB，永远下不完。
-     *
-     * 每次都断流重连也会把「限速」的手感做得更真 —— 本来就是要慢。
      */
     private static void runWithRetry(String url, File target, Map<String, String> headers,
-                                     Listener listener, boolean throttle, long seedBytes,
+                                     Listener listener, long seedBytes,
                                      long expectedTotal) {
         File tmp = tmpFile(target.getParentFile(), url, target.getName());
 
@@ -444,7 +360,7 @@ final class ThrottledDownloader {
             1. 问远端一句"你现在是什么版本"
             2. 拿本地 .part 的档案跟它比 —— 对不上就整个丢掉从头下
 
-          这就是「限速通道下到旧包」的修复点。以前直接拿 tmp.length()
+          这就是「下到旧包」的修复点。以前直接拿 tmp.length()
           当进度，从不知道远端换了没换。
         */
         Remote remote = probeRemote(url, headers);
@@ -469,7 +385,7 @@ final class ThrottledDownloader {
             }
 
             AttemptResult r = runOnce(url, target, tmp, headers, listener, already, attempt,
-                    remote, throttle, expectedTotal);
+                    remote, expectedTotal);
 
             if (r == AttemptResult.OK) {
                 /* 下完了，档案没用了，连残骸一起清干净（含 .part 已改名的情况） */
@@ -567,8 +483,7 @@ final class ThrottledDownloader {
     private static AttemptResult runOnce(String url, File target, File tmp,
                                      Map<String, String> headers,
                                      Listener listener, long already, int attempt,
-                                     Remote remote, boolean throttle,
-                                     long expectedTotal) {
+                                     Remote remote, long expectedTotal) {
         HttpURLConnection conn = null;
         InputStream in = null;
         OutputStream out = null;
@@ -673,14 +588,10 @@ final class ThrottledDownloader {
             writeMeta(tmp, url, remote, resumed ? already : 0);
 
             byte[] buf = new byte[BUF_SIZE];
-            /* done 是**总**进度，从头到尾只增不减 —— 它是给 UI 和完整性校验用的。
-               控速要的"本段已下多少"另用一个 baseBytes 记，两者不能混。 */
+            /* done 是**总**进度，从头到尾只增不减 —— 给 UI 和完整性校验用 */
             long done = already;
-            long baseBytes = already;                        // 本段控速的起点字节数
-            long baseAt = System.currentTimeMillis();        // 本段控速的起点时刻
             long lastProgress = 0;
-            long totalStalled = 0;
-            long speedSampleStart = baseAt;
+            long speedSampleStart = System.currentTimeMillis();
             long speedSampleBytes = 0;
             long currentBps = 0;
 
@@ -701,62 +612,6 @@ final class ThrottledDownloader {
                     currentBps = speedSampleBytes * 1000L / sampleMs;
                     speedSampleStart = now;
                     speedSampleBytes = 0;
-                }
-
-                /*
-                  控速：算「本段这些字节，按目标速度应该花多久」，多出来的就睡掉。
-
-                  基准是**本段**（baseBytes / baseAt）而不是全程：
-                  断流会把时间轴切一刀，之后用全新的基准重新起算，
-                  这样断流那几秒就彻底不参与控速的账，不会出现
-                  「断完之后为了追回进度猛睡一觉」。
-                */
-                /*
-                  控速与断流 —— 只在限速模式下做。
-
-                  换道续传（throttle=false）绝不能限速：换通道是正常路径，
-                  不能因为换了一次就把用户从满速打成 100~200KB/s。
-                */
-                if (throttle) {
-                    long targetBps = pickTargetBps();
-                    long shouldTakeMs = ((done - baseBytes) * 1000L) / targetBps;
-                    long actualMs = now - baseAt;
-                    long sleepMs = shouldTakeMs - actualMs;
-                    if (sleepMs > 0) {
-                        // 一次最多睡 200ms，好让取消/断流判断能及时响应
-                        sleepQuietly(Math.min(sleepMs, 200L));
-                    }
-
-                    /* ── 断流：每 15 秒来一下 ── */
-                    long sinceStall = System.currentTimeMillis() - baseAt;
-                    boolean budgetLeft = totalStalled < STALL_TOTAL_BUDGET_MS;
-                    if (sinceStall >= STALL_EVERY_MS && budgetLeft) {
-                        long stallMs = randomBetween(STALL_MIN_MS, STALL_MAX_MS);
-                        // 红线：单次绝不超 60 秒
-                        stallMs = Math.min(stallMs, STALL_HARD_CAP_MS);
-                        // 总预算也不能超
-                        stallMs = Math.min(stallMs, STALL_TOTAL_BUDGET_MS - totalStalled);
-
-                        if (stallMs > 0) {
-                            sleepQuietly(stallMs);
-                            totalStalled += stallMs;
-                        }
-                        /*
-                          断流结束，把"本段"重置到当前：
-
-                            · baseAt 从"现在"重新起算 → 下一轮 sinceStall 是 0，
-                              不会立刻又满足 >= 15s 变成连续断流；
-                            · baseBytes 对齐到已下总量 → 控速从头算，断流这段
-                              时间不进账。
-
-                          注意**不能**动 done —— 那是总进度，一归零用户看到的
-                          进度条就会突然跳回 0%，完整性校验也跟着错。
-                        */
-                        baseAt = System.currentTimeMillis();
-                        baseBytes = done;
-                        speedSampleStart = baseAt;
-                        speedSampleBytes = 0;
-                    }
                 }
 
                 /* ── 进度回调 ── */
@@ -846,43 +701,6 @@ final class ThrottledDownloader {
         discardPart(tmp);
     }
 
-    /**
-     * 清掉目录里的过期残骸。
-     *
-     * 老版本的 .part 是按「附件文件名.part」命名的，改了命名规则后那些
-     * 文件再也读不到，会永久躺在私有目录里。顺手清一下。
-     *
-     * 只删 .part / .part.meta，且只删超过 7 天没动过的 —— 正在下载的
-     * 那一份别碰。
-     */
-    static void sweepStale(File dir) {
-        if (dir == null || !dir.isDirectory()) return;
-        long cutoff = System.currentTimeMillis() - 7L * 24 * 60 * 60 * 1000;
-        try {
-            File[] fs = dir.listFiles();
-            if (fs == null) return;
-            for (File f : fs) {
-                if (!f.isFile()) continue;
-                String n = f.getName();
-                if (!n.endsWith(".part") && !n.endsWith(META_SUFFIX)) continue;
-                if (f.lastModified() < cutoff) {
-                    //noinspection ResultOfMethodCallIgnored
-                    f.delete();
-                }
-            }
-        } catch (Throwable ignored) { }
-    }
-
-    /**
-     * sleep，但保证被 interrupt 时立刻抛出 —— 取消要能秒响应。
-     *
-     * 用 Thread.sleep 而不是别的：它本来就是可中断的，也不用自己轮询。
-     */
-    private static void sleepQuietly(long ms) throws InterruptedException {
-        if (ms <= 0) return;
-        Thread.sleep(ms);
-    }
-
     /* ─────────────── 临时文件的"身份档案" ─────────────── */
 
     /**
@@ -900,22 +718,11 @@ final class ThrottledDownloader {
      *   · 旧版已下完但改名失败 → .part 是完整的旧版 → 新版等长时
      *     Range 返回 0 字节 → done==total 判定完成 → **用户拿到完整的旧版**。
      *
-     * 这就是「限速通道下到的不是最新的包」的根源。
+     * 这就是「下到的不是最新的包」的根源。
      *
      * 正常通道不受影响：它走 DownloadManager，每次新建任务、落盘名还带
      * 查重（-2、-3），从不复用旧文件。只有这里自己管 .part。
      */
     private static final String META_SUFFIX = ".part.meta";
 
-    /* ─────────────── 工具 ─────────────── */
-
-    /** 在 100~200KB/s 之间随机取一个目标速度 */
-    private static long pickTargetBps() {
-        return randomBetween(MIN_BYTES_PER_SEC, MAX_BYTES_PER_SEC);
-    }
-
-    private static long randomBetween(long min, long max) {
-        if (max <= min) return min;
-        return min + (long) (Math.random() * (max - min + 1));
-    }
 }
