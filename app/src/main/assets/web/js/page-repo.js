@@ -1136,7 +1136,7 @@
   }
 
   /* ------------------------------------------------------------
-   * 下载仓库里的单个文件（长按菜单里的「下载此文件」）
+   * 下载仓库里的单个文件（文件操作菜单里的「下载文件」）
    *
    * 老实现拼的是
    *   raw.githubusercontent.com/{owner}/{repo}/{ref}/{path}
@@ -1190,7 +1190,12 @@
       var isDir = el.getAttribute('data-ftype') === 'dir';
       var fsha = el.getAttribute('data-fsha') || e.sha || '';
 
-      var wasLong = UI.bindLongPress(el, function () { fileMenu(repo, ref, e, fpath, isDir, fsha, canWrite, el); }, 550);
+      var wasLong = UI.bindLongPress(el, function () {
+        fileOpsMenu({
+          repo: repo, ref: ref, path: fpath, name: e.name, isDir: isDir, sha: fsha,
+          el: el, canWrite: canWrite, mode: 'list'
+        });
+      }, 550);
       /* 长按松手会带出一次合成 click —— 在这里吞掉，
          不然全局 data-go 委托会把「菜单背后的页面」跳走 */
       el.addEventListener('click', function (ev) {
@@ -1199,38 +1204,93 @@
     });
   }
 
-  function fileMenu(repo, ref, entry, fpath, isDir, fsha, canWrite, el) {
-    var items = [
-      { icon: isDir ? 'file-directory-fill' : 'file', label: window.I18n.t('打开'), key: 'open' },
-      { icon: 'download', label: isDir ? window.I18n.t("下载（暂不支持整个目录）") : window.I18n.t("下载此文件"), key: 'dl', disabled: isDir }
-    ];
-    items.push('-');
-    if (!canWrite) {
-      items.push({ icon: 'shield', label: window.I18n.t("需要仓库写权限才能删除"), key: 'noperm', disabled: true });
+  /**
+   * 统一的「文件操作」菜单。
+   *
+   * 两个入口都指向这里：仓库页文件/文件夹的长按，和文件内容页右上角那枚 ⋯。
+   * 条目按**目标类型**（文件 / 文件夹）和**所处上下文**自动增删 ——
+   *   · 列表里：「打开」有意义；正在看内容时没有（已经在看了）。
+   *   · 文件：复制内容、复制 Raw 链接、下载文件、分享、重命名、移动、删除。
+   *   · 文件夹：没有内容和 Raw 链接可复制；git 也不跟踪空目录，
+   *     整个目录的下载做不了（如实标成禁用，而不是点下去没反应）。
+   *
+   * @param o {repo, ref, path, name, isDir, sha, el, box, canWrite,
+   *           mode:'list'|'view', getText(), onDeleted()}
+   *          mode='view' 时 box 与 getText 用来做「编辑」和「复制内容」。
+   */
+  function fileOpsMenu(o) {
+    var T = window.I18n.t;
+    var repo = o.repo, ref = o.ref, path = o.path, isDir = !!o.isDir;
+    var name = o.name || fpathBase(path);
+    var entry = { name: name, path: path, sha: o.sha || '' };
+    var rawUrl = 'https://raw.githubusercontent.com/' + repo.full_name + '/' +
+      encodePath(ref) + '/' + encodePath(path);
+
+    var items = [];
+    if (o.mode !== 'view') {
+      items.push({ icon: isDir ? 'file-directory-fill' : 'file', label: T('打开'), key: 'open' });
+    }
+    if (isDir) {
+      items.push({ icon: 'download', label: T('下载（暂不支持整个目录）'), key: 'dl', disabled: true });
     } else {
-      /* 重命名：文件、文件夹都有（网页版一样，文件夹是一起挪内容）。
-         移动（改路径）只给文件 —— 网页版也没有「移动文件夹」，
-         文件夹要换地方就在路径里改前缀，这里按网页的范围来。 */
-      items.push({ icon: 'pencil', label: isDir ? window.I18n.t("重命名此文件夹") : window.I18n.t("重命名此文件"), key: 'ren' });
-      if (!isDir) items.push({ icon: 'file-directory-fill', label: window.I18n.t("移动（修改路径）"), key: 'move' });
+      if (o.canWrite && o.mode === 'view') {
+        /* 就地改字要一个渲染容器，所以只有「正在看这个文件」时才有这条 */
+        items.push({ icon: 'pencil', label: T('编辑'), key: 'edit' });
+      }
+      items.push({ icon: 'copy', label: T('复制内容'), key: 'copy' });
+      items.push({ icon: 'link', label: T('复制 Raw 链接'), key: 'raw' });
+      items.push({ icon: 'download', label: T('下载文件'), key: 'dl' });
+      items.push({ icon: 'share-android', label: T('分享'), key: 'share' });
+    }
+    items.push('-');
+    if (!o.canWrite) {
+      items.push({ icon: 'shield', label: T('需要仓库写权限才能删除'), key: 'noperm', disabled: true });
+    } else {
+      items.push({ icon: 'pencil', label: isDir ? T('重命名此文件夹') : T('重命名此文件'), key: 'ren' });
+      /* 移动（改路径）只给文件 —— 网页版也没有「移动文件夹」 */
+      if (!isDir) items.push({ icon: 'file-directory-fill', label: T('移动（修改路径）'), key: 'move' });
       items.push('-');
-      items.push({ icon: 'trash', label: isDir ? window.I18n.t("删除此文件夹") : window.I18n.t("删除此文件"), key: 'del' });
+      items.push({ icon: 'trash', label: isDir ? T('删除此文件夹') : T('删除此文件'), key: 'del' });
     }
 
-    return UI.menu(entry.name, items).then(function (k) {
-      if (!k) return;
+    return UI.menu(name, items).then(function (k) {
+      if (!k) return null;
       if (k === 'open') {
-        return window.Router.go(refUrl(repo, isDir ? 'tree' : 'blob', fpath, ref));
+        return window.Router.go(refUrl(repo, isDir ? 'tree' : 'blob', path, ref));
       }
-      if (k === 'dl') {
-        downloadRepoEntry(repo, ref, fpath, entry);
-        return null;
+      if (k === 'edit') return startInlineEdit(repo, ref, path, o.box);
+      if (k === 'copy') {
+        /* 正在看内容时手里就有原文，不再白跑一趟；从列表里唤起时才去取 */
+        var txt = o.getText ? o.getText() : null;
+        if (txt) return UI.copy(txt, T('已复制文件内容'));
+        UI.loading(true);
+        return window.API.text('/repos/' + repo.full_name + '/contents/' + encodePath(path),
+          'application/vnd.github.raw', { params: { ref: ref }, cache: 0 })
+          .then(function (t) {
+            UI.loading(false);
+            if (t === null || t === undefined) return UI.toast(T('这个文件太大，复制不了，请下载后查看'));
+            UI.copy(t, T('已复制文件内容'));
+          })
+          .catch(function (e) {
+            UI.loading(false);
+            UI.toast(T('复制失败：') + (e && e.message ? e.message : e));
+          });
       }
-      if (k === 'ren') return openPathSheet(repo, ref, entry, fpath, isDir, 'ren', el);
-      if (k === 'move') return openPathSheet(repo, ref, entry, fpath, isDir, 'move', el);
+      if (k === 'raw') return UI.copy(rawUrl, T('Raw 链接已复制'));
+      if (k === 'dl') return downloadRepoEntry(repo, ref, path, entry);
+      if (k === 'share') {
+        var shareUrl = repo.html_url + '/' + (isDir ? 'tree' : 'blob') + '/' +
+          encodeURIComponent(ref) + '/' + path;
+        return window.NativeBridge && NativeBridge.share
+          ? NativeBridge.share(shareUrl, name)
+          : UI.copy(shareUrl, T('链接已复制'));
+      }
+      if (k === 'ren') return openPathSheet(repo, ref, entry, path, isDir, 'ren', o.el);
+      if (k === 'move') return openPathSheet(repo, ref, entry, path, isDir, 'move', o.el);
       if (k === 'del') {
-        return isDir ? confirmDeleteDir(repo, ref, fpath, entry.name, el)
-                     : confirmDeleteFile(repo, ref, fpath, fsha, entry.name, el);
+        var p = isDir ? confirmDeleteDir(repo, ref, path, name, o.el)
+                      : confirmDeleteFile(repo, ref, path, o.sha, name, o.el);
+        return p && p.then ? p.then(function () { if (o.onDeleted) o.onDeleted(); }) : p;
       }
       return null;
     });
@@ -1873,49 +1933,20 @@
      * 以前这里找的是 #srccode，而 paintCode 生成的 id 是 #codeview ——
      * 那个分支从来没被走到过（一直走 rawText 兜底），等于写错了 id 的死代码。 */
     var rawText = null;
-    /* 复制到剪贴板（菜单里那一项调它） */
-    function doCopy() {
-      var txt = rawText;
-      if (!txt) {
-        var cv = UI.$('#codeview', box);
-        if (cv) {
-          txt = UI.$$('.lc', cv).map(function (el) { return el.textContent; }).join('\n');
-        }
-      }
-      UI.copy(txt || '', window.I18n.t("已复制文件内容"));
-    }
-    /* 下载原始文件 */
-    function doDownload() {
-      var url = 'https://raw.githubusercontent.com/' + repo.full_name + '/' + encodeURIComponent(ref) + '/' + encodePath(path);
-      /* 走统一下载入口：这里以前直接调桥方法，点完菜单什么提示都没有，
-         用户不知道到底下没下。 */
-      if (window.Native && window.Native.downloadFile) {
-        window.Native.downloadFile(url, name);
-        return;
-      }
-      window.openWeb(url);
-    }
-    /* 分享这个文件的网页地址 */
-    function doShare() {
-      var url = repo.html_url + '/blob/' + encodeURIComponent(ref) + '/' + path;
-      window.NativeBridge && NativeBridge.share ? NativeBridge.share(url, name) : UI.copy(url, window.I18n.t('链接已复制'));
-    }
-
-    /* 「⋯」菜单：编辑（有写权限才有）/ 复制 / 下载 / 分享 */
+    /* 右上角这枚 ⋯ 和列表里的长按菜单是**同一个** fileOpsMenu：
+       条目、文案、动作都只有一份，改一处两边一起变。
+       「复制内容」优先给取回来的原文，不用从 DOM 里读 —— 渲染态下页面上
+       根本没有源码，源码态下读 textContent 又会把行号一起复制进去。 */
     var moreBtn = UI.$('#moref', box);
     if (moreBtn) moreBtn.onclick = function () {
-      var items = [];
-      if (canEdit) items.push({ key: 'edit', label: window.I18n.t('编辑'), icon: 'pencil' });
-      items.push({ key: 'copy', label: window.I18n.t('复制'), icon: 'copy' });
-      items.push({ key: 'download', label: window.I18n.t('下载'), icon: 'download' });
-      items.push({ key: 'share', label: window.I18n.t('分享'), icon: 'share-android' });
-      UI.menu(window.I18n.t('文件操作'), items).then(function (k) {
-        /* 点「编辑」进完整编辑界面（分支、提交信息都能改）；
-           双击代码区只做就地改字，不进这个界面。两条路各管一件事。 */
-        if (k === 'edit') startInlineEdit(repo, ref, path, box);
-        else if (k === 'copy') doCopy();
-        else if (k === 'download') doDownload();
-        else if (k === 'share') doShare();
+      fileOpsMenu({
+        repo: repo, ref: ref, path: path, name: name, isDir: false, sha: '',
+        box: box, canWrite: canEdit, mode: 'view',
+        getText: function () { return rawText; },
+        /* 从这里删掉文件之后，这个文件的页面就没有意义了 —— 退回它所在的目录 */
+        onDeleted: function () {
+          window.Router.go(refUrl(repo, 'tree', path.split('/').slice(0, -1).join('/'), ref));
+        }
       });
     };
 
