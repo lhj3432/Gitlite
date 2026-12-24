@@ -3087,15 +3087,20 @@ public class JsBridge {
                 /* 换道中：旧任务已摘掉、新任务还没发车，它的 DM id 已经作废。
                    不跳过就会拿作废的状态再判一次「慢 / 卡死」，触发二次换道。 */
                 if (t.switching) continue;
-                long status = -1, sofar = -1;
+                long status = -1, sofar = -1, dmTotal = -1;
                 android.database.Cursor c = null;
                 try {
                     c = dm.query(new DownloadManager.Query().setFilterById(id));
                     if (c == null || !c.moveToFirst()) continue;
                     int si = c.getColumnIndex(DownloadManager.COLUMN_STATUS);
                     int bi = c.getColumnIndex(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR);
+                    int ti = c.getColumnIndex(DownloadManager.COLUMN_TOTAL_SIZE_BYTES);
                     if (si >= 0) status = c.getInt(si);
                     if (bi >= 0) sofar = c.getLong(bi);
+                    /* 总长：DownloadManager 拿到 Content-Length 后就有值。
+                       进度保护要算百分比，靠它（HEAD 探出来的 expectedBytes
+                       常常是 0 —— 很多镜像不响应 HEAD）。 */
+                    if (ti >= 0) dmTotal = c.getLong(ti);
                 } catch (Throwable ignored) {
                 } finally {
                     if (c != null) c.close();
@@ -3122,7 +3127,7 @@ public class JsBridge {
                        t=1.5s  累计 0B      宽限期内，不判
                        t=3.0s  累计 0B      ← 宽限期刚好到点，而这一轮量的是
                                              1.5~3.0s 这个窗口的字节差 = 0，
-                                             speed=0 < 15KB/s，判慢
+                                             speed=0 低于阈值，判慢
                        t=4.5s  累计 1150KB  speed=766KB/s 好得很 —— 但已经在
                                             3.0s 那拍被切走了
 
@@ -3197,14 +3202,18 @@ public class JsBridge {
                         换道 = 换 URL = DownloadManager 无法续传，
                                已经下好的部分很可能全部作废。
 
-                      已经下了 KEEP_GOING_BYTES 以上、且速度还没低到绝望
-                      （还有 GIVE_UP_SPEED_BPS），那就继续等 —— 重来的代价
-                      大概率大于继续等的代价。
+                      已经下了**过半**、且速度还没低到绝望（还有
+                      KEEP_GOING_SPEED_BPS = 200KB/s 的一半，100KB/s），
+                      那就继续等 —— 重来的代价大概率大于继续等的代价。
 
                       注意这里用的是 sofar（DownloadManager 报的已下载字节），
-                      不依赖是否接管成功，判据稳定。
+                      不依赖是否接管成功，判据稳定；百分比的分母优先用
+                      DownloadManager 报的总长，没有才退回 HEAD 探到的
+                      expectedBytes —— 两个都没有时算不出百分比，
+                      这时不做保护（宁可换道，也别在一个下不完的通道上死等）。
                     */
-                    if (sofar >= KEEP_GOING_BYTES && speed >= GIVE_UP_SPEED_BPS) {
+                    long pct = percentOf(sofar, dmTotal, t.expectedBytes);
+                    if (pct > KEEP_GOING_PERCENT && speed >= KEEP_GOING_SPEED_BPS) {
                         t.slowStrikes = 0;    // 清零，下个窗口重新观察
                         continue;
                     }
@@ -3541,8 +3550,8 @@ public class JsBridge {
           ═══ 现在的门槛 ═══
 
             1) 已经拿到的字节够多（RESUME_MIN_BYTES = 32KB）。
-               ⚠️ 以前是 128KB —— 而换道恰恰是因为慢（连续两轮 < 15KB/s），
-               6 秒最多也就下 90KB，永远够不着，续传等于没写。
+               ⚠️ 以前是 128KB —— 而换道恰恰是因为慢（连续 3 拍 < 200KB/s），
+               那时最坏也就下几百 KB，早就够得着 32KB 了。
             2) 知道文件总长就顺带校验（expectedBytes > 0 时比对
                Content-Range）；不知道就不校验，靠 sha 兜底。
                ⚠️ 以前把它当硬门槛，而总长是发车前用 HEAD 探的，
@@ -4186,31 +4195,38 @@ public class JsBridge {
     // 的是原生网络栈 + 加速镜像。所以给下载也补上同样的多通道。
     // ------------------------------------------------------------------
 
-    /** 低于这个速度算「太慢」，连续观察几轮还这样就换道 */
-    private static final long MIN_SPEED_BPS = 15 * 1024;
+    /**
+     * 低于这个速度算「太慢」，连续观察几轮还这样就换道。
+     *
+     * 15KB/s → 200KB/s：15KB/s 只在「这条通道快死了」时才命中，用户实际
+     * 忍受的是「几十 KB/s 慢慢爬」——那种速度不判慢，等于让他干等一个
+     * 小时下几十 MB 的包。200KB/s 是「能接受的下限」，低于它就该换下一条
+     * 镜像碰碰运气（换道会尽量接管已下进度，见 RESUME_MIN_BYTES）。
+     *
+     * 别把这个值当成「下载快慢的期望值」—— 它只用来决定**什么时候换道**，
+     * 真正的「下载慢」提示另有阈值（SLOW_THRESHOLD_BPS = 100KB/s）。
+     */
+    private static final long MIN_SPEED_BPS = 200 * 1024;
     /**
      * 监控间隔。
      *
-     * 1.5 秒 → 1 秒：判慢、判卡死都靠这一拍一拍地看，间隔本身就是
+     * 判慢、判卡死都靠这一拍一拍地看，间隔本身就是
      * 「发现走错通道」的固有延迟。缩到 1 秒，最坏等待也跟着少三分之一，
      * 而每条判断都有连续命中的门槛，不会因为看得勤就更容易误判。
      */
     private static final long WATCH_MS = 1_000;
     /**
-     * 连续几轮判定太慢才真的换道（免得刚起步的抖动被误判）。
+     * 连续几拍都低于 {@link #MIN_SPEED_BPS} 才真的换道（免得刚起步的抖动被误判）。
      *
-     * 历史：2 轮 → 1 轮 → 现在回到 2 轮。
+     * 历史：2 轮 → 1 轮 → 2 轮 → 现在 3 拍。
      *
-     * 压到 1 轮的初衷是「别让用户干等」（当时配 3 秒监控间隔 + 8 秒宽限期，
-     * 最坏 14 秒才切走）。但压到 1 轮之后变成**零容错**：镜像的限速本来就是
-     * 波动的，某一轮掉到 15KB/s 以下很正常，下一轮又回到 100KB/s。
-     * 1 轮就切，等于被抖动牵着鼻子走 —— 用户看到的是「下载好好的突然换道、
-     * 进度从头再来」。
-     *
-     * 现在把「等待」交给监控间隔（1.5 秒）和下面的 STALL_LIMIT 去解决，
-     * 这里保留 2 轮做抖动容错：真的要判一条通道的死刑，得连续两轮都不行。
+     * 阈值抬到 200KB/s 之后，单拍掉下去的概率比 15KB/s 时大得多 ——
+     * 镜像的瞬时速度本来就一阵一阵（某一秒 80KB/s、下一秒 600KB/s）。
+     * 还留 2 拍的话，一条平均 400KB/s 的好通道也会被抖到换道。
+     * 3 拍 = 至少连续 3 秒都低于 200KB/s（监控间隔 1 秒），
+     * 才是「这条通道确实不行」，而不是「刚才那一秒卡了一下」。
      */
-    private static final int SLOW_STRIKES = 2;
+    private static final int SLOW_STRIKES = 3;
     /**
      * 首次出数据前的观察期。
      *
@@ -4218,11 +4234,12 @@ public class JsBridge {
      * 这个宽限期是从「第一个字节到达」那一刻起算的 —— 见 watchTick 里的
      * firstDataAt。所以它现在衡量的是「出过数据之后，允许低速多久才认账」。
      *
-     * 原来是 8 秒，后来压到 3 秒。压到 3 秒时配合的是「从入队算起」的老语义，
-     * 那正是「明明在下却弹速度太慢」的根源。现在语义对了，2 秒够用：
-     * 出过数据还连续 2 秒低于 15KB/s，基本可以判定这条通道被限速了。
+     * 原来是 8 秒，后来压到 3 秒、再压到 2 秒。现在回到 **3 秒**：
+     * 阈值抬到 200KB/s 之后，刚出首字节那几秒速度本来就在爬坡
+     * （TCP 慢启动、镜像刚把文件从上游拉过来），太早开始计「慢」
+     * 会把一条好通道判死。3 秒之后仍然低于 200KB/s，才算真慢。
      */
-    private static final long GRACE_MS = 2_000;
+    private static final long GRACE_MS = 3_000;
     /**
      * 出过数据之后，**一个字节都不进**超过这个时长就换道。
      *
@@ -5784,10 +5801,11 @@ public class JsBridge {
      *
      * 这个门槛和「换道时机」是打架的：
      *
-     *   换道是因为**慢**（连续两轮低于 15KB/s）才换 —— 慢就意味着下得少。
-     *   宽限 3 秒 + 两轮 1.5 秒 ≈ 6 秒，按临界 15KB/s 算也就 90KB，
-     *   **根本到不了 128KB**。于是每次换道都因为「字节不够」放弃续传、
-     *   整份重下 —— 用户看到的就是「换个通道，进度条回到 0，白等半天」。
+     *   换道是因为**慢**（连续 3 拍低于 200KB/s）才换 —— 慢就意味着下得少。
+     *   宽限 3 秒 + 3 拍 × 1 秒 ≈ 6 秒，按临界 200KB/s 算约 1.2MB；
+     *   但真正卡在临界值以下的通道往往慢得多（几十 KB/s），
+     *   6 秒也才下几百 KB，跟 128KB 的门槛打架。
+     *   门槛定高了，就会出现「字节不够 → 放弃续传 → 整份重下」。
      *
      *   换句话说：门槛定得越高，越是只有「下得快」的通道才能续传，
      *   而真正需要续传的恰恰是那些下得慢的。
@@ -5804,7 +5822,7 @@ public class JsBridge {
      */
     private static final int RESUME_FAIL_LIMIT = 3;
     /**
-     * 进度保护：已经下了这么多字节之后，**仅仅因为「慢」就不再换道**。
+     * 进度保护：已经下了**一半以上**之后，**仅仅因为「慢」就不再换道**。
      *
      * ═══ 为什么 ═══
      *
@@ -5812,19 +5830,40 @@ public class JsBridge {
      * enqueue 都是独立任务、写进独立文件）。接管半成品这条路又不一定
      * 读得到（见 copyPrefixToPart）。所以换道的真实代价是：
      * **已经下好的那部分可能全部作废，进度归零。**
-
-     * 已经下了 1MB 说明通道是通的，只是慢。这时候继续等，大概率比
-     * 「扔掉 1MB 从头再来」更快 —— 尤其新通道未必更好。
-
+     *
+     * 已经下了过半说明通道是通的，只是慢。这时候继续等，大概率比
+     * 「把一半扔掉从头再来」更快 —— 尤其新通道未必更好。
+     *
+     * 判据用**百分比**而不是固定字节数：1MB 对 3MB 的包是三分之一，
+     * 对 80MB 的包只是九牛一毛 —— 用字节数当门槛，两种场景的手感完全相反。
+     *
      * 完全停滞（一个字节都不来）和连接超时不受这条限制：那种情况下
-     * 已下载量往往很小，且等下去没有意义。
+     * 大多还没下多少，且等下去没有意义。
      */
-    private static final long KEEP_GOING_BYTES = 1024L * 1024L;
+    private static final int KEEP_GOING_PERCENT = 50;
     /**
-     * 但也不能因为「已经下了不少」就永远死等：速度低到这个程度
-     * （MIN_SPEED_BPS 的四分之一）说明通道基本废了，重来比干等划算。
+     * 但也不能因为「已经下了过半」就永远死等：速度低到这个程度
+     * （MIN_SPEED_BPS 的一半，即 100KB/s）说明通道基本废了，重来比干等划算。
      */
-    private static final long GIVE_UP_SPEED_BPS = MIN_SPEED_BPS / 4;
+    private static final long KEEP_GOING_SPEED_BPS = MIN_SPEED_BPS / 2;
+
+    /**
+     * 算「下到百分之几」，算不出来返回 -1。
+     *
+     * 分母的优先级：DownloadManager 报的总长 → HEAD 探到的 expectedBytes。
+     * 前者是服务端这次真实回的 Content-Length，最可信；后者是发车前探的，
+     * 很多镜像不响应 HEAD，常常是 0。
+     *
+     * 两个都没有（分块传输、服务端不给长度）就返回 -1 —— 调用方据此
+     * **不做**进度保护：算不出进度还硬要保护，等于让用户在一个下不完的
+     * 通道上无限等下去，那比换道重下糟得多。
+     */
+    private static long percentOf(long done, long dmTotal, long expectedTotal) {
+        long total = dmTotal > 0 ? dmTotal : expectedTotal;
+        if (total <= 0 || done <= 0) return -1;
+        if (done >= total) return 100;
+        return done * 100L / total;
+    }
 
     /* 换道预检的探测超时常量已删 —— 那次探测本身已经去掉，
        见 switchChannel 里的说明（省掉一整次往返）。 */
