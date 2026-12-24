@@ -1920,11 +1920,65 @@
     /* 右上角只留一枚「⋯」：编辑 / 复制 / 下载 / 分享 四枚按钮并排摆，
        在窄屏上会把文件路径挤到只剩「RE…」几个字符（截图里就是这样）。
        收进菜单后工具栏只剩「分支 + ⋯」，路径终于有地方显示完整。 */
-    box.innerHTML = '<div class="code-meta"><span class="mono">' + U.esc(path) + '</span>' +
+    box.innerHTML = '<div class="code-meta"><div class="fbread mono" id="fbread"></div>' +
       '<span class="rowflex">' +
       refBtnHtml(ref, repo) +
       '<button class="btn sm" id="moref" aria-label="' + U.esc(window.I18n.t('更多操作')) + '" title="' + U.esc(window.I18n.t('更多操作')) + '">' + window.icon('kebab-horizontal', 14) + '</button>' +
       '</span></div><div id="fbody"><div style="padding:20px"><div class="spinner"></div></div></div>';
+
+    /* 路径栏：目录段是**链接**，文件名是当前位置。
+     *
+     * 以前整条 path 塞进一个 <span class="mono"> 里，看了等于没看 ——
+     * 想回上一层只能按返回键、或者退到目录页再一层层点进来；而且那一条
+     * 是 nowrap + ellipsis，长路径从**尾部**截断，最先被砍掉的恰好是
+     * 文件名（截图里「.github/workflows/only-to-git…」就是这么来的）。
+     * 现在逐段渲染：目录段跟目录页面包屑一样是蓝色可点，点了直接跳到那一层；
+     * 文件名留在末尾、完整显示，长路径横向可拖，默认滚到末尾先亮出文件名，
+     * 两端按是否还有内容各自渐隐，避免「看着就是全路径了」的误判。 */
+    (function buildFileCrumb() {
+      var fb = UI.$('#fbread', box);
+      if (!fb) return;
+      var segs = String(path || '').split('/').filter(function (x) { return x !== ''; });
+      segs.forEach(function (name, i) {
+        var last = i === segs.length - 1;
+        if (i) {
+          var sep = document.createElement('span');
+          sep.className = 'fb-sep';
+          sep.textContent = '/';
+          fb.appendChild(sep);
+        }
+        if (last) {
+          var cur = document.createElement('span');
+          cur.className = 'fb-cur';
+          cur.textContent = name;
+          fb.appendChild(cur);
+        } else {
+          var sub = segs.slice(0, i + 1).join('/');
+          var b = document.createElement('button');
+          b.type = 'button';
+          b.className = 'fb-seg';
+          b.textContent = name;
+          b.title = sub;
+          b.onclick = function () { window.Router.go(refUrl(repo, 'tree', sub, ref)); };
+          fb.appendChild(b);
+        }
+      });
+      function syncFade() {
+        var max = fb.scrollWidth - fb.clientWidth;
+        fb.classList.toggle('fade-l', max > 2 && fb.scrollLeft > 2);
+        fb.classList.toggle('fade-r', max > 2 && fb.scrollLeft < max - 2);
+      }
+      function align() {
+        var max = fb.scrollWidth - fb.clientWidth;
+        /* 先滚到末尾：长路径下文件名比开头更有用 */
+        if (max > 2) fb.scrollLeft = max;
+        syncFade();
+      }
+      fb.addEventListener('scroll', syncFade);
+      /* 这层壳可能还没进文档（宽度读出来是 0），所以延后一拍再对齐 */
+      if (window.requestAnimationFrame) window.requestAnimationFrame(align);
+      setTimeout(align, 60);
+    })();
 
     UI.$('#refbtn', box).onclick = function () { pickRef(repo, ref, path, 'blob'); };
     /* 复制到剪贴板：优先用取回来的原文，而不是从 DOM 里读。

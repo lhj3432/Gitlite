@@ -1005,8 +1005,20 @@ html[data-theme="dark"] .toast { background: #30363d; }
 .editor.wrap .ed-ta { white-space: pre-wrap; word-break: break-word; overflow-x: hidden; }
 .sheet-body .editor .ed-ta:focus { scroll-margin-bottom: 96px; }
 .code-meta { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 14px; background: var(--canvas); border-bottom: 1px solid var(--border); font-size: calc(12px * var(--ui-scale, 1)); color: var(--fg-muted); overflow: hidden; }
-/* 文件名可以收缩省略，按钮组永远完整显示 —— 否则长路径会把「复制/下载」挤到屏幕外 */
-.code-meta > .mono { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* 路径栏：目录段可点（强调色），文件名留在末尾且完整显示；
+   整行横向可拖 → 深路径不再从尾部截断把文件名吃掉。
+   两端渐隐只在「那一边确实还有内容」时出现。 */
+.code-meta > .fbread { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain; -webkit-overflow-scrolling: touch; white-space: nowrap; }
+.code-meta > .fbread::-webkit-scrollbar { display: none; }
+.fbread .fb-seg { flex: 0 0 auto; margin: 0; padding: 0; background: none; border: 0; font: inherit; color: var(--accent); cursor: pointer; white-space: nowrap; }
+.fbread .fb-seg:active { opacity: .55; }
+.fbread .fb-sep { flex: 0 0 auto; margin: 0 1px; color: var(--fg-muted); opacity: .75; }
+/* 文件名不截断：整行本来就是横向可拖的，再给文件名套一层 ellipsis
+   等于把它从尾部砍掉 —— 那正是这一版要修的老毛病 */
+.fbread .fb-cur { flex: 0 0 auto; white-space: nowrap; color: var(--fg); font-weight: 600; }
+.fbread.fade-l { -webkit-mask-image: linear-gradient(to right, transparent 0, #000 14px); mask-image: linear-gradient(to right, transparent 0, #000 14px); }
+.fbread.fade-r { -webkit-mask-image: linear-gradient(to left, transparent 0, #000 14px); mask-image: linear-gradient(to left, transparent 0, #000 14px); }
+.fbread.fade-l.fade-r { -webkit-mask-image: linear-gradient(to right, transparent 0, #000 14px, #000 calc(100% - 14px), transparent 100%); mask-image: linear-gradient(to right, transparent 0, #000 14px, #000 calc(100% - 14px), transparent 100%); }
 .code-meta > .rowflex { flex-shrink: 0; }
 
 /* diff */
