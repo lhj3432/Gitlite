@@ -127,50 +127,117 @@
       ta.remove();
     },
 
-    /* ---------- 底部弹层 ---------- */
+    /* ---------- 底部弹层 ----------
+     * 分「层」：面板 → 确认框 → 选择框 可以一层层叠上去，关掉上层就把下层原样还回来。
+     *
+     * 实现上刻意**只让最上面那一层留在 DOM 里**，下面几层摘下来押在栈上，
+     * 返回时原位插回。两个理由：
+     *   1. 全仓五十多处 onMount 里都是 document.getElementById('#xxx') /
+     *      root.querySelector('.xxx') 这种全局查找，DOM 里若同时存在两层，
+     *      查找会命中下层那个同名节点（getId 拿的是文档顺序第一个），
+     *      等于逐个调用点都得改 —— 只留一层就不用动任何调用方。
+     *   2. 下层 DOM 一直活着：滚动位置、已渲染的列表、挂上去的监听都还在，
+     *      回来时立刻是一张现成的面板，不重新请求、也不闪一下。
+     * 这就是「删完一个分支还停在面板里，没有先退回仓库页再重开」的关键。
+     */
     sheet: function (opt) {
       var root = document.getElementById('sheet-root');
+      var stack = root._stack || (root._stack = []);
       var full = opt.full ? ' full' : '';
       // dismissible:false —— 用于「强制更新」这类必须做出选择的弹层：
       // 不渲染关闭按钮，点遮罩与 Esc 都无效，只能点下面的按钮。
       var lock = opt.dismissible === false;
-      var html = '<div class="sheet-mask"' + (lock ? '' : ' data-close="1"') + '></div>' +
+
+      var layer = document.createElement('div');
+      layer.className = 'sheet-layer';
+      layer.innerHTML = '<div class="sheet-mask"' + (lock ? '' : ' data-close="1"') + '></div>' +
         '<div class="sheet' + full + '" role="dialog">' +
         (opt.title !== undefined ? '<div class="sheet-head">' + (opt.icon ? '<span>' + window.icon(opt.icon, 20) + '</span>' : '') +
           '<h3>' + U.esc(opt.title) + '</h3>' + (lock ? '' : '<button class="icon-btn" data-close="1" aria-label="' + window.I18n.t("关闭") + '">' + window.icon('x', 18) + '</button>') + '</div>' : '') +
         '<div class="sheet-body">' + (opt.body || '') + '</div>' +
         (opt.foot ? '<div class="sheet-foot">' + opt.foot + '</div>' : '') +
         '</div>';
-      root.innerHTML = html;
+
+      /* 把上一层先摘下来（不销毁），腾出 DOM 给这一层 */
+      var prevTop = stack[stack.length - 1];
+      if (prevTop && prevTop.layer.parentNode) prevTop.layer.parentNode.removeChild(prevTop.layer);
+      root.appendChild(layer);
       root.classList.add('show');
+
+      var entry = { layer: layer, lock: lock, close: null };
+      stack.push(entry);
+
+      var syncLock = function () {
+        var top = stack[stack.length - 1];
+        root.dataset.lock = (top && top.lock) ? '1' : '';
+      };
+      syncLock();
+
       var close = function () {
-        root.classList.remove('show');
-        root.innerHTML = '';
+        var i = stack.indexOf(entry);
+        if (i < 0) return;                       // 已经关过了，重复调用无副作用
+        stack.splice(i, 1);
+        if (layer.parentNode) layer.parentNode.removeChild(layer);
         document.removeEventListener('keydown', onKey);
+        var back = stack[stack.length - 1];
+        if (back) {
+          /* 回到已经在的那一层：不禁用动画的话会重放一次「从底部升起」，
+             看着像又开了一个新弹层，所以这一帧把动画关掉 */
+          back.layer.classList.add('no-anim');
+          root.appendChild(back.layer);
+          requestAnimationFrame(function () {
+            requestAnimationFrame(function () { back.layer.classList.remove('no-anim'); });
+          });
+        } else {
+          root.classList.remove('show');
+        }
+        syncLock();
         if (opt.onClose) opt.onClose();
       };
-      var onKey = function (e) { if (!lock && e.key === 'Escape') close(); };
-      document.addEventListener('keydown', onKey);
-      root.onclick = function (e) {
-        // 用 closest 向上找：✕ 按钮内部是 <svg>/<path>，
-        // 手指点到图标上时 e.target 是 svg 而非 button，裸 getAttribute 会失效
-        var el = e.target && e.target.closest ? e.target.closest('[data-close]') : null;
-        if (!el) return;
-        // 只处理本弹层内的关闭元素，避免误伤
-        if (!root.contains(el)) return;
-        e.stopPropagation();
-        close();
+      entry.close = close;
+
+      var onKey = function (e) {
+        // 只有最上面那层响应 Esc，否则一次按键会把下面几层一起关掉
+        if (stack[stack.length - 1] !== entry) return;
+        if (!lock && e.key === 'Escape') close();
       };
-      root._close = close;
-      root.dataset.lock = lock ? '1' : '';
-      if (opt.onMount) opt.onMount(root.querySelector('.sheet-body'), close);
+      document.addEventListener('keydown', onKey);
+
+      /* 关闭元素用一次委托搞定：每层都换绑 root.onclick 的话，
+         下层被还原时它的 ✕ 会落到上层那个已经失效的 handler 上，点不动 */
+      if (!root._delegated) {
+        root._delegated = true;
+        root.addEventListener('click', function (e) {
+          var top = root._stack && root._stack[root._stack.length - 1];
+          if (!top) return;
+          var el = e.target && e.target.closest ? e.target.closest('[data-close]') : null;
+          if (!el || !top.layer.contains(el)) return;
+          e.stopPropagation();
+          top.close();
+        });
+      }
+
+      root._close = function () {
+        var top = stack[stack.length - 1];
+        if (top) top.close();
+      };
+
+      if (opt.onMount) opt.onMount(layer.querySelector('.sheet-body'), close);
       return close;
     },
+    /** 关掉最上面那一层（等于一次返回键） */
     closeSheet: function () {
       var root = document.getElementById('sheet-root');
       // 不可关闭的弹层（如强制更新）不响应统一关闭，避免被返回键等旁路绕过
       if (root && root.dataset.lock === '1') return;
       if (root._close) root._close();
+    },
+    /** 一次关掉所有层：路由换页时用，别把上一页的面板留到新页面上 */
+    closeAllSheets: function () {
+      var root = document.getElementById('sheet-root');
+      var stack = root && root._stack;
+      if (!stack) return;
+      while (stack.length) stack[stack.length - 1].close();
     },
 
     confirm: function (title, msg, okText, danger) {

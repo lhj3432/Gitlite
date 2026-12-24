@@ -464,16 +464,15 @@
       .then(function (r) { return r.data && r.data.commit && r.data.commit.sha; });
   }
 
-  /*  startTab：删/建完重开面板时回到原来那个页签。
-   *  ⚠️ UI.sheet 只有一个槽位（root.innerHTML 直接覆盖，没有栈），
-   *  confirm 弹层一起就会把这个面板顶掉 —— 所以「删完停在本面板」
-   *  只能靠删完再开一次，不能指望旧 DOM 还在。 */
-  function refsManage(repo, startTab) {
+  /*  弹层现在是分层的（见 ui.js 的 sheet()）：确认框 / 新建框叠在本面板上面，
+   *  关掉上层时面板原样回来（DOM 一直活着，滚动位置也在），所以下面增删成功后
+   *  直接 paint() 刷这一层就行，不需要「重开面板」，更不会先退回仓库页。 */
+  function refsManage(repo) {
     var full = repo.full_name;
     var can = canPush(repo);
     sheet(T('分支与标签管理'), '<div id="rf-body">' + window.UI.skeleton(3) + '</div>', function (body) {
       var host = body.querySelector('#rf-body');
-      var tab = startTab === 'tags' ? 'tags' : 'branches';
+      var tab = 'branches';
 
       function paint() {
         host.innerHTML = '<div class="rowflex" style="gap:8px;margin-bottom:10px">' +
@@ -488,7 +487,7 @@
           b.onclick = function () { tab = b.getAttribute('data-t'); paint(); };
         });
         var nb = host.querySelector('#rf-new');
-        if (nb) nb.onclick = function () { createRef(repo, tab); };
+        if (nb) nb.onclick = function () { createRef(repo, tab, paint); };
 
         var ep = tab === 'branches' ? '/branches' : '/tags';
         window.API.get('/repos/' + full + ep, { per_page: 100 }, { cache: 0 }).then(function (r) {
@@ -524,15 +523,12 @@
                   .then(function () {
                     window.UI.loading(false);
                     window.UI.toastOk(T('已删除'));
-                    /* 确认弹层已经把面板顶掉了，这里重开一次并把页签带回去，
-                       人就还停在「分支与标签管理」里，而不是被退回仓库页 */
-                    refsManage(repo, tab);
+                    /* 确认框那层已经关了，本面板还在 DOM 里，直接刷这一层 */
+                    paint();
                   }).catch(function (err) {
                     window.UI.loading(false);
                     window.UI.toast(T('删除失败：') + errText(err));
-                    /* 失败也一样把面板开回来：确认弹层已经把它顶掉了，
-                       不重开的话人看到的是仓库页 + 一句失败提示，像是「删到一半退出了」 */
-                    refsManage(repo, tab);
+                    paint();
                   });
               });
             };
@@ -546,7 +542,7 @@
     });
   }
 
-  function createRef(repo, kind) {
+  function createRef(repo, kind, after) {
     var full = repo.full_name;
     var isTag = kind === 'tags';
     sheet(isTag ? T('新建标签') : T('新建分支'), '', function (body) {
@@ -576,8 +572,9 @@
           .then(function () {
             window.UI.loading(false);
             window.UI.toastOk(T('创建成功'));
-            /* 跟删除一样：建完留在面板里看新条目，不要关到底回仓库页 */
-            refsManage(repo, kind);
+            /* 关掉本层 → 回到下面的「分支与标签管理」面板，再让它刷新列表 */
+            window.UI.closeSheet();
+            if (after) after();
           })
           .catch(function (e) {
             window.UI.loading(false);

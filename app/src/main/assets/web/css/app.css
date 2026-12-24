@@ -655,6 +655,10 @@ html[data-theme="dark"] .toast { background: #30363d; }
 */
 #sheet-root { position: fixed; inset: 0; z-index: 150; display: none; }
 #sheet-root.show { display: block; }
+/* 一层弹层一层容器；DOM 里只会同时存在最上面那一层（见 ui.js 的 sheet()） */
+.sheet-layer { position: absolute; inset: 0; }
+/* 返回上层时不再重放入场动画，否则看着像又新开了一个 */
+.sheet-layer.no-anim, .sheet-layer.no-anim .sheet, .sheet-layer.no-anim .sheet-mask { animation: none !important; }
 .sheet-mask { position: absolute; inset: 0; background: rgba(31,35,40,.5); animation: fade .2s; }
 @keyframes fade { from { opacity: 0 } to { opacity: 1 } }
 .sheet {

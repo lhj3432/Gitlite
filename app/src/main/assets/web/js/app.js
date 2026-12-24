@@ -1834,6 +1834,9 @@
         的回调不需要这个 —— 页面被清空后子容器已脱离文档，写了也看不见。
       */
       Router.viewEpoch = (Router.viewEpoch || 0) + 1;
+      /* 换页时把上一页的弹层整叠收掉：弹层现在可以叠好几层，
+         留着的话下一张页面上会浮着上一页的确认框 */
+      if (window.UI && UI.closeAllSheets) UI.closeAllSheets();
       // 离开上一页前记下滚动位置，回退时要还原（议题 #2）
       var prev = document.getElementById('view');
       if (prev && Router.current && Router.current !== hash) {
