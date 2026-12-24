@@ -462,14 +462,14 @@
     },
 
     /**
-     * 右上角「通道管理」按钮 —— 下载管理页专有。
+     * 右上角「下载通道管理」按钮 —— 下载管理页专有。
      *
      * 又换回脉冲图标了（用户要求）：上一版是文字按钮「通道管理」，
      * 四个汉字钉在顶栏上比图标宽出一截，而顶栏右边还要放下载、翻译……
-     * 图标省地方，功能不变、仍直接进「通道管理」面板。
+     * 图标省地方，功能不变、仍直接进「下载通道管理」面板。
      *
-     * 「选通道」不再占页面里的一行，挪进了通道管理面板、就在「测速样本地址」下面：
-     * 右上角 → 通道管理 → 下载通道，一条线走完「有哪些通道 / 走哪条」。
+     * 「选通道」不再占页面里的一行，挪进了这块面板、就在「测速样本地址」下面：
+     * 右上角 → 下载通道管理 → 选择下载通道，一条线走完「有哪些通道 / 走哪条」。
      */
     appendChannelAction: function () {
       var NB = window.NativeBridge;
@@ -490,14 +490,14 @@
 
       var b = document.createElement('button');
       b.className = 'icon-btn ch-action';
-      b.setAttribute('aria-label', window.I18n.t('通道管理'));
-      b.title = window.I18n.t('通道管理');
+      b.setAttribute('aria-label', window.I18n.t('下载通道管理'));
+      b.title = window.I18n.t('下载通道管理');
       b.innerHTML = window.icon('pulse', 20);
       b.onclick = function () { App.openChannelManager(); };
       box.appendChild(b);
     },
 
-    /* ---------------- 下载通道选择面板 ---------------- */
+    /* ---------------- 选择下载通道（选哪条走） ---------------- */
 
     openChannelPicker: function () {
       var NB = window.NativeBridge;
@@ -540,16 +540,14 @@
       }
 
       UI.sheet({
-        title: window.I18n.t('下载通道'),
+        title: window.I18n.t('选择下载通道'),
         icon: 'pulse',
         body:
           '<div class="ch-tip">面板开着就一直在测，下面的速度是此刻的实测值，' +
           window.I18n.t("每轮都会刷新。点「自动选择」用当前最快的；也可以自己指定一条。") +
           window.I18n.t("「不可用」只是这一轮没连上，不代表这条通道坏了 —— 下一轮可能就活了。") +
           window.I18n.t("标「待观察」的是 CI 测不出速度的，多半是海外 IP 被拒，") +
-          window.I18n.t('你这边未必 —— 测一下就知道。') +
-          window.I18n.t("标「仅仓库文件」的只代理仓库里的文件，下载 Release 附件时会") +
-          window.I18n.t("自动跳过它，改用别的通道。</div>") +
+          window.I18n.t('你这边未必 —— 测一下就知道。</div>') +
           '<div class="ch-warn" id="ch-warn" hidden></div>' +
           '<div class="list-row ch-row" id="ch-re">' +
           '<span class="ch-ico">' + window.icon('sync', 15) + '</span>' +
@@ -596,10 +594,8 @@
               if (r.state === 'ok' && r.bps > 0) {
                 v = fmtBps(r.bps);
               } else if (r.state === 'fail') {
-                /* 标了适用范围的通道，说明它只是这类文件用不上，不是坏了；
-                   靶标本身取不到时也不能说通道不可用 —— 那是尺子断了 */
-                v = r.scope ? window.I18n.t('不适用')
-                    : (targetOk === false ? window.I18n.t('无法测速') : window.I18n.t('不可用'));
+                /* 靶标本身取不到时也不能说通道不可用 —— 那是尺子断了 */
+                v = targetOk === false ? window.I18n.t('无法测速') : window.I18n.t('不可用');
               } else if (cached && cached[r.key] && cached[r.key] > 0) {
                 /* 还在测，但上次有成绩 —— 先显示旧的，别整屏「测量中」 */
                 v = fmtBps(cached[r.key]); stale = true;
@@ -611,14 +607,10 @@
                 '<span class="ch-ico">' + window.icon('globe', 15) + '</span>' +
                 '<span class="row-main">' +
                 '<span class="row-title">' + r.name +
-                (r.scope ? ' <span class="ch-tag">仅仓库文件</span>' : '') +
                 (r.verified ? '' : ' <span class="ch-tag">待观察</span>') +
                 ' <span class="ch-host">' + r.host + '</span></span>' +
                 '<span class="row-desc">' + (stale ? window.I18n.t('上次实测，正在刷新…')
-                  : (r.state === 'ok' && r.bps > 0 ? (window.I18n.t('实测 ') + fmtBps(r.bps))
-                    : (r.scope && r.state === 'fail'
-                      ? window.I18n.t("这条只代理仓库里的文件，Release 附件用不上")
-                      : v))) + '</span>' +
+                  : (r.state === 'ok' && r.bps > 0 ? (window.I18n.t('实测 ') + fmtBps(r.bps)) : v)) + '</span>' +
                 '</span>' +
                 '<span class="row-acts ch-speed' +
                 (r.state === 'ok' ? ' ok' : (r.state === 'fail' ? ' bad' : '')) +
@@ -755,7 +747,7 @@
         });
     },
 
-    /* ---------------- 通道管理 / 新增通道 ----------------
+    /* ---------------- 下载通道管理 / 新增通道 ----------------
      *
      * 通道原本是编译期写死的数组：某条镜像挂了、或者自己有台反代，
      * 都只能改代码重打包。这里把它开放给用户，写回原生侧的存档，
@@ -809,8 +801,7 @@
             '<span class="ch-ico">' + window.icon('globe', 15) + '</span>' +
             '<span class="row-main">' +
             '<span class="row-title">' + U.esc(r.label || r.host || '') +
-            (r.builtin ? ' <span class="ch-tag">' + window.I18n.t("内置") + '</span>' : '') +
-            (r.scope ? ' <span class="ch-tag">' + U.esc(r.scope) + '</span>' : '') + '</span>' +
+            (r.builtin ? ' <span class="ch-tag">' + window.I18n.t("内置") + '</span>' : '') + '</span>' +
             '<span class="row-desc mono">' + U.esc(r.prefix || '') + '</span></span>' +
             '<span class="row-acts"><button class="icon-btn" data-del="' + i + '" aria-label="' + window.I18n.t("删除") + '">' +
             window.icon('trash', 16) + '</button></span></div>';
@@ -827,7 +818,7 @@
            本来就是一件事的两面，放一起顺手，也省掉页面上一块常驻的入口。 */
         '<div class="list-row ch-row" id="ch-pick">' +
         '<span class="ch-ico">' + window.icon('pulse', 15) + '</span>' +
-        '<span class="row-main"><span class="row-title">' + window.I18n.t('下载通道') + '</span>' +
+        '<span class="row-main"><span class="row-title">' + window.I18n.t('选择下载通道') + '</span>' +
         '<span class="row-desc" id="ch-pick-cur">' + U.esc(curChannelText(rows)) + '</span></span>' +
         '<span class="row-acts">' + window.icon('chevron-right', 16) + '</span>' +
         '</div>' +
@@ -841,7 +832,7 @@
         '</div></div>';
 
       UI.sheet({
-        title: window.I18n.t('通道管理'), icon: 'gear', body: body,
+        title: window.I18n.t('下载通道管理'), icon: 'gear', body: body,
         foot: '<button class="btn" data-reset>' + window.I18n.t('恢复默认') + '</button>' +
               '<button class="btn primary" data-add>' + window.I18n.t('新增通道') + '</button>',
         onMount: function (bodyEl, closeFn) {

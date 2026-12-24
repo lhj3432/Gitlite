@@ -58,9 +58,8 @@
     "邀请、改权限、移除都只有 Admin 能做，下面的按钮已置灰。</div>": "Inviting, changing permissions and removing are Admin-only, so the buttons below are greyed out.</div>",
     " · 可直接克隆到本地</div></span></div></div>": " · can be cloned to your machine directly</div></span></div></div>",
     " 上不存在。\n\n可以新建一个同名文件覆盖它，二进制文件建议在网页端处理。": ".\n\nYou can create a new file with the same name to overwrite it; binary files are best handled on the web.",
-    "• MyMemory：全球可达，按天有匿名配额，是唯一免密钥的一家\n": "• MyMemory: reachable worldwide, anonymous daily quota, the only keyless engine\n",
-    "• 匿名额度用完后它会明确说一句，不会假装翻成功\n": "• When the anonymous quota runs out it says so, instead of pretending to succeed\n",
-    "• 也可以填百度翻译开放平台的 APP ID 与密钥，国内直连（通用文本翻译有免费额度）\n": "• You can also add a Baidu Translate APP ID + key, which connects directly from mainland China (the general API has a free quota)\n",
+
+
     "通道策略": "Channel policy",
     "镜像优先": "Mirror first",
     "官方优先（默认）": "Official first (default)",
@@ -75,10 +74,10 @@
     "• 请求不携带你的 GitHub 令牌，但文本会发给所选翻译服务商\n\n": "• Requests carry no GitHub token, but the text is sent to the chosen translation provider\n\n",
     "换成本仓库其他分支就能把改动提交过去；当前分支以外的分支需要有写权限。": "Switch to another branch of this repository to commit there; branches other than the current one require write access.",
     "点上方按钮发布第一个版本，可附加 APK 等文件；发布后长按条目可删除": "Tap the button above to publish your first release with APK files; long-press an entry afterwards to delete it",
-    "自动模式下本页会按能力分摊给多个同时可用的引擎：谁单次带得多、额度大，": "In auto mode this page is split across whichever engines are available by capacity: the one handling more per request and with a bigger quota",
+
     "<span>创建为草稿（暂不请求审查）</span></label>": "<span>Create as draft (do not request review yet)</span></label>",
     "回滚需要 Admin / Maintain 权限（它会改写分支历史）": "Rollback requires Admin / Maintain (it rewrites branch history)",
-    "标「仅仓库文件」的只代理仓库里的文件，下载 Release 附件时会": "Those marked \"repo files only\" proxy only files in the repo, so they",
+
     "网络或接口出了点问题。点下面「手动输入」可以直接填名字，不用等列表。": "Network or API trouble. Use \"Enter manually\" below to type the name instead of waiting for the list.",
     "这个分支 / 版本里可能还没有这个文件，或者它已被删除。</div>": "This file may not exist on this branch / version, or it has been deleted.</div>",
     "需要令牌带 <b>user</b> 权限，且该功能官方仍在预览阶段。": "The token needs the <b>user</b> scope, and the feature is still in preview.",
@@ -102,12 +101,12 @@
     "标「待观察」的是 CI 测不出速度的，多半是海外 IP 被拒，": "Those marked \"pending\" have no measurable speed from CI, usually because overseas IPs are rejected.",
     "每轮都会刷新。点「自动选择」用当前最快的；也可以自己指定一条。": "Refreshed every round. Tap \"Auto select\" to use the fastest one right now; you can also pick one yourself.",
     "该提交改动的文件过多（已达接口单次上限），请到网页端撤销才可靠": "This commit changed too many files (API single-request limit) — revert it on the web for reliability",
-    "谁就多吃几批；某个引擎撞了限流，它名下剩下的批立刻交给下一个，": "takes more batches; if an engine hits rate limiting, its remaining batches go to the next one at once,",
+
     "上传接口不可用（404），可能是仓库 id 失效或仓库不可见": "Upload endpoint unavailable (404) — the repository id may be invalid or the repo invisible",
     "测速样本地址": "Speed-test sample URL",
     "直连取不到不等于样本失踪：一轮测下来直连和所有通道都读不到数据，才判样本取不到，并在面板上说明。": "A failed direct connection does not mean the sample is gone: the sample counts as unreachable only when a whole round — direct plus every channel — returns no data, and the panel will say so.",
     "翻译管理": "Translation",
-    "下载通道": "Download channel",
+
     "网页缓存与本地存储": "Web cache & local storage",
     "图片与临时文件": "Images & temp files",
     "安装包副本": "APK copies",
@@ -186,7 +185,7 @@
     "已清除 ": "Cleared ",
     "，登录状态与设置已保留": " — you stay signed in and all settings are kept",
     "翻译引擎管理": "Translation engines",
-    "通道管理": "Download channels",
+
     "选一个文件": "Pick a file",
     "按描述或文件名筛选": "Filter by description or file name",
     "没有匹配的 Gist": "No gist matches",
@@ -268,7 +267,7 @@
     "仓库启用 Actions 后，运行记录会显示在这里": "Once Actions is enabled, runs will show up here",
     "当前环境无法选择本地文件。请安装最新版应用后重试。": "Local file selection is unavailable here. Please install the latest version and try again.",
     "当前环境无法选择本地文件，请安装最新版应用后重试。": "Local file selection is unavailable here. Please install the latest version and try again.",
-    "这条只代理仓库里的文件，Release 附件用不上": "This one proxies only repo files; it is not used for Release assets",
+
     "，支持 APK / AAB / ZIP 等任意文件": " — any file type, including APK / AAB / ZIP",
     "<p>3. 勾选权限（本应用需要这些）：</p>": "<p>3. Select the scopes (this app needs these):</p>",
     "如果构建失败，请在下面改选项目类型。</div>": "If the build fails, change the project type below.</div>",
@@ -320,7 +319,7 @@
     "没有权限（需要写权限，或对应分支受保护）": "No permission (write access required, or the branch is protected)",
     "没有查看邀请的权限（需要 Admin）。": "No permission to view invitations (Admin required).",
     "源分支与目标分支没有差异，没什么可合并的": "No difference between the branches — nothing to merge",
-    "点按钮翻译 / 还原，长按按钮打开设置。": "Tap the button to translate / revert, long-press it to open settings.",
+
     "<label>签名方式</label>": "<label>Signing method</label>",
     "main / v1.1.5 / 提交号": "main / v1.1.5 / commit SHA",
     "不允许合并（可能冲突或未满足保护规则）": "Merge not allowed (conflicts or protection rules)",
@@ -333,7 +332,6 @@
     "授权后应用会自动换取访问令牌。</p>": "After authorizing, the app exchanges it for an access token automatically.</p>",
     "文件可能过大或为二进制格式，请点击下载": "The file may be too large or binary — tap to download it",
     "点击输入框可全选地址，或点右上角复制。": "Tap the input to select the whole address, or tap copy at the top right.",
-    "自动跳过它，改用别的通道。</div>": "It is skipped automatically and another channel is used.</div>",
     "这两个分支之间已经有未关闭的拉取请求了": "An open pull request already exists between these branches",
     "需要 Admin / Maintain": "Admin / Maintain required",
     " 管理协作者与邀请</button>": " Manage collaborators and invitations</button>",
@@ -364,7 +362,7 @@
     " 改邀请的权限</button>": " Change invitation permission</button>",
     " 的邀请，他点开那个链接会失效。": "; the link will no longer work for them.",
     "上传成功但没拿到下载链接，请重试": "Upload succeeded but no download URL was returned; please retry",
-    "你这边未必 —— 测一下就知道。": "Not necessarily on your network — measure it and see.",
+
     "列表里没列全的老版本也能这么看。": "Older versions missing from the list can be viewed this way too.",
     "创建完成后复制令牌，回到这里粘贴": "Copy the token once created, then come back and paste it here",
     "文件类型或大小不被接受（422）": "File type or size not accepted (422)",
@@ -1031,7 +1029,7 @@
     "修改说明": "Change note",
     "克隆地址": "Clone URL",
     "公开仓库": "Public repository",
-    "关于翻译": "About translation",
+
     "关闭翻译": "Turn off translation",
     "内置账号": "Built-in account",
     "分享主页": "Share profile",
@@ -1153,6 +1151,8 @@
     "编辑资料": "Edit profile",
     "翻译引擎": "Translation engine",
     "选择翻译引擎": "Choose engine",
+    "下载通道管理": "Download channels",
+    "选择下载通道": "Choose download channel",
     "已选 {0}": "Using {0}",
     "没有可用的翻译引擎": "No translation engine available",
     "失效引擎：{list}，已自动换下一个": "Failed engines: {list} - switched to the next one",
@@ -1199,7 +1199,7 @@
     "下载 ": "Download ",
     "不可用": "Unavailable",
     "不换行": "No wrap",
-    "不适用": "Not applicable",
+
     "仅评论": "Comment only",
     "作业 ": "Job ",
     "关注者": "Followers",

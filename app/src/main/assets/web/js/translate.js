@@ -2874,9 +2874,7 @@
        * 和「这一页翻不翻」无关。入口在选择面板第一项（长按菜单的
        * 「选择翻译引擎」和设置页那一行都先到那里）。 */
       { key: 'clear', label: window.I18n.t("清空译文缓存"), icon: 'trash' },
-      { key: 'resetEng', label: window.I18n.t("重置引擎状态（清除失败标记）"), icon: 'refresh-cw' },
-      '-',
-      { key: 'about', label: window.I18n.t("关于翻译"), icon: 'info' }
+      { key: 'resetEng', label: window.I18n.t("重置引擎状态（清除失败标记）"), icon: 'refresh-cw' }
     ];
     if (window.UI && UI.menu) {
       UI.menu(window.I18n.t("翻译"), items).then(function (k) { if (k) onMenu(k); });
@@ -2914,7 +2912,7 @@
       probeCoolUntil = 0;
       toast(window.I18n.t("引擎状态已重置，马上重翻"));
       if (collect(root()).length) setTimeout(translatePage, 60);
-    } else if (k === 'about') about();
+    }
   }
 
   /** 切引擎后立刻用新引擎把当前页重翻一遍 —— 不然页面纹丝不动，
@@ -3154,31 +3152,6 @@
           toast(window.I18n.t("DeepL Key 验证失败：") + m);
         });
     });
-  }
-
-  function about() {
-    var msg = '翻译本页由 translate.js 提供。\n\n' +
-      '• 只翻译页面上的英文正文，代码块、路径、commit sha、@提及会自动跳过\n' +
-      '• 译文有本地缓存，同样的内容不会重复请求\n' +
-      '• 请求不携带你的 GitHub 令牌，但文本会发给所选翻译服务商\n\n' +
-      '【多个引擎一起翻】\n' +
-      window.I18n.t("自动模式下本页会按能力分摊给多个同时可用的引擎：谁单次带得多、额度大，") +
-      window.I18n.t("谁就多吃几批；某个引擎撞了限流，它名下剩下的批立刻交给下一个，") +
-      '不再出现「一个免费口子堵住整页」。\n\n' +
-      '【免账号就能用】\n' +
-      window.I18n.t("• MyMemory：全球可达，按天有匿名配额，是唯一免密钥的一家\n") +
-      window.I18n.t("• 匿名额度用完后它会明确说一句，不会假装翻成功\n") +
-
-      window.I18n.t("【可选：DeepL 官方 API】\n") +
-      window.I18n.t("• 翻译引擎管理 → DeepL API → 填 Key（免费档每月 50 万字符，Key 只存本机）\n") +
-      window.I18n.t("• 也可以填百度翻译开放平台的 APP ID 与密钥，国内直连（通用文本翻译有免费额度）\n\n") +
-      window.I18n.t("【顺序与开关】\n") +
-      window.I18n.t("• 设置 →「翻译管理」：上下移动改顺序、停用某一家、填 Key\n\n") +
-      window.I18n.t("点按钮翻译 / 还原，长按按钮打开设置。");
-    if (window.UI && UI.sheet) {
-      UI.sheet({ title: window.I18n.t("关于翻译"), body: '<div style="font-size:14px;line-height:1.7;white-space:pre-wrap">' +
-        String(msg).replace(/[&<>]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]; }) + '</div>' });
-    } else alert(msg);
   }
 
   /* ================= 启动 ================= */

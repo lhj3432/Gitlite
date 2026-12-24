@@ -1827,9 +1827,8 @@ public class JsBridge {
         for (DownloadChannels.Ch ch : DownloadChannels.list()) {
             String mirror = ch.prefix;
             if (mirror == null || mirror.length() == 0) continue;
-            /* 云速是模板型拼法，不能 `前缀 + 原URL`；拼不出来就跳过这条。 */
-            String murl = DownloadChannels.buildUrl(mirror, url);
-            if (murl == null) continue;
+            /* 只有「前缀 + 原地址」一种拼法（模板型通道已删） */
+            String murl = mirror + url;
             try {
                 java.util.Map<String, String> h = new java.util.HashMap<>();
                 h.put("Accept", accept);       /* 不带令牌 */
@@ -4742,14 +4741,6 @@ public class JsBridge {
       仓库一个长期存在的 Release 附件（约 10MB，读满 64KB 就算出速度了），
       与项目本身解耦：以后项目再改名、换仓库、删附件都不会影响测速。
     */
-    /**
-     * 云速通道专用的测速目标 —— 必须是 **raw 类地址**。
-     *
-     * 见 {@link #measureChannel}：jsdelivr 只代理仓库文件，
-     * 用上面那个 Release 附件去测它一定 404。
-     */
-    private static final String PROBE_TARGET_RAW =
-            "https://raw.githubusercontent.com/github/gitignore/main/README.md";
     /** 单条通道的测速预算（毫秒） */
     private static final int PROBE_BUDGET_MS = 5_000;
     /**
@@ -4989,8 +4980,6 @@ public class JsBridge {
                 o.put("prefix", c.prefix);
                 o.put("builtin", c.builtin);
                 o.put("host", hostOf(c.prefix));
-                String sc = DownloadChannels.scopeOf(c.prefix);
-                if (sc != null && !sc.isEmpty()) o.put("scope", sc);
             } catch (Throwable ignored) { }
             out.put(o);
         }
@@ -5438,19 +5427,6 @@ public class JsBridge {
             url = asset;
         } else if (DownloadChannels.byId(key) == null) {
             return -1;                       // 通道刚被删掉，这一轮直接跳过
-        } else if (DownloadChannels.isTemplated(DownloadChannels.byId(key).prefix)) {
-            /*
-              云速（jsdelivr）只代理仓库文件，拿 Release 附件去测必然 404。
-              必须换一个 raw 类目标，否则面板上它会永远显示「不可用」——
-              而实际上它是最快的那条（CI 实测 155MB/s）。
-            */
-            String raw = PROBE_TARGET_RAW;
-            String cu = chProbeUrl();
-            /* 自定义样本若是 raw / blob 类地址，就让它也去量云速 —— 否则
-               「我换了样本，唯独云速那条还在用旧尺子」会让人以为它坏了 */
-            if (!cu.isEmpty() && DownloadChannels.templatedUrl(cu) != null) raw = cu;
-            url = DownloadChannels.templatedUrl(raw);
-            if (url == null) return -1;
         } else {
             if (asset == null) return -1;
             url = DownloadChannels.byId(key).prefix + asset;
@@ -5587,9 +5563,6 @@ public class JsBridge {
             o.put("name", name);
             o.put("host", host);
             o.put("verified", verified);
-            /* 适用范围（云速 = 「仅仓库文件」），前端原样显示 */
-            String sc = DownloadChannels.scopeOf(key);
-            if (sc != null && !sc.isEmpty()) o.put("scope", sc);
             if (bps == null) {
                 o.put("state", "pending");
                 o.put("bps", 0);
@@ -5666,15 +5639,13 @@ public class JsBridge {
         if (isAuto) return c;
 
         /*
-          ⚠️ 手动挑的通道可能**压根进不了候选链**。
+          ⚠️ 手动挑的通道可能**压根进不了候选链**：已停用、或策略是
+          「只走官方」时镜像整段被跳过。于是下面的循环一条都匹配不上，
+          什么都不做 —— 候选链保持原样，下载照常成功。
 
-          云速（jsdelivr）只代理仓库文件，下载 Release 附件时 buildUrl
-          返回 null，candidates() 直接把它剔掉了。于是下面的循环一条都
-          匹配不上，什么都不做 —— 候选链保持原样，下载照常成功。
-
-          结果就是用户看到的怪事：明明选了云速、面板上它还标着「不可用」，
-          东西却下载下来了。**因为压根没走它**。以前这里静默跳过，用户
-          只能自己猜。现在说明白：它适用于哪类文件、这次实际走了哪条。
+          结果就是用户看到的怪事：明明选了某条通道，东西却下载下来了。
+          **因为压根没走它**。以前这里静默跳过，用户只能自己猜；现在
+          直接说清这次实际走的是哪条。
         */
         if (!isAuto && !c.isEmpty()) {
             boolean hit = false;
@@ -5682,15 +5653,11 @@ public class JsBridge {
                 if (pref.equals(DownloadChannels.channelKey(u))) { hit = true; break; }
             }
             if (!hit) {
-                DownloadChannels.Ch pc = DownloadChannels.byId(pref);
-                final String why = (pc != null && DownloadChannels.isTemplated(pc.prefix))
-                        ? "（这条只代理仓库里的文件，Release 附件用不上）"
-                        : "";
                 int ri = indexOfKey(c.get(0));
                 final String real = ri < 0 ? "直连"
                         : DownloadChannels.list().get(ri).label;
                 activity.runOnUiThread(() -> Toast.makeText(activity,
-                        "已选通道不适用于这个文件" + why + "，本次改用" + real,
+                        "已选通道这一轮没能进候选，本次改用" + real,
                         Toast.LENGTH_LONG).show());
                 return c;
             }
@@ -5710,8 +5677,7 @@ public class JsBridge {
      * 候选链第一条在通道清单里的下标（用来取名字）；直连返回 -1。
      *
      * 注意传进来的已经是**拼好的**地址（mirror + 原 URL），所以只能拿
-     * host 反查 —— 再用 buildUrl 正推会拼成「前缀 + 前缀 + 原地址」，
-     * 一条都匹配不上。
+     * host 反查 —— 再去拼前缀会变成「前缀 + 前缀 + 原地址」，一条都匹配不上。
      */
     private static int indexOfKey(String builtUrl) {
         String h = hostOf(builtUrl);

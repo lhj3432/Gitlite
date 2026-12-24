@@ -1950,7 +1950,7 @@ var ed = UI.$('#edit', host);
         /* 这一行进的是「选择翻译引擎」面板（引擎管理在那块面板的第一项），
            不再直通管理面板 —— 用户想换引擎的次数远多于想改排序。 */
         setItem('globe', window.I18n.t('选择翻译引擎'), trEngineText(), 'trmgr') +
-        setItem('pulse', window.I18n.t('通道管理'), chChannelText(), 'chmgr') +
+        setItem('pulse', window.I18n.t('下载通道管理'), chChannelText(), 'chmgr') +
         '</div>' +
         /* 「关于」也挪到「我的」页、设置按钮下方 —— 设置页只留真正会被调整的
            取值项（外观 / 字体 / 下载位置 / 语言 …），「配额」「关于」这类
