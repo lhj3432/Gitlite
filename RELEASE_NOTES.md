@@ -1,3 +1,48 @@
+# GitLite v1.2.83（上传文件夹 404：/git/blobs 被写死成 PUT）
+
+> 「上传文件夹」的每个文件都报 `上传 X 失败：Not Found`，单个文件上传却正常。
+> 根因是原生那条流式上传桥把 HTTP 方法写死成 PUT，而给文件夹上传建 blob
+> 走的 `/git/blobs` 只认 POST —— GitHub 把 `PUT /repos/o/r/git/blobs`
+> 当成不存在的路由，回 404 且 message 恰好是「Not Found」。
+> 版本号 1.2.83 / versionCode 1002083。
+
+## 1. 根因：两条上传路共用一个方法，方法却不一样
+
+| 用途 | 端点 | 该用 |
+| --- | --- | --- |
+| 单文件 / 直接传文件到某个路径 | Contents API `/repos/o/r/contents/{path}` | **PUT** |
+| 上传文件夹（先给每个文件建 blob） | Git Data `/repos/o/r/git/blobs` | **POST** |
+
+`JsBridge.uploadMultipartB64(...)` 原来硬编码 `Http.requestMultipart("PUT", …)`，
+注释还写着「Contents API 只认 PUT」。于是文件夹上传的第一个请求就打空：
+GitHub 对 `PUT .../git/blobs` 返回 `404 {"message":"Not Found"}`，
+被 `postBlobRetry` 原样当成错误原因，汇总成
+「2 个文件上传失败：上传 Lark/GitLite-1.2.80-arm64-v8a.apk 失败：Not Found」。
+
+实测（同一份 body，同一条 PAT）：
+
+```text
+PUT  /repos/lhj3432/Gitlite/git/blobs  → 404 {"message":"Not Found"}
+POST /repos/lhj3432/Gitlite/git/blobs  → 201 {"sha":"48cef531…"}
+```
+
+## 2. 改法：方法交给调用方，默认仍是 PUT
+
+| 层 | 改动 |
+| --- | --- |
+| `JsBridge` | 新增 `uploadMultipartB64Method(id, url, method, uri, headers, head, tail)`，方法只放行 POST/PUT/PATCH，其它回落 PUT；原 `uploadMultipartB64(...)` 变成它的 `PUT` 委托，老调用方零改动 |
+| `Http` | 不动（`requestMultipart(method, …)` 本来就支持指定方法，默认重载的 POST 没人用了） |
+| `api.js` | `uploadMultipartB64(url, uri, headers, head, tail, method)` 增加可选第 6 参，默认 `'PUT'`；桥里没有新方法而调用方要 POST 时直接报「当前版本不支持这种方式上传」而不是发出去挨 404 |
+| `page-repo.js` | `postBlobRetry` 传 `'POST'`；单文件上传那处不传，仍是 PUT |
+
+## 3. 验证
+
+- `:app:compileReleaseJavaWithJavac` 通过；`tools/verify-apk-web.py` 核对 32 个文件 0 问题。
+- 无头 Chromium + 桩桥：带 `'POST'` → `uploadMultipartB64Method` 收到 `POST`；
+  不带参 → 收到 `PUT`（走同一条新桥）；小写 `'post'` 归一成 `POST`。
+- 真实 API 对照见上（404 → 201）。
+
+---
 # GitLite v1.2.82（发布详情页顶栏只留一枚下载图标 + 文件夹菜单去掉下载项）
 
 > 两处「两个入口都叫下载」的收口：发布详情页右上角那枚「下载源码包」删掉，

@@ -442,10 +442,23 @@
      * @param {string} tail  Base64 之后的 JSON 余下部分（从右引号开始），
      *                      如 '","branch":"main"}'
      */
-    uploadMultipartB64: function (url, uri, headers, head, tail) {
+    /**
+     * 把「JSON 里嵌 Base64 文件」的请求体流式发出去。
+     *
+     * @param method HTTP 方法，默认 PUT（Contents API 上传仓库文件）。
+     *               Git Data 的 /git/blobs 要 **POST** —— 传错方法 GitHub 会
+     *               回 404 Not Found，表现成「每个文件都上传失败」。
+     */
+    uploadMultipartB64: function (url, uri, headers, head, tail, method) {
       var self = this;
+      var m = (method || 'PUT').toUpperCase();
+      var hasMethods = window.NativeBridge && typeof window.NativeBridge.uploadMultipartB64Method === 'function';
       if (!(window.NativeBridge && typeof window.NativeBridge.uploadMultipartB64 === 'function')) {
         return Promise.reject(new Error(window.I18n.t('当前环境不支持文件上传')));
+      }
+      if (m !== 'PUT' && !hasMethods) {
+        /* 旧包只有写死 PUT 的那条桥：与其发出去被 404，不如直接说清楚 */
+        return Promise.reject(new Error(window.I18n.t('当前版本不支持这种方式上传（需更新 App）')));
       }
       return new Promise(function (resolve, reject) {
         var id = 'b' + (self.seq++);
@@ -457,8 +470,13 @@
           reject: function (e) { clearTimeout(timer); reject(e); }
         };
         try {
-          window.NativeBridge.uploadMultipartB64(id, url, uri,
-            JSON.stringify(headers || {}), head, tail);
+          if (hasMethods) {
+            window.NativeBridge.uploadMultipartB64Method(id, url, m, uri,
+              JSON.stringify(headers || {}), head, tail);
+          } else {
+            window.NativeBridge.uploadMultipartB64(id, url, uri,
+              JSON.stringify(headers || {}), head, tail);
+          }
         } catch (e) {
           clearTimeout(timer);
           delete self.pending[id];
@@ -1816,7 +1834,7 @@
      * 拿输出的哈希对「设置 → 关于 → 源码指纹」里显示的那串，
      * 一致就说明手上的包确实来自这份源码。
      */
-    SRC_SHA256: 'f745ea97741934f31ee2f74a5c061609c82ce3f6be7d7e9293f54fead7042989'
+    SRC_SHA256: '727b41cabc9ac8f4b17daaa1cb996228c8a79cce347e9d14632dcc63ea3acc4d'
   };
 
   window.API = API;

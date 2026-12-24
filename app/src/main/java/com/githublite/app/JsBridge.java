@@ -1075,6 +1075,27 @@ public class JsBridge {
     @JavascriptInterface
     public void uploadMultipartB64(String id, String url, String uriStr, String headersJson,
                                    String head, String tail) {
+        /* 老调用方（Contents API 上传仓库文件）默认 PUT，行为不变 */
+        uploadMultipartB64Method(id, url, "PUT", uriStr, headersJson, head, tail);
+    }
+
+    /**
+     * 同上，但 HTTP 方法可指定 —— **必须能指定**。
+     *
+     * <p>原来这里把方法写死成 PUT，注释还写着「Contents API 只认 PUT」。
+     * 可这条流式上传现在有两个调用方，两个方法不一样：
+     * <ul>
+     *   <li>Contents API（单文件 / 直接传文件到某个路径）→ <b>PUT</b>；</li>
+     *   <li>Git Data 的 {@code /git/blobs}（上传文件夹时先给每个文件建 blob）→ <b>POST</b>。</li>
+     * </ul>
+     * 写死 PUT 之后，上传文件夹的每一个文件都被 GitHub 判成
+     * 「PUT /repos/o/r/git/blobs」这条不存在的路由，回 404 Not Found ——
+     * 表现为「2 个文件上传失败：上传 Lark/xxx.apk 失败：Not Found」，
+     * 单个文件上传却是好的（它本来就该 PUT），所以这个坑一直没被发现。
+     */
+    @JavascriptInterface
+    public void uploadMultipartB64Method(String id, String url, String method, String uriStr,
+                                         String headersJson, String head, String tail) {
         pool.execute(() -> {
             InputStream in = null;
             try {
@@ -1102,14 +1123,16 @@ public class JsBridge {
                 long total = headBytes.length + FilePick.base64Length(fileLen) + tailBytes.length;
 
                 // 头 + 文件(边读边编 Base64) + 尾 拼成一个流，底层流式发送。
-                // Contents API 只认 PUT —— 别用默认的 POST 重载
+                // 方法由调用方给：Contents API 要 PUT，/git/blobs 要 POST。
                 in = new java.io.SequenceInputStream(
                         new java.io.ByteArrayInputStream(headBytes),
                         new java.io.SequenceInputStream(
                                 FilePick.base64Encoding(FilePick.open(activity, uri)),
                                 new java.io.ByteArrayInputStream(tailBytes)));
 
-                Http.Response r = Http.requestMultipart("PUT", url, in, total, ctype, headers);
+                String m = method == null ? "" : method.trim().toUpperCase();
+                if (!"POST".equals(m) && !"PUT".equals(m) && !"PATCH".equals(m)) m = "PUT";
+                Http.Response r = Http.requestMultipart(m, url, in, total, ctype, headers);
                 runJs("window.Native._cb(" + JSONObject.quote(String.valueOf(id)) + ","
                         + r.code + "," + JSONObject.quote(r.body == null ? "" : r.body) + ","
                         + JSONObject.quote(r.headers == null ? "{}" : r.headers) + ")");

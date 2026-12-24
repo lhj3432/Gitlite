@@ -5151,8 +5151,12 @@
           function once() {
             attempt++;
             return waitRate().then(function () {
+              /* ⚠️ /git/blobs 只认 POST。
+                 以前这里走的是写死 PUT 的那条桥，GitHub 把
+                 「PUT /repos/o/r/git/blobs」当成不存在的路由，回 404 Not Found，
+                 于是整批文件全挂在「上传 X 失败：Not Found」上。 */
               return window.Native.uploadMultipartB64(url, f.uri, hdr,
-                '{"content":"', '","encoding":"base64"}');
+                '{"content":"', '","encoding":"base64"}', 'POST');
             }).then(function (res) {
               noteRate(res && res.headers);
               var st = res ? res.status : 0;
