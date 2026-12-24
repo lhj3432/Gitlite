@@ -464,12 +464,16 @@
       .then(function (r) { return r.data && r.data.commit && r.data.commit.sha; });
   }
 
-  function refsManage(repo) {
+  /*  startTab：删/建完重开面板时回到原来那个页签。
+   *  ⚠️ UI.sheet 只有一个槽位（root.innerHTML 直接覆盖，没有栈），
+   *  confirm 弹层一起就会把这个面板顶掉 —— 所以「删完停在本面板」
+   *  只能靠删完再开一次，不能指望旧 DOM 还在。 */
+  function refsManage(repo, startTab) {
     var full = repo.full_name;
     var can = canPush(repo);
     sheet(T('分支与标签管理'), '<div id="rf-body">' + window.UI.skeleton(3) + '</div>', function (body) {
       var host = body.querySelector('#rf-body');
-      var tab = 'branches';
+      var tab = startTab === 'tags' ? 'tags' : 'branches';
 
       function paint() {
         host.innerHTML = '<div class="rowflex" style="gap:8px;margin-bottom:10px">' +
@@ -520,10 +524,15 @@
                   .then(function () {
                     window.UI.loading(false);
                     window.UI.toastOk(T('已删除'));
-                    paint();
+                    /* 确认弹层已经把面板顶掉了，这里重开一次并把页签带回去，
+                       人就还停在「分支与标签管理」里，而不是被退回仓库页 */
+                    refsManage(repo, tab);
                   }).catch(function (err) {
                     window.UI.loading(false);
                     window.UI.toast(T('删除失败：') + errText(err));
+                    /* 失败也一样把面板开回来：确认弹层已经把它顶掉了，
+                       不重开的话人看到的是仓库页 + 一句失败提示，像是「删到一半退出了」 */
+                    refsManage(repo, tab);
                   });
               });
             };
@@ -567,7 +576,8 @@
           .then(function () {
             window.UI.loading(false);
             window.UI.toastOk(T('创建成功'));
-            window.UI.closeSheet();
+            /* 跟删除一样：建完留在面板里看新条目，不要关到底回仓库页 */
+            refsManage(repo, kind);
           })
           .catch(function (e) {
             window.UI.loading(false);
