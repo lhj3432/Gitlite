@@ -1767,7 +1767,7 @@
     reload: function () { this.render(); },
     /** 当前路由是否属于「标签根页面」（首页 / 通知 / 探索 / 搜索 / 我的）
      *
-     * 带查询串的不算根：`/explore?tab=trending`（热门仓库 / 精选列表）是
+     * 带查询串的不算根：`/explore?tab=trending`（热门仓库）是
      * 探索页再往里一层。以前这里把 query 裁掉再比 TAB_ROOTS，于是
      * 「探索 → 发现 → 热门仓库」被当成横向切标签 replace 掉，历史里没留下
      * 这一层；返回时深度为 0，handleBack 落到第 5 步兜底，人就被甩回首页。

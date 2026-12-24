@@ -1191,13 +1191,88 @@ var ed = UI.$('#edit', host);
 
   window.newGist = newGist;
 
+  /* ------------------------------------------------------------------
+   * Gist 的操作菜单（详情页右上角、我的 Gist 列表长按，共用这一份）
+   *
+   * Star 的状态只能查出来：REST 没有「单个 gist 是否已 star」的字段，
+   * 只有 /gists/starred 这个列表。所以菜单是**先查再弹**，
+   * 查到之前不显示菜单 —— 总比先摆一个「Star」再悄悄变成「取消 Star」好。
+   * 结果走 60 秒缓存，来回点开不会每次都发请求。
+   * ------------------------------------------------------------------ */
+  function gistStarred(id) {
+    return window.API.get('/gists/starred', { per_page: 100 }, { cache: 60000 })
+      .then(function (r) {
+        var list = r.data || [];
+        for (var i = 0; i < list.length; i++) {
+          if (String(list[i] && list[i].id) === String(id)) return true;
+        }
+        return false;
+      })
+      .catch(function () { return false; });
+  }
+
+  /** Star / 取消 Star：PUT 加、DELETE 去，两种都回 204，只看有没有抛错 */
+  function toggleGistStar(id, starred) {
+    var done = starred ? window.API.del('/gists/' + id + '/star') : window.API.put('/gists/' + id + '/star', {});
+    return done.then(function () {
+      /* 星标列表变了，缓存得作废，否则再点开菜单还是旧状态 */
+      try { window.API.clearCache('/gists/starred'); } catch (e) {
+     }
+      UI.toast(starred ? window.I18n.t('已取消 Star') : window.I18n.t('已 Star'));
+    }).catch(function (e) {
+      UI.toast((starred ? window.I18n.t('取消 Star 失败：') : window.I18n.t('Star 失败：')) + e.message);
+    });
+  }
+
+  /** 编辑某个 Gist：列表项里没有文件正文，先拉一份完整的再进编辑器 */
+  function editGistById(id) {
+    window.API.get('/gists/' + id, null, { cache: 0 }).then(editGist)
+      .catch(function (e) { UI.toast(window.I18n.t('读取 Gist 失败：') + e.message); });
+  }
+
+  function gistMenu(g, opt) {
+    var mine = !!(window.Session.user && g.owner && g.owner.login === window.Session.user.login);
+    gistStarred(g.id).then(function (starred) {
+      var items = [];
+      if (mine) {
+        items.push({ icon: 'pencil', label: window.I18n.t('编辑'), key: 'edit' });
+        items.push({ icon: 'trash', label: window.I18n.t('删除'), key: 'del' });
+        items.push('-');
+      }
+      items = items.concat([
+        {
+          icon: starred ? 'star-fill' : 'star',
+          label: starred ? window.I18n.t('取消 Star') : window.I18n.t('Star'),
+          key: 'star'
+        },
+        { icon: 'copy', label: window.I18n.t('复制地址'), key: 'copy' },
+        { icon: 'link-external', label: window.I18n.t('在浏览器打开'), key: 'web' },
+        { icon: 'share-android', label: window.I18n.t('分享'), key: 'share' }
+      ]);
+      UI.menu(window.I18n.t('操作'), items).then(function (k) {
+        if (!k) return;
+        if (k === 'edit') return editGistById(g.id);
+        if (k === 'del') return deleteGist(g.id);
+        if (k === 'star') return toggleGistStar(g.id, starred);
+        if (k === 'copy') return UI.copy(g.git_pull_url || ('https://gist.github.com/' + g.id), window.I18n.t('已复制'));
+        if (k === 'web') return window.openWeb(g.html_url || ('https://gist.github.com/' + g.id));
+        if (k === 'share') {
+          var url = g.html_url || ('https://gist.github.com/' + g.id);
+          return NativeBridge.share ? NativeBridge.share(url, g.description || 'Gist') : UI.copy(url);
+        }
+      });
+    });
+  }
+
   function gistList(ep, box) {
     box.innerHTML = UI.skeleton(4);
+    var cached = [];
     return window.API.get(ep, { per_page: 100 }, { cache: 30000 }).then(function (r) {
       var list = r.data || [];
-      box.innerHTML = list.length ? '<div class="list">' + list.map(function (g) {
+      cached = list;
+      box.innerHTML = list.length ? '<div class="list">' + list.map(function (g, gi) {
         var files = Object.keys(g.files || {});
-        return '<button class="list-row" data-go="/gist/' + U.esc(g.id) + '">' + UI.avatar(g.owner ? g.owner.login : 'ghost', g.owner ? g.owner.avatar_url : '', 32) +
+        return '<button class="list-row" data-go="/gist/' + U.esc(g.id) + '" data-gi="' + gi + '">' + UI.avatar(g.owner ? g.owner.login : 'ghost', g.owner ? g.owner.avatar_url : '', 32) +
           '<span class="row-main"><span class="row-title mono tiny">' + U.esc(files[0] || '(空)') + '</span>' +
           '<span class="row-desc">' + U.esc(g.description || (files.length > 1 ? files.length + window.I18n.t(' 个文件') : '无描述')) + '</span>' +
           '<span class="row-meta"><span>' + window.icon('comment', 12) + g.comments + '</span>' +
@@ -1205,6 +1280,18 @@ var ed = UI.$('#edit', host);
           '<span>' + U.timeAgo(g.updated_at) + '</span></span></span></button>';
       }).join('') + '</div>' : UI.empty('code-square', window.I18n.t("暂无 Gist"), '');
       window.bindRepoCards(box);
+      /* 长按出操作菜单：与详情页右上角同一个 gistMenu。
+         松手带出的合成 click 要吞掉，否则 data-go 委托会把页面跳走。 */
+      if (window.UI && UI.bindLongPress) {
+        UI.$$('.list .list-row', box).forEach(function (el) {
+          var g = cached[Number(el.getAttribute('data-gi'))];
+          if (!g) return;
+          var wasLong = UI.bindLongPress(el, function () { gistMenu(g); }, 550);
+          el.addEventListener('click', function (ev) {
+            if (wasLong()) { ev.stopPropagation(); ev.preventDefault(); }
+          });
+        });
+      }
     }).catch(function (e) { box.innerHTML = UI.errorBox(e); });
   }
 
@@ -1264,31 +1351,11 @@ var ed = UI.$('#edit', host);
             cs.forEach(function (c, i) { if (bodies[i]) window.MD.mount(bodies[i], c.body || ''); });
           }).catch(function () { var x = UI.$('#gc', host); if (x) x.innerHTML = ''; });
         }
+        /* 菜单只有一份实现（gistMenu）：详情页右上角与列表长按走同一段代码，
+           星标状态按 /gists/starred 查出来自动切换「Star / 取消 Star」。 */
         window.App.setActions([{
-          icon: 'kebab-horizontal', onClick: function () {
-            // 别人的 Gist 编辑删掉那两项：接口会拒，摆着等于骗人
-            var mine = !!(window.Session.user && g.owner && g.owner.login === window.Session.user.login);
-            var items = [];
-            if (mine) {
-              items.push({ icon: 'pencil', label: window.I18n.t('编辑'), key: 'edit' });
-              items.push({ icon: 'trash', label: window.I18n.t('删除'), key: 'del' });
-              items.push('-');
-            }
-            items = items.concat([
-              { icon: 'star', label: 'Star', key: 'star' },
-              { icon: 'copy', label: window.I18n.t("克隆地址"), key: 'clone' },
-              { icon: 'link-external', label: window.I18n.t('在浏览器打开'), key: 'web' },
-              { icon: 'share-android', label: window.I18n.t("分享"), key: 'share' }
-            ]);
-            UI.menu(window.I18n.t('操作'), items).then(function (k) {
-              if (k === 'edit') return editGist(g);
-              if (k === 'del') return deleteGist(ctx.id);
-              if (k === 'star') window.API.put('/gists/' + ctx.id + '/star', {}).then(function () { UI.toast(window.I18n.t('已 Star')); }).catch(function (e) { UI.toast(window.I18n.t("已 Star 或失败")); });
-              if (k === 'web') window.openWeb(g.html_url);
-              if (k === 'share') NativeBridge.share ? NativeBridge.share(g.html_url, g.description || 'Gist') : UI.copy(g.html_url);
-              if (k === 'clone') UI.copy(g.git_pull_url, window.I18n.t('已复制'));
-            });
-          }
+          icon: 'kebab-horizontal',
+          onClick: function () { gistMenu(g); }
         }]);
       }).catch(function (e) {
         if (epoch !== window.Router.viewEpoch) return;
@@ -1534,7 +1601,18 @@ var ed = UI.$('#edit', host);
           return '<div class="set-row static" style="padding:9px 12px">' +
             '<span class="k" style="font-size:13px">' + U.esc(r[0]) + '</span>' +
             '<span class="v">' + fmt(r[1]) + '</span></div>';
-        }).join('') + '</div>';
+        }).join('') +
+        /* 通道测速：单独一行 + 单独一个「清」。
+           测速本身不落盘（样本只读进内存算吞吐），这条存档是上一版为了
+           「面板一打开就有数字」留的成绩；现在停测即删，所以通常这里是空，
+           老版本升上来的会显示真实字节数，点「清」立刻归零。 */
+        '<div class="set-row static" style="padding:9px 12px">' +
+        '<span class="k" style="font-size:13px">' + window.I18n.t('通道测速缓存') + '</span>' +
+        '<span class="v"><span id="cc-probe-n">' + fmt(before.probe || 0) + '</span>' +
+        (before.probe ? '<button class="btn sm" id="cc-probe" style="margin-left:8px">' +
+          window.I18n.t('清') + '</button>' : '') +
+        '</span></div>' +
+        '</div>';
     }
 
     /*
@@ -1555,7 +1633,7 @@ var ed = UI.$('#edit', host);
       title: window.I18n.t('清除缓存'),
       icon: 'trash',
       body: '<div style="font-size:13px;line-height:1.6">' +
-        window.I18n.t("清除接口缓存、页面缓存、译文缓存、搜索历史、图片缓存、安装包副本与下载残留。") +
+        window.I18n.t("清除接口缓存、页面缓存、译文缓存、搜索历史、图片缓存、安装包副本、下载残留与通道测速缓存。") +
         window.I18n.t("登录状态和所有设置项都会保留（首页仓库选择、活动分类勾选也算设置）。") + '</div>' + pickOpt + detail,
       foot: '<button class="btn" data-no>' + window.I18n.t('取消') + '</button>' +
             '<button class="btn primary" data-yes>' + window.I18n.t('清除') + '</button>',
@@ -1563,6 +1641,18 @@ var ed = UI.$('#edit', host);
         var root = document.getElementById('sheet-root');
         var no = root.querySelector('[data-no]');
         var yes = root.querySelector('[data-yes]');
+        var pr = root.querySelector('#cc-probe');
+        if (pr) pr.onclick = function () {
+          var nb = window.NativeBridge;
+          var n = 0;
+          try { n = (nb && typeof nb.clearProbeCache === 'function') ? +nb.clearProbeCache() || 0 : 0; } catch (e) {
+         }
+          var label = root.querySelector('#cc-probe-n');
+          if (label) label.textContent = fmt(0);
+          pr.remove();
+          if (before) before.probe = 0;
+          UI.toast(n > 0 ? window.I18n.t('已清除 ') + fmt(n) : window.I18n.t('通道测速缓存是空的'));
+        };
         if (no) no.onclick = function () { UI.closeSheet(); };
         if (yes) yes.onclick = function () {
           var cb = root.querySelector('#cc-picks');

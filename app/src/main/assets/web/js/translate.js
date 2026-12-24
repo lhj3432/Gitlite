@@ -11,10 +11,10 @@
  *      界面上的按钮、统计数字、列表元信息一概不碰（见 CONTENT_SEL）
  *   2. 段内先做掩码：行内代码、链接、@提及、#编号、commit sha、版本号、
  *      文件路径换成占位符再送翻，回来原样塞回；占位符丢了就不落地这一段
- *   3. 分批送给官方引擎：设备端 → MyMemory → DeepL API（要 Key）→ 自定义，
+ *   3. 分批送给两家官方引擎：MyMemory → DeepL API（要 Key），
  *      哪个能用用哪个，也可手动指定
- *   4. 流式上屏：批量引擎按 chunk、逐条引擎（设备端 / DeepL / MyMemory）
- *      按条回调，译出一段就换一段，不等整批跑完
+ *   4. 流式上屏：批量引擎按 chunk、逐条引擎（MyMemory）按条回调，
+ *      译出一段就换一段，不等整批跑完
  *   5. 只改文本节点的 nodeValue，不动 DOM 结构 —— 所以点击、长按、下拉刷新
  *      这些事件一个都不会被破坏
  *   6. 再点一次原样还原（原文挂在节点上，不重建页面、不重新请求接口）
@@ -35,7 +35,7 @@
   /* 目标语言。以前写死 'zh-Hans'，整页只能往中文翻。
    * 现在可以在菜单里切换（见 pickTarget），默认仍是简体中文，
    * 老用户升级后行为跟以前完全一致。
-   * 各引擎会把它换成自己的格式：有道 zh-CHS、Bing zh-Hans、DeepL ZH… */
+   * 各引擎会把它换成自己的格式：MyMemory zh-CN、DeepL ZH-HANS */
   var TARGETS = [
     { key: 'zh-Hans', label: window.I18n.t("简体中文"), short: window.I18n.t("中文") },
     { key: 'en', label: window.I18n.t("English（英文）"), short: window.I18n.t("英文") }
@@ -63,12 +63,12 @@
    * 而落盘是去抖 400ms 一次，一轮翻完也就写几次。 */
   var CACHE_MAX = 4000;               // 本地译文缓存条数上限
   var PROBE_TIMEOUT = 5000;           // 单个引擎探测超时
-  /* 海外引擎 / 设备端翻译的「专属闸门」。
+  /* 海外引擎的「专属闸门」。
    *
    * 全局 REQ_TIMEOUT 是 15 秒 —— 对国内直连的引擎合适（慢归慢，等得起），
-   * 但对「要么秒回、要么根本连不上」的那一类就是灾难：Google / DeepL 在国内
-   * 大概率不可达，真机等的就是 15 秒的连接超时；设备端翻译在 WebView 上
-   * 直接不响应。一组摊上它，整页就要等满这 15 秒才轮到接力。
+   * 但对「要么秒回、要么根本连不上」的那一类就是灾难：DeepL 在国内
+   * 大概率不可达，真机等的就是 15 秒的连接超时。一组摊上它，
+   * 整页就要等满这 15 秒才轮到接力。
    *
    * 所以给这类引擎单独一道 3 秒的闸门：3 秒没结果就判失败、交给下一家接力。
    * 3 秒足够判断「连不上」（正常一个翻译请求国内 200~800ms、海外 1~2 秒），
@@ -81,7 +81,7 @@
    * 以及给后台那次准入探测当超时。 */
   var SLOW_TIMEOUT = 3000;
 
-  /* ===== 海外 / 设备端引擎的「准入资格」：先验证，再进池 =====
+  /* ===== 海外引擎的「准入资格」：先验证，再进池 =====
    *
    * 上一版（1.2.13 第一版）的做法是把它们直接放进协作池，想着多几家免费引擎
    * 总是好的，代价用「3 秒闸门 + 权重垫后 + 连续失败摘牌」三重措施兜住。
@@ -119,7 +119,7 @@
   /* 同时进行的批次数。以前这个值定义了却没用上，组并发是写死的 3 ——
    * 两边不一致，改常量的人以为自己调了并发，其实一点没变。现在接上。
    *
-   * 3 是给没有名额池的引擎（设备端 / MyMemory / DeepL API）留的保守值：
+   * 3 是给没有名额池的引擎（MyMemory / DeepL API）留的保守值：
    * 它们靠这个值压住突发。引擎可以自己覆盖（见 ENGINES.*.parallel）。 */
   var BATCH_PARALLEL = 3;             // 同时进行的批次数（引擎可以覆盖）
   /* 首屏竞速：最靠近视口的那几组，同时交给两个引擎，谁先回用谁。
@@ -146,7 +146,6 @@
   var RACE_GROUPS = 1;                // 参与竞速的组数（0 = 关掉竞速）
 
   var KEY_ENGINE = 'gh_tr_engine';
-  var KEY_CUSTOM = 'gh_tr_custom';
   /* 说明：本版按用户要求删掉了所有「要填 API 密钥」的引擎
    * （有道开放平台 / 百度 / 小牛），因此也不再保存任何凭据 ——
    * gh_tr_baidu_* / gh_tr_yd_* / gh_tr_niu_* 这几个旧键不会再被读写，
@@ -241,7 +240,7 @@
 
   /**
    * 并发跑任务，但最多同时跑 limit 个。
-   * 逐条翻译的引擎（有道 / MyMemory / 设备端）原来是一条一条串着发的，
+   * 逐条翻译的引擎（MyMemory）原来是一条一条串着发的，
    * 72 段就是 72 次往返 —— 慢的根源就在这儿。改成 6 路并发后能快好几倍。
    * 失败的项填 null，由调用方兜底成原文，绝不让某一句卡住整批。
    */
@@ -306,11 +305,11 @@
    *
    * 以前在这里先 JSON.stringify 了一次，于是 Java 拿到的是「JSON 字符串的字符串」，
    * new JSONObject 直接抛异常 → 回调 status 0 → 原生通道每次都失败，
-   * 只能退回 fetch 兜底。表现就是：只有服务端愿意给 CORS 头的引擎（有道 / MyMemory）
-   * 能用，Google / DeepL 全灭，而且每个请求都要先失败一次再重试 —— 又慢又不全。
+   * 只能退回 fetch 兜底。表现就是：只有服务端愿意给 CORS 头的引擎（MyMemory）
+   * 能用，DeepL 全灭，而且每个请求都要先失败一次再重试 —— 又慢又不全。
    * 所以传对象，让 api.js 去 stringify，只 stringify 一次。 */
   /* 原生通道默认带个浏览器 UA：Http.java 在没有 UA 时会写 HubMobile/1.0，
-   * 有道 / DeepL 这类对非浏览器 UA 不太友好，容易直接拒。 */
+   * DeepL 这类对非浏览器 UA 不太友好，容易直接拒。 */
   var DEFAULT_UA = 'Mozilla/5.0 (Linux; Android 13; Mobile) AppleWebKit/537.36 ' +
     '(KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36';
   /* X-Hub-Reuse 是给原生 Http.java 看的“内部口令”，意思是：
@@ -405,70 +404,10 @@
 
   var ENGINES = {};
 
-  /* --- 0. 设备端翻译（浏览器 / WebView 内置，离线、文本不出设备） ---
-   * 新版 Chromium 内置了 window.Translator（设备端翻译 API）。能不能用要看系统
-   * 有没有下载对应的语言包，用不上就静默跳过，不打扰用户。
-   * 注意：这个全局对象是浏览器原生的，所以本模块对外一律用 window.GhTranslator，
-   * 绝不占用 Translator 这个名字。 */
-  function onDeviceReady() {
-    try {
-      var T = window.Translator;
-      return !!(T && typeof T.create === 'function');
-    } catch (e) {
-     return false; }
-  }
-  ENGINES.ondevice = {
-    label: window.I18n.t("设备端翻译（离线，系统内置）"),
-    batch: false,
-    share: 2,
-    /* 能不能用取决于系统有没有下载语言包，而且 availability() 本身
-     * 在部分 WebView 上会永久挂起。不先探测就放进协作池，等于让每一批
-     * 都有可能摊上一个「要先等一次失败」的引擎 —— 所以默认不进池，
-     * 手动选中或降级时才会用到它（那时有超时保护）。 */
-    timeoutMs: SLOW_TIMEOUT,
-    needProbe: true,
-    translate: function (texts, opts) {
-      var abort = opts && opts.abort;
-      var T = window.Translator;
-      if (!T || typeof T.create !== 'function') return Promise.reject(new Error(window.I18n.t("不支持设备端翻译")));
-      // 设备端翻译不支持 auto，源语言必须给死；绝大多数 GitHub 内容是英文
-      var src = (FROM || 'en').split('-')[0];
-      var tgt = TO === 'zh-Hans' ? 'zh' : TO.split('-')[0];
-      // create/ready/translate 在部分 WebView 上会永久挂起（availability 同款毛病），
-      // 手动选中这个引擎时没有任何探测保护，不超时就直接把 busy 卡死 —— 全链路 race。
-      var withTimeout = function (pr) {
-        return Promise.race([Promise.resolve(pr), new Promise(function (_, rej) {
-          setTimeout(function () { rej(new Error(window.I18n.t("设备端翻译无响应"))); }, REQ_TIMEOUT);
-        })]);
-      };
-      return withTimeout(T.create({ sourceLanguage: src, targetLanguage: tgt }))
-        .catch(function (e) {
-          /* 手动点名的引擎同样会碰上「缺语言包」，这时候最需要一句人话 */
-          if (/not ?supported|unavailable|language|pack/i.test(String(e && e.message))) onDeviceNoPack = true;
-          throw e;
-        })
-        .then(function (tr) {
-          if (tr && tr.ready) return withTimeout(tr.ready).then(function () { return tr; });
-          return tr;
-        }).then(function (tr) {
-          return mapLimit(texts, CONCURRENCY, function (t, idx) {
-            if (abort && abort()) return Promise.resolve(null);
-            return withTimeout(tr.translate(t)).then(function (r) {
-              var v = norm(r) || t;
-              partialOne(opts, abort, idx, v);
-              return v;
-            });
-          }, abort).then(function (out) {
-            return out.map(function (r, i) { return r || texts[i]; });
-          });
-        });
-    }
-  };
-
   /* ------------------------------------------------------------------
    * 逐条引擎的流式上屏
    *
-   * 设备端 / DeepL / MyMemory 都是「一条文本一个请求」，但它们的 translate
+   * DeepL / MyMemory 都是「一条文本一个请求」，但它们的 translate
    * 以前要等 mapLimit 把整批跑完才一次性返回 —— 一批 40 条、并发 8，
    * 最先译好的那几条明明早就在手上，用户却要盯着整块英文等最后一条。
    *
@@ -603,10 +542,10 @@
   /*
     ══ 配额冷却改成**分级**，不再一上来就 6 小时 ══
 
-    原来固定 6 小时一刀切。它跟有道那 2 分钟的 markBad 一叠加就成了
-    「有道 + MyMemory 双双出池 → 空池认输」的半个成因：
-    MyMemory 出局 6 小时，这 6 小时里池子只剩有道一家，
-    有道随便抖一下整页就翻不出来。
+    原来固定 6 小时一刀切。它跟 DeepL 那 2 分钟的 markBad 一叠加就成了
+    「DeepL + MyMemory 双双出池 → 空池认输」的半个成因：
+    MyMemory 出局 6 小时，这 6 小时里池子只剩 DeepL（未填 Key 时它压根不进池），
+    它随便抖一下整页就翻不出来。
 
     分级：
       · 头两次确认耗尽 → 只挡 30 分钟（多数是临时 429，半小时后早好了）
@@ -687,44 +626,13 @@
     }
   };
 
-  /* --- 6. 自定义接口（逃生舱：自建 / DeepLX / 公司内网都行）
-   * 协议：POST JSON {"q":["..."],"from":"auto","to":"zh-Hans"}
-   *      返回 {"translations":["..."]} 或直接是字符串数组 */
-  ENGINES.custom = {
-    label: window.I18n.t("自定义接口"),
-    batch: true,
-    needUrl: true,
-    /* 以前漏了 maxItems，于是回落成默认 MAX_CHARS=5000 / MAX_ITEMS=40：
-     * 就算你接的是个没有长度限制的自建接口，一篇 1096 段的 README
-     * 也会被切成 28 个请求 —— 白白的往返。自建接口按 200 段一组走。 */
-    maxItems: 200,
-    maxChars: 20000,
-    parallel: 4,
-    share: 6,
-    translate: function (texts, opts) {
-      var abort = opts && opts.abort;
-      if (abort && abort()) return Promise.resolve(texts.slice());
-      var url = prefGet(KEY_CUSTOM, '');
-      if (!url) return Promise.reject(new Error(window.I18n.t("还没填自定义接口地址")));
-      return request('POST', url, JSON.stringify({ q: texts, from: FROM || 'auto', to: TO }),
-        { 'Content-Type': 'application/json' }).then(function (s) {
-          var d = JSON.parse(s);
-          var arr = Array.isArray(d) ? d : (d.translations || d.data || d.result);
-          if (!Array.isArray(arr) || arr.length !== texts.length) throw new Error(window.I18n.t("返回结构不符"));
-          return arr.map(function (x, i) { return (typeof x === 'string' ? norm(x) : '') || texts[i]; });
-        });
-    }
-  };
-
-  /* 探测顺序：设备端（离线不出设备）→ 有道（国内直连最稳）→
-   * DeepL（质量最佳但可能限流）→ Google（需海外网络）→ MyMemory（兜底）
-   * 哪个先探测成功用哪个，后面的不再试。
+  /* 池子里只剩两家，都是官方接口：
+   *   MyMemory   全球可达、匿名有日配额、单条限 ~500 字节 —— 默认主力
+   *   DeepL API  质量最好，但要自己填 Key，没填就不进池
    *
-   * 自动选择的尝试顺序：设备端（离线、无限额，但要语言包）→ MyMemory
-   * （全球可达、按天限额）→ DeepL API（要 Key、质量最好）→ 自定义接口。
-   *
-   * 池子里只剩官方引擎：四条靠抓网页的非官方链路（Bing / 微软 Edge /
-   * 有道 aidemo / DeepL 网页版）已按用户要求整体删除，实现和常量都不在了。
+   * 已按用户要求整体删除：Bing / 微软 Edge / 有道 aidemo / DeepL 网页版
+   * 四条抓网页的非官方链路，以及设备端翻译（依赖系统语言包，Android
+   * WebView 基本没有 window.Translator）和自定义接口（要用户自己架服务）。
    *
    * **顺序现在是可配的**（见下面的 orderList）：转轮按用户排的次序展开，
    * share 只决定一家在转轮里占几格（吞吐权重），不再抢前排。 */
@@ -739,7 +647,7 @@
    * ------------------------------------------------------------------ */
   var KEY_ORDER = 'gh_tr_order';
   var KEY_OFF = 'gh_tr_off';
-  var DEFAULT_ORDER = ['ondevice', 'mymemory', 'deeplapi', 'custom'];
+  var DEFAULT_ORDER = ['mymemory', 'deeplapi'];
 
   function jsonArr(v) {
     /* Store.getJSON 可能直接递回来一个数组（它自己解析过），
@@ -794,8 +702,7 @@
     prefSet(KEY_OFF, JSON.stringify(a));
     _offCache = null;
   }
-  var SHORT = { ondevice: window.I18n.t("设备端"), deeplapi: 'DeepL API',
-                mymemory: 'MyMemory', custom: window.I18n.t("自定义") };
+  var SHORT = { deeplapi: 'DeepL API', mymemory: 'MyMemory' };
 
   /* ================= 引擎是否可用 / 多引擎协作 ================= */
 
@@ -804,7 +711,6 @@
     var e = ENGINES[k];
     if (!e) return false;
     if (isOff(k)) return false;   // 用户在「翻译引擎管理」里停用的，不参与自动协作
-    if (e.needUrl && !prefGet(KEY_CUSTOM, '')) return false;
     if (e.ready && !e.ready()) return false;
     return true;
   }
@@ -827,7 +733,7 @@
    * 效果上等于把「一个口子」变成「几条车道」：总吞吐是各引擎之和，
    * 单个引擎限流不再等于整页卡住。
    * ------------------------------------------------------------------ */
-  var poolWheel = [];        // 本轮的分摊转轮：['ondevice','mymemory','mymemory',...]
+  var poolWheel = [];        // 本轮的分摊转轮：['mymemory','deeplapi','mymemory',...]
   var poolHealth = {};       // name -> { ok, fail, down }
 
   function resetPool() {
@@ -951,7 +857,7 @@
        * 只挡「自动进池」这一条路：用户手动点名要用它时，
        * 本函数开头那句 list.push(cur) 已经把它放进名单，不受这条限制。 */
       if (k === 'mymemory' && mmQuotaExhausted()) return;
-      /* 海外引擎 / 设备端：进池前必须先验证过能用（详见 REACH_TTL 那段注释）。
+      /* 海外引擎（DeepL）：进池前必须先验证过能用（详见 REACH_TTL 那段注释）。
        *
        * 上一版这里是「一律放进池，靠 3 秒闸门 + 权重垫后兜住」，实测把整页
        * 从 608ms 拖到 9612ms —— 慢了 15 倍，而且用户手动指定「只用有道」
@@ -970,31 +876,31 @@
 
       ══ 为什么会空池 ══
 
-      池子里能直接干活的只有 **两家**：有道 + MyMemory。
+      池子里能直接干活的只有 **两家**：MyMemory 与 DeepL API。
 
-        · deepl / deeplapi / ondevice    海外或需探测 → 没探过不进池
-        · custom                         要填地址 → isReady false
+        · deeplapi   要 Key；没填 → isReady false；填了但连不上 → 探测不过不进池
+        · mymemory   按天限额；撞配额后被挡 30 分钟（第三次起 6 小时）
 
-      于是只要这两家里有一家被暂时封掉，池子就见底：
+      于是只要这两家里有一家不可用，池子就见底：
 
-        MyMemory 撞配额（挡 6 小时）  +  有道刚失败被 markBad（挡 2 分钟）
+        MyMemory 撞配额（挡 6 小时）  +  DeepL 刚失败被 markBad（挡 2 分钟）
         → list 为空 → 抛「所有引擎都不可用」
         → 直接进 catch，报「翻译失败：所有引擎都不可用」
 
       本地复现（复刻本函数的过滤链）：
 
-        场景1 什么都没发生        → ["ondevice","mymemory"]
-        场景2 MyMemory 撞过配额   → ["ondevice"]
-        场景3 配额 + 设备端被标坏 → null   ← 就是这个
+        场景1 什么都没发生        → ["mymemory","deeplapi"]
+        场景2 MyMemory 撞过配额   → ["deeplapi"]
+        场景3 配额 + DeepL 被标坏 → null   ← 就是这个
 
       ══ 为什么不能简单粗暴地全部放宽 ══
 
       上面那段注释记过一次教训：把没探测过的海外引擎**一律放进池**，
-      实测整页从 608ms 拖到 9612ms（慢 15 倍）—— 连不上的 DeepL 把批
+      实测整页从 608ms 拖到 9612ms（慢 15 倍）—— 连不上的引擎把批
       全揽走了。所以这里**只放宽软条件**（badUntil / 配额），
       「海外或需探测且没探过」这条硬条件保持不变。
 
-      效果：有道 + MyMemory 这些国内直连的口子拿回来，
+      效果：MyMemory 这个国内可直连的口子拿回来，
             但不会把连不上的海外引擎拉进来拖慢整页。
     */
     if (!list.length) {
@@ -1046,7 +952,7 @@
     } catch (e) {
      return {}; }
   }
-  /** 这个引擎属于「进池前要先验证」的那一类吗（海外 / 设备端） */
+  /** 这个引擎属于「进池前要先验证」的那一类吗（海外引擎） */
   function reachNeeds(k) {
     var e = ENGINES[k];
     return !!(e && (e.overseas || e.needProbe));
@@ -1090,7 +996,6 @@
     var e = ENGINES[name];
     if (!e) return Promise.resolve(false);
     if (!isReady(name)) return Promise.resolve(false);   // 没填地址 / 未就绪的一律不探
-    if (name === 'ondevice') return probeOnDevice(ms);
     return realProbe(e, ms);
   }
 
@@ -1111,35 +1016,6 @@
          * 只靠含中文判定会把它认成可用引擎，整页随后都被派给它。 */
         return !!(t && t !== 'Hello, world!' && /[一-龥]/.test(t)
                   && t.length < 80 && !looksLikeServiceNotice(t, 'Hello, world!'));
-      }, function () { return false; }),
-      timeout
-    ]).catch(function () { return false; });
-  }
-
-  /** 设备端翻译先问 availability：语言包没装就是 unavailable，
-   *  'downloadable' 也先放弃 —— 真去下载会卡住首次翻译，得不偿失。
-   *  实测部分 WebView 里 availability() 会永久挂起（8 秒都不响应），
-   *  不加超时的话整个自动选择会被它卡死 —— 必须race 一个超时。 */
-  /* 系统没装中英离线语言包：只影响提示文案，不参与选引擎。
-     记下来的意义在于 —— 否则用户看到的永远是一句「没有可用的翻译引擎」，
-     而真正的原因是「手机上缺一个语言包，装一下就好了」。 */
-  var onDeviceNoPack = false;
-
-  function probeOnDevice(ms) {
-    if (!onDeviceReady()) return Promise.resolve(false);
-    var av;
-    try {
-      av = Promise.resolve(window.Translator.availability({ sourceLanguage: 'en', targetLanguage: 'zh' }));
-    } catch (e) {
-     return Promise.resolve(false); }
-    var timeout = new Promise(function (_, rej) {
-      setTimeout(function () { rej(new Error(window.I18n.t("探测超时"))); }, ms || PROBE_TIMEOUT);
-    });
-    return Promise.race([
-      av.then(function (a) {
-        /* 'downloadable' / 'unavailable' 都是「缺语言包」的两种说法 */
-        if (a !== 'available') onDeviceNoPack = (a === 'downloadable' || a === 'unavailable');
-        return a === 'available' ? realProbe(ENGINES.ondevice) : false;
       }, function () { return false; }),
       timeout
     ]).catch(function () { return false; });
@@ -1854,7 +1730,7 @@
     state.lastErr = '';             // 首个批次错误（HTTP 403/超时之类），提示里带上便于自查
     setBusy(true);
     if (!silent) toast(window.tf('正在翻译 {n} 段…', { n: mine.length }));
-    /* 顺手在后台探一遍「还没验证过」的海外 / 设备端引擎。
+    /* 顺手在后台探一遍「还没验证过」的海外引擎。
      * 刻意不 await：探的是**下一页**能不能用上它们，这一页照旧用已经验证过的
      * 那几家，一毫秒都不多等。探通了记下来（30 分钟有效），下页自动进池。 */
     checkReach();
@@ -1998,7 +1874,7 @@
           name = engineName;                       // 缓存 / 上屏都跟着当前引擎走
           var subOpts = { abort: staled, onPartial: onPartialWrap(pend) };
           var pr = translateBatch(engine, sub, 0, subOpts);
-          /* 专属闸门（见 SLOW_TIMEOUT 的注释）：海外 / 设备端这类
+          /* 专属闸门（见 SLOW_TIMEOUT 的注释）：海外引擎这类
            * 「要么秒回、要么根本连不上」的引擎，3 秒没结果就判失败 ——
            * 让下面的接力链立刻接管，而不是把整页钉在 15 秒的连接超时上。
            * 已经流式上屏的那几段不受影响（它们在 results 里），
@@ -2231,11 +2107,8 @@
         /* 两条「知道原因就能自己修」的补充。以前只有一句「没有可用的引擎」，
            用户既不知道是语言包缺了，也不知道 MyMemory 的日额度用完了。 */
         var extra = '';
-        if (onDeviceNoPack) {
-          extra += window.I18n.t("设备端离线翻译缺中英语言包，可在系统设置里下载（或安装「Google 翻译」后重试）。");
-        }
         if (mmQuotaExhausted()) {
-          extra += window.I18n.t("MyMemory 的当日免费额度已用完，UTC 零点自动恢复；也可以改用 DeepL（需 Key）或自定义接口。");
+          extra += window.I18n.t("MyMemory 的当日免费额度已用完，UTC 零点自动恢复；也可以在「翻译引擎管理」里填 DeepL Key 改用 DeepL。");
         }
         /* toast 用的是 textContent，换行符不会被渲染 —— 用空格连起来，
            由 CSS 自动折行（.toast 没有 white-space:nowrap）。 */
@@ -2707,31 +2580,10 @@
     if (window.UI && UI.choose) {
       UI.choose(window.I18n.t("翻译引擎"), items, cur, function (k) {
         if (k === 'manage') { engineManager(); return; }
-        if (k === 'custom') {
-          var url = prefGet(KEY_CUSTOM, '');
-          if (window.UI && UI.prompt) {
-            UI.prompt(window.I18n.t("自定义接口地址"), {
-              desc: 'POST JSON {"q":[window.I18n.t("文本")],"to":"' + TO + '"}，返回 {"translations":["译文"]}',
-              value: url, placeholder: 'https://你的接口/translate'
-            }).then(function (v) {
-              if (v) applyEngine('custom', window.I18n.t("已保存，马上用新接口重翻本页"));
-            });
-          }
-          return;
-        }
-        /* 设备端翻译：Android WebView 大概率没有 window.Translator，
-         * 直接切过去用户只会看到「不可用」，先探一下能不能用。 */
-        if (k === 'ondevice') {
-          if (!onDeviceReady()) {
-            toast(window.I18n.t("当前设备不支持系统翻译 API（需要 Android 14+ 且已下载语言包），") +
-              window.I18n.t("可改用自动选择或其他在线引擎"));
-            return;
-          }
-        }
         applyEngine(k, k === 'auto' ? window.I18n.t("已设为自动选择，马上重翻本页") : window.I18n.t("已切换到 ") + ENGINES[k].label + window.I18n.t("，马上重翻本页"));
       });
     } else {
-      var v = prompt('引擎：auto/ondevice/deeplapi/mymemory/custom');
+      var v = prompt('引擎：auto/deeplapi/mymemory');
       if (v) applyEngine(v.trim(), window.I18n.t("已切换"));
     }
   }
@@ -2882,11 +2734,9 @@
       window.I18n.t("谁就多吃几批；某个引擎撞了限流，它名下剩下的批立刻交给下一个，") +
       '不再出现「一个免费口子堵住整页」。\n\n' +
       '【免账号就能用】\n' +
-      window.I18n.t("• Bing：免登录、国内直连，目前最稳的一家\n") +
-      '• MyMemory：全球可达，按天有匿名配额\n' +
-      '• Google：要能访问海外网络（国内多半连不通，代码本身没问题）\n' +
-      window.I18n.t("• 设备端翻译走系统自带能力，离线可用（需要系统支持）\n") +
-      window.I18n.t("• 自定义接口：接自建服务、DeepLX 都行，无需密钥\n\n") +
+      window.I18n.t("• MyMemory：全球可达，按天有匿名配额，是唯一免密钥的一家\n") +
+      window.I18n.t("• 匿名额度用完后它会明确说一句，不会假装翻成功\n") +
+
       window.I18n.t("【可选：DeepL 官方 API】\n") +
       window.I18n.t("• 翻译引擎管理 → DeepL API → 填 Key（免费档每月 50 万字符，Key 只存本机）\n\n") +
       window.I18n.t("【顺序与开关】\n") +
@@ -3086,8 +2936,8 @@
     window.addEventListener('popstate', onRouteChange);
     if (prefGet(KEY_AUTO, false)) autoTranslate(2);
     // 供调试 / 控制台调用。
-    // 名字必须是 GhTranslator：window.Translator 是新版 Chromium 自带的
-    // 设备端翻译 API，占用它会在真机上跟系统打架。
+    // 名字刻意叫 GhTranslator：window.Translator 是 Chromium 自带的设备端
+    // 翻译 API 的保留名，占用它会在真机上跟系统打架（虽然本版已不再用它）。
     window.GhTranslator = {
       translate: translatePage,
       restore: restorePage,
@@ -3106,7 +2956,7 @@
       cacheInfo: trCacheInfo,
       _order: function () { return orderList().slice(); },
       _off: function () { return offList().slice(); },
-      /* 引擎短名（设备端 / DeepL API / MyMemory…）。设置页那行副标题只有一行的
+      /* 引擎短名（DeepL API / MyMemory）。设置页那行副标题只有一行的
          位置，塞 engines[k].label 这种「微软 Bing（免登录，国内直连）」进去
          一定会换行 —— 短名是给人扫一眼的，不是用来解释的。 */
       _short: function (k) { return SHORT[k] || ((ENGINES[k] || {}).label || '') || String(k || ''); },

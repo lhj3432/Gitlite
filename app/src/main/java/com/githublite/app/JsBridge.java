@@ -5274,80 +5274,48 @@ public class JsBridge {
         return best;
     }
 
-    /* ═══════════ 预热：让面板一打开就有数字 ═══════════
+    /* ═══════════ 测速的「产出」只有一条存档 ═══════════
      *
-     * 原先只在用户点开面板时才起测，于是总要「测量中…」等几秒。
-     * 改成后台提前测好：结果落盘，面板打开时先显示上次成绩，
-     * 同时在后台刷新一轮 —— 数字立刻可见，且是新鲜的。
+     * 测速本身不落盘：样本只读前 1MB 进内存算吞吐，读完就丢。
+     * 唯一写进磁盘的，是上一版为了让面板「一打开就有数字」而存的成绩
+     * （GitLite_dl 里的 probe_at / probe_val）。
+     *
+     * 现在这条存档不再常驻：停止测速即删，清除缓存面板里也单列一行、
+     * 可以单独清。内存里的 probeBps 保留 —— 它不占磁盘，而且
+     * 「自动选通道」要靠它挑出当前最快的那条。
      */
-
-    /** 预热结果的有效期：超过就重新测 */
-    private static final long PROBE_TTL_MS = 10 * 60 * 1000L;
-    /** 上次预热完成的时间戳 */
     private static final String SP_PROBE_AT = "probe_at";
-    /** 上次预热结果："key:bps|key:bps" */
     private static final String SP_PROBE_VAL = "probe_val";
 
-    /** 启动时调用：有缓存且还新鲜就直接用，否则后台静默测一轮 */
-    void warmupChannelProbe() {
-        long at = 0;
-        try {
-            at = activity.getSharedPreferences(PREF_DL, Context.MODE_PRIVATE)
-                    .getLong(SP_PROBE_AT, 0);
-        } catch (Throwable ignored) { }
-        if (System.currentTimeMillis() - at < PROBE_TTL_MS) {
-            loadCachedProbe();          // 有新鲜缓存，直接用
-            return;
-        }
-        /* 有正在下载的任务就不凑热闹 —— 别跟用户抢带宽 */
-        if (!downloads.isEmpty()) return;
-        /*
-          后台预热只跑**一轮**，不进持续模式 —— 那时面板没开，没必要
-          一直跑；跑一轮把成绩存下来，用户下次打开面板就能立刻看到数字。
-        */
-        synchronized (probeLock) { probing = false; }
-        runProbeRound();
-    }
-
-    private void loadCachedProbe() {
+    /** 存档当前占多少字节（键名 + 值，与 prefs 文件里的实际占位同量级） */
+    private long probeCacheBytes() {
         try {
             android.content.SharedPreferences sp =
                     activity.getSharedPreferences(PREF_DL, Context.MODE_PRIVATE);
-            String raw = sp.getString(SP_PROBE_VAL, "");
-            if (raw == null || raw.isEmpty()) return;
-            java.util.Map<String, Long> m = new java.util.HashMap<>();
-            for (String seg : raw.split("\\|")) {
-                if (seg.isEmpty()) continue;
-                int c = seg.lastIndexOf(':');
-                if (c <= 0) continue;
-                try {
-                    m.put(seg.substring(0, c), Long.parseLong(seg.substring(c + 1)));
-                } catch (NumberFormatException ignored) { }
-            }
-            if (!m.isEmpty()) {
-                synchronized (probeLock) { probeBps = m; }
-                /* 缓存里的时间戳也恢复，否则进程重启后自动选择会以为没数据 */
-                probeAt = sp.getLong(SP_PROBE_AT, 0);
-            }
-        } catch (Throwable ignored) { }
+            if (!sp.contains(SP_PROBE_AT) && !sp.contains(SP_PROBE_VAL)) return 0;
+            String val = sp.getString(SP_PROBE_VAL, "");
+            return (SP_PROBE_AT.length() + SP_PROBE_VAL.length() + 24L)
+                    + (val == null ? 0
+                       : val.getBytes(java.nio.charset.StandardCharsets.UTF_8).length);
+        } catch (Throwable t) {
+            return 0;
+        }
     }
 
-    private void saveCachedProbe() {
+    /** 删掉测速存档，返回释放的字节数（内存里的成绩不动） */
+    private long dropProbeCache() {
+        long freed = probeCacheBytes();
         try {
-            StringBuilder sb = new StringBuilder();
-            synchronized (probeLock) {
-                boolean first = true;
-                for (java.util.Map.Entry<String, Long> e : probeBps.entrySet()) {
-                    if (first) first = false; else sb.append('|');
-                    sb.append(e.getKey()).append(':').append(e.getValue());
-                }
-            }
             activity.getSharedPreferences(PREF_DL, Context.MODE_PRIVATE)
-                    .edit()
-                    .putString(SP_PROBE_VAL, sb.toString())
-                    .putLong(SP_PROBE_AT, System.currentTimeMillis())
-                    .apply();
+                    .edit().remove(SP_PROBE_AT).remove(SP_PROBE_VAL).apply();
         } catch (Throwable ignored) { }
+        return freed;
+    }
+
+    /** 清除缓存面板里单独清「通道测速缓存」用 */
+    @JavascriptInterface
+    public long clearProbeCache() {
+        return dropProbeCache();
     }
 
     /**
@@ -5388,7 +5356,8 @@ public class JsBridge {
         synchronized (probeLock) {
             probing = false;
         }
-        saveCachedProbe();
+        /* 停测即清产出的存档：面板关了就没人看这些数字了，留着只是垃圾 */
+        dropProbeCache();
     }
 
     /** 跑一轮：11 条通道并发，全部回来后如果还在「持续」就自动接下一轮 */
@@ -5522,7 +5491,6 @@ public class JsBridge {
                     if (left.decrementAndGet() != 0) return;
                     /* 整轮跑完，这批数据才算「新鲜」，可以拿去做自动选择 */
                     probeAt = System.currentTimeMillis();
-                    saveCachedProbe();
                     boolean goon;
                     synchronized (probeLock) { goon = probing; }
                     if (!goon) return;
@@ -7909,9 +7877,11 @@ public class JsBridge {
             o.put("stage", stage);
             o.put("cache", cache);
             o.put("extCache", extCache);
+            long probe = probeCacheBytes();
             o.put("prefs", prefs);
             o.put("webview", webview);
-            o.put("total", apks + stage + cache + extCache + prefs + webview);
+            o.put("probe", probe);
+            o.put("total", apks + stage + cache + extCache + prefs + webview + probe);
         } catch (Throwable ignored) { }
         return o.toString();
     }
@@ -7976,6 +7946,8 @@ public class JsBridge {
                 }
             } catch (Throwable ignored) { }
         } catch (Throwable ignored) { }
+        /* 3.5) 通道测速存档 */
+        freed += dropProbeCache();
         /* 4) WebView：必须回 UI 线程。除了 HTTP 缓存，顺手把表单记录和历史
               也清了 —— 它们跟「缓存」一样是浏览留下的痕迹 */
         try {

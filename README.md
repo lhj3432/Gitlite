@@ -4,7 +4,7 @@
 界面干净、不装更新器、不做遥测、不塞应用商店那套东西。
 
 - 包名：`com.githublite.app`　应用名：**GitLite**
-- 版本：`1.2.54`（versionCode `1002054`）
+- 版本：`1.2.55`（versionCode `1002055`）
 - 最低支持：Android 7.0（API 24）　编译/目标：API 34
 - 安装包：arm64-v8a（App 内无任何 `.so`，与架构无关，arm64 设备直接可装）
 
@@ -148,20 +148,20 @@ keytool -genkeypair -keystore keystore/gitlite-release.jks -storetype PKCS12 \
 
 ## 五、校验
 
-本版发布包（`GitLite-1.2.54-arm64-v8a.apk`，1 218 757 字节）：
+本版发布包（`GitLite-1.2.55-arm64-v8a.apk`，1 216 073 字节）：
 
 | 项目 | 值 |
 | --- | --- |
-| APK SHA-256 | `560eb5807e57840e23ec01566e721fecfff71cbbc1d88e648a4d753216991e5e` |
+| APK SHA-256 | `b32432f098916f27b573dec65418159bad36ecca05d6f3688cd87bacc8eae325` |
 | 签名证书 SHA-256 | `d824a1d40864aafc7e423cc074de6be584b4ac92b19420996403847d4981dd88` |
 | 签名 Subject | `CN=GitLite, OU=Self Build, O=GitLite, L=Beijing, ST=Beijing, C=CN` |
-| 包内源码指纹 SRC_SHA256 | `9b28f5029b06ad2546137ca740475e5174d2f2a7f9620bf679fe1f956b47f35e` |
+| 包内源码指纹 SRC_SHA256 | `a0c953643898207eb5be1b239d6ec4a2b3fd717894ba01e5d145ba0c10c8bac3` |
 
 自检：
 
 ```bash
-shasum -a 256 GitLite-1.2.54-arm64-v8a.apk
-apksigner verify --print-certs GitLite-1.2.54-arm64-v8a.apk
+shasum -a 256 GitLite-1.2.55-arm64-v8a.apk
+apksigner verify --print-certs GitLite-1.2.55-arm64-v8a.apk
 ```
 
 构建后建议顺手核一遍「包里的前端是不是最新的」（增量构建曾经把旧的 `page-user.js` 打进包里）：

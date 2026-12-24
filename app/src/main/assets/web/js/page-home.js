@@ -2261,7 +2261,7 @@
 
   /* ================= 探索：发现 + 活动 ================= */
   /*
-    对齐 GitHub 官方 App 的探索页结构：上面「发现」（热门仓库 / 精选列表），
+    对齐 GitHub 官方 App 的探索页结构：上面「发现」（热门仓库一个入口），
     下面「活动」信息流，分类可以自己开关。
 
     活动这块要说明数据从哪来 —— 官方 App 用的是内部 feed 接口，公开 REST 没有
@@ -2283,15 +2283,6 @@
     { key: 'repo', label: '仓库' },
     { key: 'follow', label: '关注' },
     { key: 'suggest', label: '建议' }
-  ];
-
-  var EXPLORE_LISTS = [
-    { id: 'awesome', name: '有趣的仓库', desc: '用不上但看了很爽的项目', q: 'topic:awesome stars:>3000' },
-    { id: 'learn', name: '学习资源', desc: '教程、课程、读书笔记', q: 'topic:tutorial stars:>1000' },
-    { id: 'cli', name: '命令行神器', desc: '终端里越用越顺手的工具', q: 'topic:cli stars:>3000' },
-    { id: 'selfhost', name: '自托管', desc: '自己部署一套，数据在自己手里', q: 'topic:self-hosted stars:>3000' },
-    { id: 'frontend', name: '前端框架与库', desc: '页面这一层的基础设施', q: 'topic:frontend stars:>5000' },
-    { id: 'llm', name: 'AI 与模型', desc: '模型、推理与训练工具', q: 'topic:llm stars:>2000' }
   ];
 
   var CAT_KEY = 'explore_cats';
@@ -2794,54 +2785,6 @@
     
   }
 
-  /** 精选列表：一份按主题分好的集合，点进去看该主题的热门仓库 */
-  function exploreLists(host) {
-    host.innerHTML = '<div class="page">' +
-      '<div class="section-title">' + window.icon('book', 14) + ' ' + window.I18n.t("精选列表") + '</div>' +
-      '<div class="list">' + EXPLORE_LISTS.map(function (l) {
-        return '<button class="list-row" data-go="/explore?tab=list&id=' + encodeURIComponent(l.id) + '">' +
-          '<span class="row-main"><span class="row-title">' + U.esc(l.name) + '</span>' +
-          '<span class="row-desc">' + U.esc(l.desc) + '</span></span>' +
-          '<span class="muted">' + window.icon('chevron-right', 14) + '</span></button>';
-      }).join('') + '</div>' +
-      '<div class="muted tiny" style="padding:14px 16px">' +
-      window.I18n.t("这些列表按主题整理，仓库来自 GitHub 搜索，不保证每个都还在维护") + '</div></div>';
-  }
-
-  /** 某个精选列表里的仓库 */
-  function exploreListRepos(ctx, host) {
-    var id = ctx.query.id || '';
-    var meta = null;
-    for (var i = 0; i < EXPLORE_LISTS.length; i++) if (EXPLORE_LISTS[i].id === id) meta = EXPLORE_LISTS[i];
-    if (!meta) { host.innerHTML = UI.empty('book', window.I18n.t("没有这个列表"), ''); return; }
-    host.innerHTML = '<div class="page"><div class="section-title">' + window.icon('book', 14) + ' ' +
-      U.esc(meta.name) + '</div><div class="muted tiny" style="padding:0 16px 10px">' + U.esc(meta.desc) + '</div>' +
-      '<div id="elr">' + UI.skeleton(4) + '</div></div>';
-    /* 一页 30 条、最多 3 页，来一页画一页（和通知页、活动流同一套流式做法） */
-    var box = UI.$('#elr', host);
-    if (!box) return;
-    var seen = {}, painted = false;
-    window.API.paged('/search/repositories',
-      { q: meta.q, sort: 'stars', order: 'desc', per_page: 30 }, 3, { cache: 900000 },
-      function (all, done) {
-        if (!document.body.contains(box)) return;
-        var items = ((all || [])).filter(function (x) { return x && !seen[x.full_name]; });
-        items.forEach(function (x) { seen[x.full_name] = 1; });
-        if (!items.length) {
-          if (!done) return;
-          box.innerHTML = UI.empty('book', window.I18n.t("这个列表暂时是空的"), window.I18n.t("稍后再来看看"));
-          return;
-        }
-        painted = true;
-        box.innerHTML = '<div class="list">' + items.map(function (x) { return window.repoRow(x, '', {}); }).join('') + '</div>' +
-          (done ? '' : '<div class="stream-foot">' + window.I18n.t('正在读取…') + '</div>');
-        window.bindRepoCards(box);
-        touchTran(box);
-      }).catch(function (e) {
-        if (box && !painted) box.innerHTML = UI.errorBox(e);
-      });
-  }
-
   /** 发现页：两个入口 + 活动流（分类可开关） */
   function exploreDiscover(host) {
     var cats = exploreCats();
@@ -2856,7 +2799,6 @@
       '<div class="section-title">' + window.icon('telescope', 14) + ' ' + window.I18n.t("发现") + '</div>' +
       '<div class="card" style="padding:0;overflow:hidden">' +
       entry('trending', 'telescope', '热门仓库', '今日 / 本周 / 本月 star 涨得最快的仓库') +
-      entry('lists', 'book', '精选列表', '按主题整理好的仓库合集') +
       '</div>' +
       '<div class="section-title">' + window.icon('rss', 14) + ' ' + window.I18n.t("活动") +
       '<span style="margin-left:auto"><button class="btn sm" id="catbtn">' +
@@ -3089,8 +3031,6 @@
          进来，就按热门仓库渲染，别再掉回探索页根视图。 */
       if (!tab && (ctx.query.range || ctx.query.lang)) tab = 'trending';
       if (tab === 'trending') return exploreTrending(ctx, host);
-      if (tab === 'lists') return exploreLists(host);
-      if (tab === 'list') return exploreListRepos(ctx, host);
       return exploreDiscover(host);
     }
   };
