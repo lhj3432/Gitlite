@@ -1225,19 +1225,6 @@
             box.insertBefore(wrap, box.firstChild);
           });
         }
-        window.App.setActions([{
-          icon: 'kebab-horizontal', onClick: function () {
-            UI.menu(window.I18n.t('操作'), [
-              { icon: 'copy', label: window.I18n.t("复制 SHA"), key: 'sha' },
-              { icon: 'link-external', label: window.I18n.t('在浏览器打开'), key: 'web' },
-              { icon: 'git-commit', label: window.I18n.t("浏览此版本的文件"), key: 'tree' }
-            ]).then(function (k) {
-              if (k === 'sha') UI.copy(c.sha, window.I18n.t('已复制'));
-              if (k === 'web') window.openWeb(c.html_url);
-              if (k === 'tree') window.Router.go('/' + full + '/tree/' + c.sha);
-            });
-          }
-        }]);
       }).catch(function (e) {
         if (epoch !== window.Router.viewEpoch) return;
         host.innerHTML = UI.errorBox(e);
@@ -1358,7 +1345,25 @@
                 window.icon('package', 16) +
                 '<span class="row-main"><span class="row-title mono tiny">' + U.esc(a.name) + '</span>' +
                 '<span class="row-desc">' + U.bytes(a.size) + ' · 下载 ' + U.num(a.download_count) + ' 次</span></span></button>';
-            }).join('') + '</div>' : '');
+            }).join('') + '</div>' : '') +
+          /*
+            源码包一行。
+
+            它原来是右上角的一枚 download 按钮 —— 和常驻的「下载管理」图标
+            挨在一起，两个都叫「下载」，容易点错。按钮移除了，这份能力不能凭空
+            消失：GitHub Release 的 tarball 本来就不在 assets 列表里，所以这里
+            单列一行，仍然走同一个 data-dl 事件委托（releaseDownloadFrom）。
+          */
+          (rel.tarball_url ? '<div class="section-title">' + window.icon('package', 14) +
+            ' ' + window.I18n.t('源码') + '</div><div class="list">' +
+            '<button type="button" class="list-row" data-dl="' + U.esc(rel.tarball_url) +
+            '" data-n="' + U.esc((rel.tag_name || 'source') + '.tar.gz') +
+            '" data-tag="' + U.esc(rel.tag_name || '') + '" data-repo="' + U.esc(full) + '">' +
+            window.icon('download', 16) +
+            '<span class="row-main"><span class="row-title mono tiny">' +
+            U.esc((rel.tag_name || 'source') + '.tar.gz') + '</span>' +
+            '<span class="row-desc">' + window.I18n.t('源码归档，解压即得这个版本的完整代码') +
+            '</span></span></button></div>' : '');
         window.MD.mount(UI.$('#rbody', host), rel.body || '', { repo: full });
         if (window.UI) UI.noticeRefresh(UI.$('#rbody', host));
         /* 指纹由发布者写进说明正文（Markdown 表格），这里原样渲染即可 ——
@@ -1366,23 +1371,6 @@
         /* 附件不再逐个绑 onclick：按钮上带 data-*，点击由 document 上的
            事件委托处理（app.js delegatedDownload → releaseDownloadFrom）。
            这样这块 DOM 被翻译回填或重绘之后，点击照样有效。 */
-        window.App.setActions([{
-          icon: 'download',
-          dl: rel.tarball_url
-            ? { url: rel.tarball_url, name: (rel.tag_name || 'source') + '.tar.gz' }
-            : null,
-          onClick: function () {
-            if (!rel.tarball_url) { UI.toast('这条发布没有源码包地址'); return; }
-            releaseDownloadFrom({
-              getAttribute: function (k) {
-                if (k === 'data-dl') return rel.tarball_url;
-                if (k === 'data-n') return (rel.tag_name || 'source') + '.tar.gz';
-                if (k === 'data-tag') return rel.tag_name || '';
-                return null;
-              }
-            });
-          }
-        }]);
       }).catch(function (e) {
         if (epoch !== window.Router.viewEpoch) return;
         host.innerHTML = UI.errorBox(e);

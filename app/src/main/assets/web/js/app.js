@@ -1010,9 +1010,10 @@
      * setActions([]) 清空，页面自己的菜单又是异步挂上去的 —— 只有在这里
      * 兜底追加，才能保证任何页面（含异步渲染完的页面）右上角都有它。
      *
-     * 图标特意用 archive 而不是 download：发布详情页自己有一个
-     * 「下载源码包」的 download 按钮，两个一样的图标并排，用户分不清
-     * 哪个是哪个（真实反馈）—— archive 是「管理/收纳」，download 是「下载」。
+     * 图标：早先用 archive，是因为发布详情页右上角还有一枚 download
+     * 「下载源码包」按钮，两个一样的图标并排，用户分不清哪个是哪个。
+     * 那枚按钮已经移除（源码包挪进发布详情的正文列表），撞车没了，
+     * 所以这里换回 download —— 这个入口是「去哪儿看下载」，用下载箭头最直白。
      */
     appendDownloadAction: function () {
       if (!(window.NativeBridge && typeof window.NativeBridge.downloadStatus === 'function')) return;
@@ -1024,7 +1025,7 @@
       b.className = 'icon-btn dl-action';
       b.setAttribute('aria-label', window.I18n.t('下载管理'));
       b.title = window.I18n.t('下载管理');
-      b.innerHTML = window.icon('archive', 22);
+      b.innerHTML = window.icon('download', 22);
       b.onclick = function () { Router.go('/downloads'); };
       box.appendChild(b);
       /* 按用户要求去掉角标：这里原本每 2/15 秒问一次原生「还有几个在跑」，

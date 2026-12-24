@@ -1211,8 +1211,8 @@
    * 条目按**目标类型**（文件 / 文件夹）和**所处上下文**自动增删 ——
    *   · 列表里：「打开」有意义；正在看内容时没有（已经在看了）。
    *   · 文件：复制内容、复制 Raw 链接、下载文件、分享、重命名、移动、删除。
-   *   · 文件夹：没有内容和 Raw 链接可复制；git 也不跟踪空目录，
-   *     整个目录的下载做不了（如实标成禁用，而不是点下去没反应）。
+   *   · 文件夹：没有内容和 Raw 链接可复制；整个目录的下载做不了，所以
+   *     菜单里不再出现「下载」这条（以前是一条点不动的灰条目）。
    *
    * @param o {repo, ref, path, name, isDir, sha, el, box, canWrite,
    *           mode:'list'|'view', getText(), onDeleted()}
@@ -1230,9 +1230,15 @@
     if (o.mode !== 'view') {
       items.push({ icon: isDir ? 'file-directory-fill' : 'file', label: T('打开'), key: 'open' });
     }
-    if (isDir) {
-      items.push({ icon: 'download', label: T('下载（暂不支持整个目录）'), key: 'dl', disabled: true });
-    } else {
+    /*
+      文件夹不再有「下载」这条。
+
+      原来给的是「下载（暂不支持整个目录）」—— 一个点不动的灰条目，摆在菜单里
+      只会让人以为是坏了。「整个目录打包下载」git 本身也没有（要先把子树的 blob
+      全拉下来再压，代价和失败面都大），所以整条删掉，而不是继续标灰。
+      文件那几条（复制内容 / Raw 链接 / 下载文件 / 分享）照旧按类型给。
+    */
+    if (!isDir) {
       if (o.canWrite && o.mode === 'view') {
         /* 就地改字要一个渲染容器，所以只有「正在看这个文件」时才有这条 */
         items.push({ icon: 'pencil', label: T('编辑'), key: 'edit' });
