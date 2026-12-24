@@ -2318,7 +2318,7 @@ var ed = UI.$('#edit', host);
       var list = [];
       try { list = JSON.parse(NB.channelsJson() || '[]') || []; } catch (e) {
      }
-      var name = window.I18n.t('自动（按策略换道）');
+      var name = window.I18n.t('自动（直连优先，慢了换道）');
       if (cur && cur !== 'auto') {
         name = cur;
         list.forEach(function (r) {

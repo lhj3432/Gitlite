@@ -291,7 +291,7 @@ public class JsBridge {
     JsBridge(Activity activity, WebView webView) {
         this.activity = activity;
         refreshDlRoot();   /* 自定义下载位置：进程启动即读入用户设定，留空=默认 Download/GitLite */
-        refreshDlTuning(); /* 换道阈值（通道策略面板可调），进程启动即读入 */
+        refreshDlTuning(); /* 换道阈值（下载设置面板可调），进程启动即读入 */
         ensureChannelsLoaded();   /* 用户改过的通道清单（增删改）在这里恢复 */
         this.webView = webView;
         watchDownloads();
@@ -4316,10 +4316,10 @@ public class JsBridge {
      * 真正的「下载慢」提示另有阈值（SLOW_THRESHOLD_BPS = 100KB/s）。
      */
     private static final long DEFAULT_MIN_SPEED_BPS = 200 * 1024;
-    /** 进度保护比例的出厂值（0.5 = 慢阈值的一半），用户可在通道策略面板里改 */
+    /** 进度保护比例的出厂值（0.5 = 慢阈值的一半），用户可在「下载设置」面板里改 */
     private static final double DEFAULT_KEEP_RATIO = 0.5;
     /**
-     * 当前生效的慢阈值（字节/秒）。默认 200KB/s，**用户可在「通道策略」面板里改**。
+     * 当前生效的慢阈值（字节/秒）。默认 200KB/s，**用户可在「下载设置」面板里改**。
      *
      * 为什么改成可调：这条线是「多慢才值得换道」，而它该多大取决于用户的网 ——
      * 百兆宽带下 200KB/s 已经算废，几十 KB/s 的老宽带/移动数据下，
@@ -4372,7 +4372,7 @@ public class JsBridge {
     }
 
     /**
-     * 通道策略面板读当前两个设置。
+     * 下载设置面板读当前两个设置。
      *
      * 单位上用 KB/s（用户看得懂，也不用担心 1024 的换算）：slowKb 是慢阈值，
      * keepRatio 是进度保护比例。slowBps 一并给出，省得前端再乘一次。
@@ -4488,8 +4488,6 @@ public class JsBridge {
     private static final String KEY_ADVICE_OFF = "advice_off";
     /** 用户手动指定的下载通道；空 = 自动 */
     private static final String KEY_CH_PREF = "ch_pref";
-    /** 通道策略：auto（镜像优先）/ officialFirst（官方优先）/ official（只走官方） */
-    private static final String KEY_DL_POLICY = "dl_policy";
     /** 记录下载任务，便于完成后提示安装 APK / 卡住时换道重下 */
     private final java.util.Map<Long, DlTask> downloads = new java.util.concurrent.ConcurrentHashMap<>();
     /** 需要在下载完成后解压并安装的下载任务 */
@@ -5322,43 +5320,6 @@ public class JsBridge {
         savePreferredChannel("");
     }
 
-    /** 通道策略；未设过 = officialFirst（官方直连优先，慢/失败才走镜像） */
-    private String readDlPolicy() {
-        try {
-            String v = activity.getSharedPreferences(PREF_DL, Context.MODE_PRIVATE)
-                    .getString(KEY_DL_POLICY, "");
-            if (DownloadChannels.POLICY_AUTO.equals(v)
-                    || DownloadChannels.POLICY_OFFICIAL.equals(v)
-                    || DownloadChannels.POLICY_OFFICIAL_FIRST.equals(v)) return v;
-        } catch (Throwable t) {
-            Diag.caught(Diag.NATIVE, t);
-        }
-        /* 默认「官方优先」：先直连，失败或太慢才换镜像 */
-        return DownloadChannels.POLICY_OFFICIAL_FIRST;
-    }
-
-    @JavascriptInterface
-    public String getDownloadPolicy() {
-        return readDlPolicy();
-    }
-
-    /** 切换通道策略：auto / officialFirst / official，其它值一律落回 officialFirst */
-    @JavascriptInterface
-    public boolean setDownloadPolicy(String policy) {
-        final String v = DownloadChannels.POLICY_AUTO.equals(policy)
-                || DownloadChannels.POLICY_OFFICIAL.equals(policy)
-                || DownloadChannels.POLICY_OFFICIAL_FIRST.equals(policy)
-                ? policy : DownloadChannels.POLICY_OFFICIAL_FIRST;
-        try {
-            activity.getSharedPreferences(PREF_DL, Context.MODE_PRIVATE)
-                    .edit().putString(KEY_DL_POLICY, v).apply();
-            return true;
-        } catch (Throwable t) {
-            Diag.caught(Diag.NATIVE, t);
-            return false;
-        }
-    }
-
     /** 用户指定的通道 key；空 = 自动（按通道清单的固定顺序） */
     private String readPreferredChannel() {
         try {
@@ -5784,7 +5745,7 @@ public class JsBridge {
      */
     private List<String> candidateUrls(String url, boolean allowMirror) {
         /* 策略决定镜像与直连的先后 */
-        List<String> c = DownloadChannels.candidates(url, allowMirror, readDlPolicy());
+        List<String> c = DownloadChannels.candidates(url, allowMirror);
         String pref = readPreferredChannel();
         if (pref == null || pref.isEmpty() || c.size() <= 1) return c;
 

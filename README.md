@@ -4,7 +4,7 @@
 界面干净、不装更新器、不做遥测、不塞应用商店那套东西。
 
 - 包名：`com.githublite.app`　应用名：**GitLite**
-- 版本：`1.2.77`（versionCode `1002077`）
+- 版本：`1.2.78`（versionCode `1002078`）
 - 最低支持：Android 7.0（API 24）　编译/目标：API 34
 - 安装包：arm64-v8a（App 内无任何 `.so`，与架构无关，arm64 设备直接可装）
 
@@ -63,7 +63,9 @@
 
 - 多通道并发下载 + 自动测速选最快通道（内置 5 条，其余全部可自建）；**测速样本地址可自定义**（默认用本项目自己的 Release 附件），填错或取不到会自动退回默认
 - **通道管理**：新增、修改、删除、排序，全部通道都能改；面板里按钮在上、清单在下
-- **换道刻度可调**：慢阈值（默认 200KB/s）与「进度保护速度比例」（默认 0.5）在「通道策略」面板里直接改，改完下一个监控拍生效，不用重装
+- **下载设置**（通道管理面板右上按钮）：选下载通道 + 两个换道刻度，一页改完
+- **换道刻度可调**：慢阈值（默认 200KB/s）与「进度保护速度比例」（默认 0.5）在「下载设置」面板里直接改，改完下一个监控拍生效，不用重装
+- **候选顺序固定**：官方直连打头、镜像兜底；「通道策略」三档（镜像优先 / 官方优先 / 只走官方）已移除
 - 断点续传、失败自动换通道、下载进度通知
 - **下载管理页实时显示进行中的任务**：进度百分比、当前通道、可取消（含 App 自取的 Release 附件）
 - **Release 附件 / 源码包 / 构建产物由 App 自己流式下载**：不依赖系统下载器
@@ -149,20 +151,20 @@ keytool -genkeypair -keystore keystore/gitlite-release.jks -storetype PKCS12 \
 
 ## 五、校验
 
-本版发布包（`GitLite-1.2.77-arm64-v8a.apk`，1 228 161 字节）：
+本版发布包（`GitLite-1.2.78-arm64-v8a.apk`，1 227 285 字节）：
 
 | 项目 | 值 |
 | --- | --- |
-| APK SHA-256 | `2038347318c2fed3f92eb89ea2d177770a5265f7a83bc0ce566ef4764c460b79` |
+| APK SHA-256 | `c4a7cd6bf25288f0bab7a9d306b0861229b1859f731bcc6f8401b42274e145e7` |
 | 签名证书 SHA-256 | `d824a1d40864aafc7e423cc074de6be584b4ac92b19420996403847d4981dd88` |
 | 签名 Subject | `CN=GitLite, OU=Self Build, O=GitLite, L=Beijing, ST=Beijing, C=CN` |
-| 包内源码指纹 SRC_SHA256 | `dbb1413798285fc3a112862544360818c101aeabdba48e524eb5efa592360a56` |
+| 包内源码指纹 SRC_SHA256 | `53085fe7ece30e632f8cc85ae3fa123f18ca58d27f61769cabdb57925ceb7c12` |
 
 自检：
 
 ```bash
-shasum -a 256 GitLite-1.2.77-arm64-v8a.apk
-apksigner verify --print-certs GitLite-1.2.77-arm64-v8a.apk
+shasum -a 256 GitLite-1.2.78-arm64-v8a.apk
+apksigner verify --print-certs GitLite-1.2.78-arm64-v8a.apk
 ```
 
 构建后建议顺手核一遍「包里的前端是不是最新的」（增量构建曾经把旧的 `page-user.js` 打进包里）：

@@ -357,88 +357,34 @@ final class DownloadChannels {
     }
 
     /**
-     * 生成候选下载地址：加速镜像在前，直连兜底。
+     * 生成候选下载地址：**官方直连打头，加速镜像兜底**。
+     *
+     * <p>顺序是固定的，不再有「通道策略」三档（镜像优先 / 官方优先 / 只走官方）。
+     * 那三档的区别只有「谁排前面」：排在后面不等于不走 —— 慢了照样换道，
+     * 所以真正被省掉的只有「先试直连」这一跳，却要用户先理解一套排序概念。
+     * 国内外的网络差别交给换道去处理更实在：直连 6 秒连不上、或出过数据后
+     * 连续 3 拍低于慢阈值，就换到镜像；镜像再慢，换下一条镜像。
      *
      * @param url         原始下载地址
      * @param allowMirror 是否允许走镜像（带令牌时必须传 false）
-     * @param lastChannel 上次成功走通的通道（{@link #DIRECT} 或某个镜像前缀），
-     *                    传空串表示没有记录 —— 用户网络通常稳定，命中就能
-     *                    省掉一轮「先慢后换」的等待
      */
-    /* ── 通道策略（用户可在「下载设置」里切换）────────────────────────
-     *
-     * auto          镜像优先，慢了自动换道。国内直连 GitHub 的
-     *               Release 附件（302 到 objects.githubusercontent.com）
-     *               是最慢的一条，所以默认不把直连排前面。
-     * officialFirst 官方直连优先，失败/慢再走镜像 —— 海外网络、或本来就
-     *               能直连的用户用这个，省掉绕道。
-     * official      只走官方，一条镜像都不排 —— 对代理不信任、或代理全被
-     *               自己删光时用。
-     */
-    static final String POLICY_AUTO = "auto";
-    static final String POLICY_OFFICIAL_FIRST = "officialFirst";
-    static final String POLICY_OFFICIAL = "official";
-
     static List<String> candidates(String url, boolean allowMirror) {
-        /* 不指定策略时的默认值，和 JsBridge.readDlPolicy() 保持一致：官方优先 */
-        return candidates(url, allowMirror, POLICY_OFFICIAL_FIRST);
-    }
-
-    /**
-     * 生成候选下载地址，按 policy 决定镜像与直连的先后。
-     *
-     * @param policy 见 {@link #POLICY_AUTO} 等三个常量；未知值按 officialFirst 处理
-     */
-    static List<String> candidates(String url, boolean allowMirror, String policy) {
-        Diag.n(Diag.ALGO, "生成下载候选通道（allowMirror=" + allowMirror + "，policy=" + policy + "）");
-        /* 未知值按默认策略走，与 JsBridge 的读法保持一致 */
-        if (!POLICY_AUTO.equals(policy) && !POLICY_OFFICIAL.equals(policy)
-                && !POLICY_OFFICIAL_FIRST.equals(policy)) {
-            policy = POLICY_OFFICIAL_FIRST;
-        }
+        Diag.n(Diag.ALGO, "生成下载候选通道（allowMirror=" + allowMirror + "）");
         List<String> out = new ArrayList<>();
-        final boolean officialOnly = POLICY_OFFICIAL.equals(policy);
-        final boolean directFirst = officialOnly || POLICY_OFFICIAL_FIRST.equals(policy);
-        /* 「只走官方」：镜像表整段跳过，连拼地址都省掉 */
-        if (allowMirror && !officialOnly && isMirrorable(url)) {
-            /*
-              固定顺序，不再按「上次哪条通」重排。
-
-              那套记忆已经被移除：它会让历史上某一次偶然的成功永久改写
-              每一次下载的起步顺序 —— 用户看到的就是「一上来就是加速 3」，
-              而那条通道此刻未必还快。固定顺序的行为可预期：慢了就走
-              switchChannel 换道，不靠猜。
-            */
-            List<String> mirrors = new ArrayList<>();
-            for (Ch c : list()) {
-                /* 现在只有「前缀 + 原地址」一种拼法：模板型通道（jsdelivr）
-                   已经删掉，没有「这类文件用不上」的通道了。 */
-                if (c.prefix != null && !c.prefix.isEmpty()) mirrors.add(c.prefix + url);
-            }
-            if (directFirst) out.add(url);   /* 直连打头，镜像留在后面兜底 */
-            out.addAll(mirrors);
-        }
+        /* 直连永远在第一位：能通就是最短的一条路 */
+        out.add(url);
+        if (!allowMirror || !isMirrorable(url)) return out;
         /*
-          直连永远放在最后兜底。
+          镜像按清单顺序跟在后面，不按「上次哪条通」重排。
 
-          这里原来有一条「上次是直连通的就把直连排最前，别让海外用户白绕一圈
-          代理」的优化 —— 想法没错，实测证明它是个坑：
-
-          1) 这个偏好是**全局**的，不分文件也不分时间。某一次下载（哪怕是个
-             小文件）恰好直连走通了，直连就被永久记成「优先通道」；
-          2) 之后**每一次**下载都先试直连。国内网络下直连 GitHub 的 Release
-             附件（会 302 到 objects.githubusercontent.com）正是最慢的那条；
-          3) 更糟的是换道有代价：要熬过 GRACE_MS 宽限期才开始判慢，
-             再连续 SLOW_STRIKES 轮才真的切走 —— 用户眼睁睁看着进度条
-             卡在 0 B 十几秒，就是「下载突然变慢了」的真相。
-
-          海外用户绕代理确实会慢一点，但「慢一点」远好过「先卡十几秒」。
-          真要优化海外，应该按实际测速动态排序，而不是让一次偶然的成功
-          永久改写全局顺序 —— 正是因为这个结论，「记住上次通道」那套机制
-          在 1.2.15 被整个移除了。
+          那套记忆已经被移除：它会让历史上某一次偶然的成功永久改写每一次
+          下载的起步顺序 —— 用户看到的就是「一上来就是加速 3」，而那条通道
+          此刻未必还快。固定顺序的行为可预期：慢了就走 switchChannel 换道。
         */
-        /* 直连放在最后兜底（officialFirst 时它已经在最前面，别重复加） */
-        if (!out.contains(url)) out.add(url);
+        for (Ch c : list()) {
+            /* 只有「前缀 + 原地址」一种拼法：模板型通道（jsdelivr）已删 */
+            if (c.prefix != null && !c.prefix.isEmpty()) out.add(c.prefix + url);
+        }
         return out;
     }
 }

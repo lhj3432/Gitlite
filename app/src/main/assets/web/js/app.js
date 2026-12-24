@@ -499,7 +499,8 @@
 
     /* ---------------- 选择下载通道（选哪条走） ---------------- */
 
-    openChannelPicker: function () {
+    /** 选通道面板；onDone 在本面板关掉后回调（上层拿来刷新「当前走哪条」） */
+    openChannelPicker: function (onDone) {
       var NB = window.NativeBridge;
       if (!NB) return;
       var cur = '';
@@ -684,68 +685,28 @@
           /* 必须通知原生层停：否则面板关了测速线程还在跑，费电又费流量 */
           try { if (NB.stopChannelProbe) NB.stopChannelProbe(); } catch (e) {
      }
+          if (onDone) { try { onDone(); } catch (e) { } }
         }
       });
     },
 
-    /* ---------------- 通道策略（全应用一处定义） ----------------
+    /* ---------------- 下载设置（刻度与「这次走哪条」） ----------------
      *
-     * 三档：
-     *   auto          镜像优先，慢了自动换道 —— 默认，与 1.2.x 行为一致。
-     *                 国内直连 Release 附件（302 到 objects.githubusercontent.com）
-     *                 是最慢的一条，所以默认不把直连排前面。
-     *   officialFirst 官方直连优先，失败或太慢再走镜像 —— 海外网络、或本来
-     *                 就能直连的用户用这个，省掉绕道。
-     *   official      只走官方，一条镜像都不排 —— 对代理不放心时用。
+     * 这里原来有三样东西散在两处：「选择下载通道」在通道管理面板里、
+     * 「慢阈值 / 进度保护」在「通道策略」面板里，而「通道策略」还带一套
+     * 三档排序（镜像优先 / 官方优先 / 只走官方）。
      *
-     * 值存在原生侧的 SharedPreferences（JsBridge 的 dl_policy），
-     * 读写在 readDlPolicy/setDownloadPolicy 里，这里只负责界面。
+     * 那三档已经整块删掉：它们只决定「谁排前面」，排在后面不等于不走 ——
+     * 慢了照样换道，所以档位省下的只是「先试直连」这一跳，却要用户先理解
+     * 一套排序概念。现在候选顺序固定为「官方直连打头、镜像兜底」，
+     * 国内外网络的差别交给换道去处理。
+     *
+     * 剩下真正影响手感的两个刻度 —— 多慢算慢、过半后还保不保 ——
+     * 和「这次走哪条」一起收进本面板：文字在左，输入框在右，改完即生效。
      */
-    CHANNEL_POLICY: [
-      ['auto', '镜像优先', '国内最快；慢了自动换道'],
-      ['officialFirst', '官方优先（默认）', '先直连，失败或太慢再走镜像'],
-      ['official', '只走官方', '不使用任何镜像']
-    ],
-
-    /** 当前策略；原生桥不可用时按默认的「官方优先」处理 */
-    channelPolicy: function () {
-      try {
-        var v = window.NativeBridge && window.NativeBridge.getDownloadPolicy && window.NativeBridge.getDownloadPolicy();
-        return v === 'auto' || v === 'officialFirst' || v === 'official' ? v : 'officialFirst';
-      } catch (e) { return 'officialFirst'; }
-    },
-
-    /** 策略的说明文字：「档位 · 一句话」，描述行与菜单项都从同一张表来 */
-    channelPolicyText: function (which) {
-      var v = App.channelPolicy();
-      for (var i = 0; i < App.CHANNEL_POLICY.length; i++) {
-        if (App.CHANNEL_POLICY[i][0] === v) {
-          var row = App.CHANNEL_POLICY[i];
-          return which === 'label' ? window.I18n.t(row[1]) : window.I18n.t(row[1]) + ' · ' + window.I18n.t(row[2]);
-        }
-      }
-      return '';
-    },
-
-    /**
-     * 通道策略面板：三档 + 两个「多慢算慢」的刻度。
-     *
-     * 以前是 UI.choose 的三选一 —— 但三档只是「按什么顺序排」，真正决定
-     * 「什么时候换道」的阈值一行都改不了，只有重打包。现在合成一个面板：
-     * 上面选档位（点一下就地生效，不关面板），下面两个输入框调刻度。
-     *
-     * 刻度的含义（和原生 slowToSwitch 一一对应）：
-     *   慢阈值     —— 连续 3 拍都低于它才换道。默认 200KB/s。
-     *   保护比例   —— 已经下过半时，只要速度还高于「慢阈值 × 比例」就继续等。
-     *                 默认 0.5（即 100KB/s），填 1 等于关掉这层保护。
-     *
-     * 两个值都落在原生 SharedPreferences 里（getDlTuning/setDlTuning），
-     * 写完下一拍就用新值 —— 不用重启，也不用重装。
-     */
-    pickChannelPolicy: function (onDone) {
+    openDownloadSettings: function () {
       var NB = window.NativeBridge;
-      var cur = App.channelPolicy();
-      var tun = { slowKb: 200, keepRatio: 0.5, minKb: 32, maxKb: 10240 };
+      var tun = { slowKb: 200, keepRatio: 0.5, defaultKb: 200, defaultRatio: 0.5, minKb: 32, maxKb: 10240 };
       try { tun = JSON.parse((NB && NB.getDlTuning ? NB.getDlTuning() : '') || '{}') || tun; } catch (e) {
      }
       var state = { slowKb: Number(tun.slowKb) || 200, keepRatio: Number(tun.keepRatio) };
@@ -753,61 +714,77 @@
       var minKb = Number(tun.minKb) || 32;
       var maxKb = Number(tun.maxKb) || 10240;
 
-      var opts = App.CHANNEL_POLICY.map(function (row) {
-        return '<button class="opt opt-2line' + (row[0] === cur ? ' on' : '') + '" data-k="' + row[0] + '">' +
-          '<span class="opt-ico">' + window.icon(row[0] === cur ? 'check' : 'dot', 18) + '</span>' +
-          '<span class="opt-txt"><span class="opt-label">' + U.esc(window.I18n.t(row[1])) + '</span>' +
-          '<span class="opt-desc">' + U.esc(window.I18n.t(row[2])) + '</span></span></button>';
-      }).join('');
+      /* 当前走哪条：名字从清单里查（id 或 prefix 都能对上），查不到退化成 host，
+         绝不写「已指定：https://xxx/」这种半截地址 */
+      function curChannelText() {
+        var cur = '';
+        try { cur = (NB && NB.getChannel && NB.getChannel()) || ''; } catch (e) {
+       }
+        if (!cur || cur === 'auto') return window.I18n.t('自动（直连优先，慢了换道）');
+        if (cur === 'direct') return window.I18n.t('直连');
+        var name = '', rows = [];
+        try { rows = JSON.parse(NB.channelsJson() || '[]') || []; } catch (e) {
+       }
+        rows.forEach(function (r) { if (r && (r.id === cur || r.prefix === cur)) name = r.label; });
+        if (name) return name;
+        var h = cur.indexOf('://') >= 0 ? cur.substring(cur.indexOf('://') + 3) : cur;
+        while (h.charAt(h.length - 1) === '/') h = h.substring(0, h.length - 1);
+        return h;
+      }
 
-      var body = opts +
-        '<div class="section"></div>' +
-        '<div class="field"><label>' + window.I18n.t('慢阈值（KB/s）') + '</label>' +
-        '<input class="input" id="ch-slow" type="number" inputmode="numeric" min="' + minKb + '" max="' + maxKb + '" value="' + state.slowKb + '">' +
-        '<div class="hint">' + window.I18n.t("连续 3 秒都低于这个速度才换道。默认 ") + (Number(tun.defaultKb) || 200) +
-        window.I18n.t(' KB/s，可填 ') + minKb + '～' + maxKb + window.I18n.t('。') + '</div></div>' +
-        '<div class="field"><label>' + window.I18n.t('进度保护速度比例') + '</label>' +
-        '<input class="input" id="ch-keep" type="number" inputmode="decimal" step="0.1" min="0.1" max="1" value="' + state.keepRatio + '">' +
-        '<div class="hint">' + window.I18n.t("已经下过半时，速度还高于「慢阈值 × 这个比例」就不换道。默认 ") +
-        (Number(tun.defaultRatio) || 0.5) + window.I18n.t('，可填 0.1～1（填 1 等于不保护）。') + '</div></div>';
+      /* 默认值与范围写在顶部一句里，而不是每个数字框下面挂两行说明 ——
+         说明一长，行高就被撑到 100px 上下，一屏放不下三行 */
+      var body =
+        '<div class="ch-tip">' +
+        window.I18n.t("两个刻度改完立刻生效，不用重装：慢阈值默认 ") + (Number(tun.defaultKb) || 200) +
+        window.I18n.t(" KB/s（") + minKb + '～' + maxKb + window.I18n.t("），进度保护比例默认 ") +
+        (Number(tun.defaultRatio) || 0.5) + window.I18n.t("（0.1～1）。") + '</div>' +
+        '<div class="list">' +
+        '<div class="list-row ch-row" id="ds-pick">' +
+        '<span class="ch-ico">' + window.icon('pulse', 15) + '</span>' +
+        '<span class="row-main"><span class="row-title">' + window.I18n.t('选择下载通道') + '</span>' +
+        '<span class="row-desc" id="ds-pick-cur">' + U.esc(curChannelText()) + '</span></span>' +
+        '<span class="row-acts">' + window.icon('chevron-right', 16) + '</span>' +
+        '</div>' +
+        /* 数字框放在文字右侧：这两个刻度是「填个数」而不是「点一下进下一层」，
+           一行里直接改完，少一次进出 */
+        '<div class="list-row ch-row">' +
+        '<span class="row-main"><span class="row-title">' + window.I18n.t('慢阈值') + '</span>' +
+        '<span class="row-desc">' + window.I18n.t('连续 3 秒都低于它就换道') + '</span></span>' +
+        '<span class="ds-num"><input class="input" id="ds-slow" type="number" inputmode="numeric" min="' + minKb +
+        '" max="' + maxKb + '" value="' + state.slowKb + '"><span class="ds-unit">KB/s</span></span>' +
+        '</div>' +
+        '<div class="list-row ch-row">' +
+        '<span class="row-main"><span class="row-title">' + window.I18n.t('进度保护速度比例') + '</span>' +
+        '<span class="row-desc">' + window.I18n.t('过半后仍高于「慢阈值 × 此值」就不换道') + '</span></span>' +
+        '<span class="ds-num"><input class="input" id="ds-keep" type="number" inputmode="decimal" step="0.1" min="0.1" max="1" value="' +
+        state.keepRatio + '"><span class="ds-unit">×</span></span>' +
+        '</div></div>';
 
       UI.sheet({
-        title: window.I18n.t('通道策略'), icon: 'server', body: body,
-        onMount: function (b, close) {
+        title: window.I18n.t('下载设置'), icon: 'gear', body: body,
+        onMount: function (bodyEl) {
           var root = document.getElementById('sheet-root');
-          /* 两个数字框共用：落盘 + 提示 + 让上层刷新描述行。
-             选档位不走这里 —— 策略本来就有自己的 setDownloadPolicy，
-             顺手再写一遍阈值只会多一次无意义的落盘。 */
           var saveTune = function (msg) {
             try {
               if (NB && NB.setDlTuning) NB.setDlTuning(JSON.stringify(state));
             } catch (e) {
             }
             UI.toast(msg);
-            if (onDone) onDone();
           };
-          /* 档位：点一下就生效，面板留着 —— 改完策略往往还想顺手调刻度 */
-          UI.$$('.opt', root).forEach(function (btn) {
-            btn.onclick = function () {
-              var k = btn.getAttribute('data-k');
-              try {
-                if (NB && NB.setDownloadPolicy) NB.setDownloadPolicy(k);
-              } catch (e) {
-              }
-              UI.$$('.opt', root).forEach(function (o) {
-                var on = o === btn;
-                o.classList.toggle('on', on);
-                var ico = o.querySelector('.opt-ico');
-                if (ico) ico.innerHTML = window.icon(on ? 'check' : 'dot', 18);
-              });
-              UI.toast(window.I18n.t('通道策略已更新'));
-              if (onDone) onDone();
-            };
-          });
 
-          /* 两个数字框：失焦/回车时校验，越界夹回范围并把合法值写回去，
-             不留「框里是 50000、实际按 10240 跑」这种对不上的状态 */
-          var slowIn = root.querySelector('#ch-slow');
+          /* 选通道：叠一层上去（不关本层），回来时把「当前走哪条」就地刷一遍 */
+          var pick = bodyEl.querySelector('#ds-pick');
+          if (pick) pick.onclick = function () {
+            var desc = bodyEl.querySelector('#ds-pick-cur');
+            App.openChannelPicker(function () {
+              if (desc) desc.textContent = curChannelText();
+            });
+          };
+
+          /* 两个数字框：失焦/回车校验，越界夹回范围并写回框里，
+             不留「框里 50000、实际按 10240 跑」这种对不上的状态 */
+          var slowIn = root.querySelector('#ds-slow');
           if (slowIn) slowIn.onchange = function () {
             var v = Math.round(Number(slowIn.value));
             if (!isFinite(v)) v = state.slowKb;
@@ -818,7 +795,7 @@
             state.slowKb = v;
             saveTune(window.I18n.t('慢阈值已更新：') + v + ' KB/s');
           };
-          var keepIn = root.querySelector('#ch-keep');
+          var keepIn = root.querySelector('#ds-keep');
           if (keepIn) keepIn.onchange = function () {
             var v = Number(keepIn.value);
             if (!isFinite(v)) v = state.keepRatio;
@@ -852,24 +829,6 @@
       try { rows = JSON.parse(NB.channelsJson() || '[]') || []; } catch (e) {
      }
 
-      /* 「下载通道」那一行的副标题：现在走哪条。
-         名字从清单里查（id 或 prefix 都能对上），查不到就退化成 host，
-         绝不在界面上写「已指定：https://xxx/」这种半截地址。 */
-      function curChannelText(list) {
-        var cur = '';
-        try { cur = (NB.getChannel && NB.getChannel()) || ''; } catch (e) {
-       }
-        if (!cur || cur === 'auto') return window.I18n.t('自动（按策略换道）');
-        if (cur === 'direct') return window.I18n.t('直连');
-        var name = '';
-        (list || []).forEach(function (r) {
-          if (r && (r.id === cur || r.prefix === cur)) name = r.label;
-        });
-        if (name) return name;
-        var h = cur.indexOf('://') >= 0 ? cur.substring(cur.indexOf('://') + 3) : cur;
-        while (h.charAt(h.length - 1) === '/') h = h.substring(0, h.length - 1);
-        return h;
-      }
       function reopen() { try { App.openChannelManager(); } catch (e) {
      } }
 
@@ -880,37 +839,25 @@
      }
       var sampleDesc = probe.custom || window.I18n.t("默认（本项目的测速样本 speed-test.txt）");
 
-      /* 按钮组（恢复默认 / 新增通道）原来压在面板底栏，和通道清单隔着样本、
-         选通道、策略三行 —— 想动清单得先滑过一整屏设置。现在按钮在上、清单在下：
-         上半屏是「能做什么」，下半屏才是「现在有什么」。 */
+      /* 按钮组（恢复默认 / 新增通道 / 下载设置）原来压在面板底栏，和通道清单
+         隔着样本行 —— 想动清单得先滑过一整屏设置。现在按钮在上、清单在下：
+         上半屏是「能做什么」，下半屏才是「现在有什么」。
+         「下载设置」紧挨着「新增通道」：管清单和管理刻度是同一类事，
+         但刻度不属于清单，所以进下一层面板，不和清单行混排。 */
       var acts =
         '<div class="ch-acts">' +
         '<button class="btn" data-reset>' + window.I18n.t('恢复默认') + '</button>' +
         '<button class="btn primary" data-add>' + window.I18n.t('新增通道') + '</button>' +
+        '<button class="btn" data-dlset>' + window.I18n.t('下载设置') + '</button>' +
         '</div>';
 
+      /* 设置区现在只剩「测速样本地址」——选通道与两个刻度都进了「下载设置」 */
       var settings =
         '<div class="list">' +
         '<div class="list-row ch-row" id="ch-sample">' +
         '<span class="ch-ico">' + window.icon('link', 15) + '</span>' +
         '<span class="row-main"><span class="row-title">' + window.I18n.t('测速样本地址') + '</span>' +
         '<span class="row-desc mono">' + U.esc(sampleDesc) + '</span></span>' +
-        '<span class="row-acts">' + window.icon('chevron-right', 16) + '</span>' +
-        '</div>' +
-        /* 选通道原来在下载页里占一整行，现在收到这里：管理清单和「这次走哪条」
-           本来就是一件事的两面，放一起顺手，也省掉页面上一块常驻的入口。 */
-        '<div class="list-row ch-row" id="ch-pick">' +
-        '<span class="ch-ico">' + window.icon('pulse', 15) + '</span>' +
-        '<span class="row-main"><span class="row-title">' + window.I18n.t('选择下载通道') + '</span>' +
-        '<span class="row-desc" id="ch-pick-cur">' + U.esc(curChannelText(rows)) + '</span></span>' +
-        '<span class="row-acts">' + window.icon('chevron-right', 16) + '</span>' +
-        '</div>' +
-        /* 通道策略紧跟在「下载通道」下面：一个是「走哪条」，一个是「按什么规矩
-           排先后」，两件事连在一起看才明白。三档 + 两个刻度都在这里改。 */
-        '<div class="list-row ch-row" id="ch-policy">' +
-        '<span class="ch-ico">' + window.icon('server', 15) + '</span>' +
-        '<span class="row-main"><span class="row-title">' + window.I18n.t('通道策略') + '</span>' +
-        '<span class="row-desc" id="ch-policy-desc"></span></span>' +
         '<span class="row-acts">' + window.icon('chevron-right', 16) + '</span>' +
         '</div></div>';
 
@@ -934,7 +881,7 @@
         '<div class="section"></div>' + chList;
 
       UI.sheet({
-        /* 不再用底栏：两个按钮已经在 body 里（清单上方） */
+        /* 不再用底栏：三枚按钮已经在 body 里（清单上方） */
         title: window.I18n.t('下载通道管理'), icon: 'gear', body: body,
         onMount: function (bodyEl, closeFn) {
           var root = document.getElementById('sheet-root');
@@ -969,19 +916,11 @@
           });
           var sampleRow = bodyEl.querySelector('#ch-sample');
           if (sampleRow) sampleRow.onclick = function () { closeFn(); App.openProbeSample(); };
-          var pickRow = bodyEl.querySelector('#ch-pick');
-          if (pickRow) pickRow.onclick = function () { closeFn(); App.openChannelPicker(); };
-          var polRow = bodyEl.querySelector('#ch-policy');
-          if (polRow) {
-            var polDesc = bodyEl.querySelector('#ch-policy-desc');
-            var paintPol = function () { if (polDesc) polDesc.textContent = App.channelPolicyText(); };
-            paintPol();
-            polRow.onclick = function () {
-              App.pickChannelPolicy(paintPol);
-            };
-          }
           var addBtn = root.querySelector('[data-add]');
           if (addBtn) addBtn.onclick = function () { closeFn(); App.openChannelEditor(null); };
+          /* 下载设置也是「进下一层」：它管的是刻度与选通道，和这份清单不是一类东西 */
+          var dlsetBtn = root.querySelector('[data-dlset]');
+          if (dlsetBtn) dlsetBtn.onclick = function () { closeFn(); App.openDownloadSettings(); };
           var resetBtn = root.querySelector('[data-reset]');
           if (resetBtn) resetBtn.onclick = function () {
             UI.confirm(window.I18n.t('恢复默认通道'),
