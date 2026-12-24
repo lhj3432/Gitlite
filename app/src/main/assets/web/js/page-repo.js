@@ -754,8 +754,7 @@
       '-',
       { icon: 'git-commit', label: window.I18n.t("提交记录"), key: 'commits' },
       { icon: 'people', label: window.I18n.t('贡献者'), key: 'contributors' },
-      { icon: 'git-branch', label: window.I18n.t('分支'), key: 'branches' },
-      { icon: 'tag', label: window.I18n.t('标签'), key: 'tags' },
+      { icon: 'git-branch', label: window.I18n.t('分支与标签管理'), key: 'refsManage' },
       { icon: 'milestone', label: window.I18n.t('里程碑'), key: 'milestones' },
       { icon: 'people', label: window.I18n.t('协作者'), key: 'collaborators' },
       { icon: 'star', label: window.I18n.t('加入收藏夹'), key: 'starlists' },
@@ -769,6 +768,13 @@
       if (k === 'share') return window.NativeBridge && NativeBridge.share ? NativeBridge.share(repo.html_url, repo.full_name) : UI.copy(repo.html_url, window.I18n.t('链接已复制'));
       if (k === 'analytics') return analyticsMenu(repo);
       if (k === 'starlists') return window.StarLists ? window.StarLists.picker(repo) : UI.toast(window.I18n.t("列表功能加载失败"));
+      /* 分支 / 标签的「列表」页签撤掉了，改由这个管理面板统一入口
+         （新建、删除分支和标签都在这儿），所以它不是一个路由跳转 */
+      if (k === 'refsManage') {
+        if (window.RepoTools) window.RepoTools.refsManage(repo);
+        else UI.toast(window.I18n.t("分析功能加载失败"));
+        return;
+      }
       state.navTo = k;   // 从「更多」里选的也是主动导航，同理滚进视野
       window.Router.go('/' + repo.full_name + '/' + k);
     });
@@ -790,7 +796,10 @@
       ['traffic', 'graph', window.I18n.t('流量分析'), window.I18n.t('最近 14 天的浏览、克隆、来源站点与热门页面')],
       ['stats', 'pulse', window.I18n.t('仓库统计'), window.I18n.t('每周提交、提交时段分布、贡献者排行')],
       ['community', 'people', window.I18n.t('社区健康度'), window.I18n.t('README / 许可证 / 贡献指南等必备文件齐全度')],
-      ['pages', 'globe', 'GitHub Pages', window.I18n.t('站点地址、发布来源与最近构建')]
+      ['pages', 'globe', 'GitHub Pages', window.I18n.t('站点地址、发布来源与最近构建')],
+      /* 原来挂在设置页「分支与安全」里。它读的是规则本身，属于「看看仓库
+         现在是什么状况」，跟协作者、归档那种要动手改的设置不是一回事 */
+      ['protection', 'shield', window.I18n.t('分支保护 / 规则集'), window.I18n.t('查看受保护分支的具体规则与 Rulesets')]
     ];
     if (!X) {
       UI.toast(window.I18n.t("分析功能加载失败"));
@@ -817,6 +826,7 @@
             if (k === 'traffic') X.traffic(repo);
             else if (k === 'stats') X.stats(repo);
             else if (k === 'community') X.community(repo);
+            else if (k === 'protection') X.protection(repo);
             else X.pages(repo);
           };
         });
@@ -6054,20 +6064,6 @@
         window.I18n.t(" 改为") + (repo.private ? window.I18n.t('公开') : window.I18n.t("私有")) + '</button>' : '') +
       '</div>' +
 
-      /* ---- 分支与安全 ---- */
-      '<div class="section"></div>' +
-      '<div class="set-group-title">' + window.I18n.t('分支与安全') + '</div>' +
-      '<div class="card" style="padding:6px">' +
-      '<button class="list-row" id="x-protect">' + window.icon('shield', 15) +
-      '<span class="row-main"><span class="row-title">' + window.I18n.t('分支保护 / 规则集') + '</span>' +
-      '<span class="row-desc">' + window.I18n.t('查看受保护分支的具体规则与 Rulesets') + '</span></span>' +
-      window.icon('chevron-right', 16) + '</button>' +
-      '<button class="list-row" id="x-refs">' + window.icon('git-branch', 15) +
-      '<span class="row-main"><span class="row-title">' + window.I18n.t('分支与标签管理') + '</span>' +
-      '<span class="row-desc">' + window.I18n.t('新建、删除分支和标签（走 Git Data，不产生提交历史）') + '</span></span>' +
-      window.icon('chevron-right', 16) + '</button>' +
-      '</div>' +
-
       (canEdit ? '<div class="section"></div>' +
         '<div class="set-group-title" style="color:var(--danger)">危险区域</div>' +
         '<div class="card" style="padding:14px">' +
@@ -6111,8 +6107,6 @@
         var b = UI.$('#' + id, box);
         if (b) b.onclick = fn;
       };
-      bind('x-protect', function () { X.protection(repo); });
-      bind('x-refs', function () { X.refsManage(repo); });
     })();
 
     var collabBtn = UI.$('#s-collab', box);
