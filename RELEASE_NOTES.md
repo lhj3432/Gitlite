@@ -1,3 +1,51 @@
+# GitLite v1.2.86（删掉「一键打包 APK」向导）
+
+> 上一轮只讲原理，这一轮按结论动手：这条向导要替用户往仓库里写 `.github/workflows/build-apk.yml`
+> 并立刻 dispatch，质量全押在三段字符串拼出来的 YAML 上，边角上都是坑。
+> 整条拆掉，只保留真正在做事的：产物下载、手动触发构建、运行详情。
+> 版本号 1.2.86 / versionCode 1002086。
+
+## 1. 为什么删
+
+| 向导里的实现 | 后果 |
+| --- | --- |
+| `find . -name build.gradle` 后 `sed` 改版本号 | 连 library 模块、示例工程一起改，`versionName` 在 library 里本就无效 |
+| `find . -name "*.apk" \| head -1` 改名 | 多 ABI / 多 module 只改一个，其余静默不动 |
+| ZIP 模板 | 产出 `app.zip`，压根不产 APK，入口却叫「打包 APK」 |
+| 口令派生 keystore（`SHA1PRNG(sha256(seed))`） | 6 位字母数字即可穷举出同一把签名密钥，安全性名不副实 |
+| `detectProject` 只看默认分支根目录 | KMP / `app/` 子模块工程误判成 Android，构建必然失败 |
+
+## 2. 页面
+
+| 位置 | 改前 | 改后 |
+| --- | --- | --- |
+| Actions 标签顶部 | 「一键打包 APK」（主按钮）+「手动触发构建」 | 只留「手动触发构建」 |
+| 无工作流时点手动触发 | 自动跳进打包向导 | toast：这个仓库还没有可手动触发的工作流，需先在 `.github/workflows` 里添加配置 |
+
+## 3. 一并删掉的代码
+
+| 位置 | 内容 |
+| --- | --- |
+| `page-repo.js` | 整块约 690 行：`WF_TEMPLATES`（android / flutter / zip）、`yamlHead`、`onBlock`、`artifactName`、`versionStep`、`renameStep`、`signStep`、`yq`、`SIGN_SECRETS`、`detectProject`、`buildApkWizard`、`pickBuildTemplate`、`writeWorkflowAndRun` |
+| `JsBridge.java` | `makeKeystore()` |
+| `KeyTool.java` | 整文件删除（口令派生密钥对 + 自签证书 + PKCS12 打包，只服务上面那个方法） |
+| `api.js` | `Native.makeKeystore()`、`Native._ks()`、`_ksCbs` |
+| `app.css` | `.list-row.sel`、`.wf-preview*`、`.field > label.sub`、`.input.bad / .textarea.bad`、`.err-hint`、`#wf-code` |
+| `i18n-strings.js` | 50 条失效词条，另补 1 条新的英文对照（无工作流时的提示），现 1431 条零死键零重复 |
+
+保留：`b64()`（改文件 / 议题 / wiki 都在用）、构建产物列表与「下载 ZIP / 解压并安装」、运行详情、
+日志、重跑、取消、工作流筛选。
+
+## 4. 验证
+
+| 检查 | 结果 |
+| --- | --- |
+| 残留引用 | `addwf` / `buildApkWizard` / `WF_TEMPLATES` / `makeKeystore` / `KeyTool` / `_ksCbs` 全 0 命中 |
+| 语法 | `node --check` 三个改动文件全通过 |
+| 词条 | 1431 条，死键 0，重复 0 |
+| 构建 | `:app:assembleRelease` 通过；`verify-apk-web.py` 核对 32 个文件 0 个有问题 |
+| 包信息 | 1.2.86 / 1002086，APK 1 214 401 字节（比上版少 13 712 字节），SHA-256 `cdb3a517…7a49e854` |
+
 # GitLite v1.2.85（清缓存说清账 / 代码视图三处硬伤 / 死代码清扫）
 
 > 三件事一起做：清除缓存改成「可清理多少、保留多少、清完还剩多少」；

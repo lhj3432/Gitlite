@@ -172,7 +172,6 @@
     /* ---------------- 文件能力（上传用） ---------------- */
     _pickCbs: Object.create(null),
     _readCbs: Object.create(null),
-    _ksCbs: Object.create(null),
 
     /** 是否有原生文件选择能力 */
     canPick: function () {
@@ -336,42 +335,6 @@
       var cb = this._readCbs[id];
       if (!cb) return;
       delete this._readCbs[id];
-      cb(b64, err);
-    },
-
-    /**
-     * 在应用内生成签名密钥。
-     * 输入一串英文字母和数字（口令），直接得到可用于签名的 keystore（Base64）。
-     * 同一串口令永远得到同一把钥匙 —— 这就是「使用同一个签名」的实现方式。
-     */
-    makeKeystore: function (seed, alias, pass) {
-      var self = this;
-      if (!(window.NativeBridge && typeof window.NativeBridge.makeKeystore === 'function')) {
-        return Promise.reject(new Error(window.I18n.t('当前版本不支持在应用内生成签名')));
-      }
-      return new Promise(function (resolve, reject) {
-        var id = 'k' + (self.seq++);
-        var timer = setTimeout(function () {
-          delete self._ksCbs[id];
-          reject(new Error(window.I18n.t('生成签名超时，请重试')));
-        }, 120000);
-        self._ksCbs[id] = function (b64, err) {
-          clearTimeout(timer);
-          if (err) reject(new Error(err)); else resolve(b64);
-        };
-        try {
-          window.NativeBridge.makeKeystore(id, seed, alias || 'gitlite', pass, pass);
-        } catch (e) {
-          clearTimeout(timer);
-          delete self._ksCbs[id];
-          reject(e);
-        }
-      });
-    },
-    _ks: function (id, b64, err) {
-      var cb = this._ksCbs[id];
-      if (!cb) return;
-      delete this._ksCbs[id];
       cb(b64, err);
     },
 
@@ -1834,7 +1797,7 @@
      * 拿输出的哈希对「设置 → 关于 → 源码指纹」里显示的那串，
      * 一致就说明手上的包确实来自这份源码。
      */
-    SRC_SHA256: '8e7f774d735c78d9d38cc4c9fbf2933cda3d5f77be1cbcb795d4a489355ff013'
+    SRC_SHA256: 'c20aef361d2ca34e33efcdc5ab0f9f25616a8d339acb3a8ff7072cfc042d67f4'
   };
 
   window.API = API;

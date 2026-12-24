@@ -1246,19 +1246,6 @@ html[data-theme="dark"] .toast { background: #30363d; }
 .input.ok { border-color: var(--success); box-shadow: 0 0 0 3px rgba(26,127,55,.12); }
 .hint.ok-hint { color: var(--success); font-weight: 600; }
 
-/* ============ 一键打包 APK / 工作流模板 ============ */
-/* 选中态：边框与底色一起变，避免只靠图标颜色区分 */
-.list-row.sel { border-color: var(--accent); background: var(--accent-subtle); }
-.list-row.sel .row-title { color: var(--accent); font-weight: 600; }
-.wf-preview { margin: 4px 0 0; }
-.wf-preview > summary {
-  cursor: pointer; padding: 8px 0; color: var(--accent);
-  font-size: calc(13px * var(--ui-scale, 1)); font-weight: 600; list-style: none;
-}
-.wf-preview > summary::-webkit-details-marker { display: none; }
-.wf-preview > summary::before { content: '▸ '; }
-.wf-preview[open] > summary::before { content: '▾ '; }
-
 /* 行内操作按钮（构建产物：安装 / 下载 ZIP） */
 .row-acts { display: flex; align-items: center; gap: 2px; margin-left: 4px; flex: none; }
 .row-act {
@@ -1267,18 +1254,6 @@ html[data-theme="dark"] .toast { background: #30363d; }
 }
 .row-act:active { background: var(--canvas-inset); color: var(--accent); }
 .row-act svg { pointer-events: none; }
-
-/* ============ 打包向导：子标签 / 校验错误 ============ */
-.field > label.sub {
-  font-size: calc(12px * var(--ui-scale, 1)); font-weight: 600; color: var(--fg-muted); margin-bottom: 4px;
-}
-/* 校验不通过的输入框：红框，一眼看出是哪一项没填 */
-.input.bad, .textarea.bad {
-  border-color: var(--danger);
-  box-shadow: 0 0 0 3px rgba(207,34,46,.15);
-}
-.err-hint { color: var(--danger) !important; font-weight: 600; }
-.wf-preview #wf-code { min-height: 260px; }
 
 /* 通知多选（长按任意一条进入） */
 .notif { position: relative; }

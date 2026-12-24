@@ -1239,32 +1239,6 @@ public class JsBridge {
         });
     }
 
-    /**
-     * 在应用内把用户输入的字母数字变成签名密钥（PKCS12 的 Base64）。
-     *
-     * 用户不想为了签名去电脑上敲 keytool，所以钥匙由 App 自己生成。
-     * 同一串输入会派生出同一把钥匙，因此换设备、换时间都能重建出
-     * 完全相同的签名，打出来的包可以覆盖安装。
-     * 计算 RSA 2048 需要几秒，所以走线程池，结果通过 window.Native._ks 回调。
-     */
-    @JavascriptInterface
-    public void makeKeystore(String id, String seed, String alias, String storePass, String keyPass) {
-        pool.execute(() -> {
-            try {
-                byte[] ks = KeyTool.makeKeystore(seed, alias, storePass, keyPass);
-                String b64 = android.util.Base64.encodeToString(ks, android.util.Base64.NO_WRAP);
-                runJs("window.Native._ks(" + JSONObject.quote(String.valueOf(id)) + ","
-                        + JSONObject.quote(b64) + ",\"\")");
-            } catch (Throwable t) {
-            Diag.caught(Diag.NATIVE, t);
-                String msg = t.getMessage();
-                if (msg == null) msg = t.getClass().getSimpleName();
-                runJs("window.Native._ks(" + JSONObject.quote(String.valueOf(id)) + ",null,"
-                        + JSONObject.quote(msg) + ")");
-            }
-        });
-    }
-
     /** 应用版本号，供「设置 → 关于」显示。 */
     @JavascriptInterface
     public String appVersion() {
