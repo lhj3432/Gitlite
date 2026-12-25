@@ -22,7 +22,7 @@
 | 加载冒烟：五路由 × 深色 | 全部 `ERRS[0]`，0 个 JS 错误 |
 | 包内前端 | `verify-apk-web.py`：31 个文件，0 个有问题 |
 
-包信息：`GitLite-1.2.126-arm64-v8a.apk`，1 243 908 字节，SHA-256 `7bc7a9702a1a3a41a202ef7f3dc3386c1296baa643224309624e3cc469c1a375`，SRC `09b692c307ef4c65485bcfd5aa7e6d3f65a9f63821d4c37bd3d40b8ccfba7092`，源码包 ZIP_SIZE_PLACEHOLDER 字节。
+包信息：`GitLite-1.2.126-arm64-v8a.apk`，1 243 908 字节，SHA-256 `7bc7a9702a1a3a41a202ef7f3dc3386c1296baa643224309624e3cc469c1a375`，SRC `09b692c307ef4c65485bcfd5aa7e6d3f65a9f63821d4c37bd3d40b8ccfba7092`，源码包 7 458 825 字节。
 
 # GitLite v1.2.125（选图没反应的真因：调错了对象）
 
