@@ -19,7 +19,7 @@
 | 冒烟 | 面板渲染 5 行、0 JS 错误；十个路由冒烟 0 JS 错误；包内前端 31 文件 0 问题 |
 
 包信息：`com.githublite.app` 1.2.116 / 1002116，APK 1 236 328 字节，SHA-256 `1deb4bd3…abdf614`，
-SRC_SHA256 `cdbb8400…2accbe69`，源码包 ZIP_SIZE_PLACEHOLDER 字节。
+SRC_SHA256 `cdbb8400…2accbe69`，源码包 7 437 647 字节。
 
 # GitLite v1.2.115（去掉「iOS 风格」开关，只留一套界面；样式表合并成单一出处）
 
