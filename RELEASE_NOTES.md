@@ -21,7 +21,7 @@
 | 桥方法比对 | `window.API.*` / `window.Native.*` 未定义调用 0 处 |
 | 包内前端 | `verify-apk-web.py`：31 个文件，0 个有问题 |
 
-包信息：`GitLite-1.2.125-arm64-v8a.apk`，1 243 848 字节，SHA-256 `8333fa449d8649ad369ce367a71ee7919e43307d421dbbfd0ed75cb9a993a61e`，SRC `e94e1cf621ca38ae0f4b0c9f2f681353b580bf869582b65f1e0214c67656384f`，源码包 ZIP_SIZE_PLACEHOLDER 字节。
+包信息：`GitLite-1.2.125-arm64-v8a.apk`，1 243 848 字节，SHA-256 `8333fa449d8649ad369ce367a71ee7919e43307d421dbbfd0ed75cb9a993a61e`，SRC `e94e1cf621ca38ae0f4b0c9f2f681353b580bf869582b65f1e0214c67656384f`，源码包 7 457 975 字节。
 
 # GitLite v1.2.124（只留一套观感、文件选择器点名 DocumentsUI）
 
