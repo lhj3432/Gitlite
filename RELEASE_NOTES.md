@@ -13,7 +13,7 @@
 
 **实测**（500×1084 无头，深浅两色）：`#rtabs` 计算样式 `background = rgba(28,28,30,0.42)`、`border-bottom-width = 0px`、`backdrop-filter = url("#lens") saturate(1.4) blur(3px)`；往 `#view` 追加 14 行填充内容后滚 260px，吸顶的页签栏下方能看见「HTTPS / SSH / 下载 ZIP」与克隆地址卡片透出来并被模糊；页签栏贴顶位置 `y=78`（顶栏下沿），橙线下划线与标题未受影响；用户页 `.tabs` 同观感；九条路由冒烟全 `ERRS[0]`；包内前端 31 文件 0 问题。
 
-包信息：`com.githublite.app` 1.2.137 / 1002137，APK 1 247 588 字节，SHA-256 `5634e000…fba21c8`，源码包 ZIP_SIZE_PLACEHOLDER，SRC_SHA256 `685d9754…0d5a5f`。
+包信息：`com.githublite.app` 1.2.137 / 1002137，APK 1 247 588 字节，SHA-256 `5634e000…fba21c8`，源码包 7 476 440，SRC_SHA256 `685d9754…0d5a5f`。
 
 ---
 
