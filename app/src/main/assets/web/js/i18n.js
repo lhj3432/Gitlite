@@ -73,8 +73,9 @@
 
     /* ---- 我的 ---- */
     'me.edit': '编辑资料',
-    'me.avatar': '更换头像',
     'me.newRepo': '新建仓库',
+    'me.newGist': '新建 Gist',
+    'me.manage': '管理我的 GitHub',
     'me.repos': '我的仓库',
     'me.stars': '我的 Star',
     'me.issues': '我的议题',
@@ -84,7 +85,6 @@
     'me.settings': '设置',
     'me.appSettings': '应用设置',
     'me.gists': '我的 Gist',
-    'me.avatarWeb': '需网页端',
     'me.notSet': '未设置',
     'me.overview': '数据概览',
 
@@ -157,8 +157,9 @@
 
     /* ---- Me ---- */
     'me.edit': 'Edit Profile',
-    'me.avatar': 'Change Avatar',
     'me.newRepo': 'New Repository',
+    'me.newGist': 'New Gist',
+    'me.manage': 'Manage My GitHub',
     'me.repos': 'My Repositories',
     'me.stars': 'My Stars',
     'me.issues': 'My Issues',
@@ -168,7 +169,6 @@
     'me.settings': 'Settings',
     'me.appSettings': 'App Settings',
     'me.gists': 'My Gists',
-    'me.avatarWeb': 'Web only',
     'me.notSet': 'Not set',
     'me.overview': 'Statistics',
 

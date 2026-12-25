@@ -856,7 +856,6 @@
     "已重新打开": "Reopened",
     "忘记此令牌": "Forget this token",
     "我的 PR": "My pull requests",
-    "打开上传页": "Open upload page",
     "打开仓库 ": "Open repository ",
     "打开发布 ": "Open release ",
     "打开失败：": "Failed to open: ",

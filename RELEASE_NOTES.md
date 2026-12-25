@@ -1,3 +1,45 @@
+# GitLite v1.2.99（下载图标长按直达通道管理，我的页九项收进一个面板）
+
+> 四件小事一起做：下载图标长按；首页那一行的「›」换成编辑资料；我的页加「新建 Gist」、
+> 去掉「更换头像」、把「我的仓库…最近动态」九项收进「管理我的 GitHub」面板。
+> 版本号 1.2.99 / versionCode 1002099。
+
+| 位置 | 改动 |
+| --- | --- |
+| 右上角下载图标 | 单击仍是下载列表；**长按直接开「下载通道管理」**（`UI.bindLongPress`，500ms）。长按松手会顺带合成一次 click，用 `bindLongPress` 返回的 `wasLong()` 把它吞掉，否则面板刚开就被下载列表页顶掉 |
+| 首页资料卡右端 | 原来是「›」→ 我的主页（与底部「我的」tab 完全重复）→ 换成铅笔按钮，直接开**编辑资料面板** |
+| 我的页 · 编辑资料 | 面板复用 `page-user.js` 里那一份，导出为 `window.editProfileSheet`，首页传自己的 repaint（`Router.render()`）；两处不再各写一套表单 |
+| 我的页 · 新建 Gist | 「新建仓库」下方新增「新建 Gist」，调用现有 `newGist()`（与我的 Gist 列表页浮动按钮同一张 `gistEditor` 面板） |
+| 我的页 · 去掉更换头像 | 整行与它的确认框一起删（编辑资料面板里本来就有「头像 → 去修改」），`i18n.js` 删除随之作废的 `me.avatar` / `me.avatarWeb`，`i18n-strings.js` 删除只剩这一处引用的「打开上传页」 |
+| 我的页 · 九项收纳 | 「我的仓库 / 我的 Star / 我的议题 / 我的拉取请求 / 我的 Gist / 我的组织 / 通知 / 数据概览 / 最近动态」从页面上收进「管理我的 GitHub」面板，入口按钮在新建 Gist 下方；页面只剩「编辑资料 / 新建仓库 / 新建 Gist / 管理我的 GitHub」四行，设置那一组回到第一屏 |
+
+**返回逻辑**（这块是唯一需要小心的地方）：
+
+| 场景 | 行为 |
+| --- | --- |
+| 面板开着时按返回 | `UI.sheet` 不写历史，`handleBack` 第 2 步 `closeSheet()` → 落在「我的」页 |
+| 点面板里某一行 | 行带 `data-p`，走全局委托 `Router.go`（压一层历史）；`Router.render` 开头 `closeAllSheets()`，进目标页时面板自动消失 |
+| 从目标页按返回 | `history.back()` → 回「我的」页，**面板不会弹回来** |
+| 「最近动态」 | 它自己也是一张面板，所以先 `close()` 再开，避免返回键要多按一次才关得掉管理面板 |
+
+**验证**（无头 Chromium + 原生桩，520×900）：
+
+| 断言 | 结果 |
+| --- | --- |
+| 首页 | `#tome` 不存在，`#editme` 存在；点它 → 面板标题 `Edit profile`，内有 `#ep_name` |
+| 我的页行 | `editprofile, newrepo, newgist, managegh, clearcache, /settings, myquota, myabout`；`#editavatar`、`#myevents` 均不存在 |
+| 新建 Gist | 面板标题 `New Gist`，有文件名输入框 |
+| 管理面板 | 标题 `Manage My GitHub`，九行齐全（首行 `data-p=/me?tab=repos`） |
+| 面板内点行 | hash→`#/me?tab=repos`，面板 none，`canGoBack()=true` |
+| 再按返回 | hash→`#/profile`，面板 none |
+| 下载图标长按 | hash 仍 `#/`，面板 `Download channels`（随后的 click 被吞） |
+| 下载图标单击 | hash→`#/downloads`，无面板 |
+
+包内前端 32 文件 0 问题。
+
+包信息：`com.githublite.app` 1.2.99 / 1002099，APK 1 226 269 字节，SHA-256 `1c9bd4c9…a6fc3737`，
+SRC_SHA256 `9d239e01…05e89567`，源码包 ZIP_SIZE_PLACEHOLDER 字节。
+
 # GitLite v1.2.98（顶栏菜单收掉一处，资料卡多一个复制主页地址）
 
 > 「我的仓库 / 我的 Star / 我的组织 / 我的粉丝 / 我的关注」右上角那个「⋮」连同它背后的功能整块删除；

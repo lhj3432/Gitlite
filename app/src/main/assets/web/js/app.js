@@ -1047,7 +1047,15 @@
       b.setAttribute('aria-label', window.I18n.t('下载管理'));
       b.title = window.I18n.t('下载管理');
       b.innerHTML = window.icon('download', 22);
-      b.onclick = function () { Router.go('/downloads'); };
+      /* 单击进下载列表；长按直接开「下载通道管理」—— 慢的时候十有八九是
+         要换通道，让人先进列表再点「通道管理」是白白多一跳。
+         长按松手会顺带合成一次 click，所以要用 bindLongPress 的 wasLong
+         把那一次吞掉，否则面板刚开就被下载列表页顶掉。 */
+      var wasLong = UI.bindLongPress(b, function () { App.openChannelManager(); });
+      b.onclick = function () {
+        if (wasLong()) return;
+        Router.go('/downloads');
+      };
       box.appendChild(b);
       /* 按用户要求去掉角标：这里原本每 2/15 秒问一次原生「还有几个在跑」，
          数字又只代表「进行中」，容易被读成「有 N 条没下完」。入口本身照旧。 */

@@ -1534,27 +1534,18 @@
         '<div class="set-group">' +
         '<button class="set-row" id="editprofile"><span class="ico">' + window.icon('pencil', 16) + '</span>' +
         '<span class="k">' + L('me.edit') + '</span><span class="v">' + (u.name ? '' : L('me.notSet')) + '</span>' + window.icon('chevron-right', 16) + '</button>' +
-        '<button class="set-row" id="editavatar"><span class="ico">' + window.icon('person', 16) + '</span>' +
-        '<span class="k">' + L('me.avatar') + '</span><span class="v">' + L('me.avatarWeb') + '</span>' + window.icon('link-external', 16) + '</button>' +
         '<button class="set-row" id="newrepo"><span class="ico">' + window.icon('plus', 16) + '</span>' +
         '<span class="k">' + L('me.newRepo') + '</span><span class="v">' + window.icon('chevron-right', 16) + '</span></button>' +
-        '</div>' +
-        '<div class="section"></div>' +
-        '<div class="set-group">' +
-          setRow('repo', L('me.repos'), '/' + u.login + '?tab=repos') +
-          setRow('star', L('me.stars'), '/' + u.login + '?tab=stars') +
-          setRow('issue-opened', L('me.issues'), '/issues/mine') +
-          setRow('git-pull-request', L('me.prs'), '/pulls/mine') +
-          setRow('code-square', L('me.gists'), '/gists') +
-          setRow('organization', L('me.orgs'), '/' + u.login + '?tab=orgs') +
-          setRow('bell', L('me.notifications'), '/notifications') +
-          /* 数据概览排在「通知」正下方 —— 两者都是「看汇总」，放一起顺手；
-             API 配额这一项按用户要求整条删除，配额详情仍可在 设置 里看。 */
-          setRow('graph', L('me.overview'), '/stats') +
-          /* 最近动态：官方 /users/{login}/events/public，公开接口、无需额外权限。
-             和「通知」是一对——通知是「别人对我做了什么」，动态是「我做了什么」。 */
-          '<button class="set-row" id="myevents"><span class="ico">' + window.icon('pulse', 16) + '</span>' +
-          '<span class="k">' + window.I18n.t('最近动态') + '</span>' + window.icon('chevron-right', 16) + '</button>' +
+        /* 新建 Gist 紧挨新建仓库：两件事都是「我要在 GitHub 上放点东西」，
+           而 Gist 的入口原先只藏在我的 Gist 列表页的浮动按钮里。 */
+        '<button class="set-row" id="newgist"><span class="ico">' + window.icon('plus', 16) + '</span>' +
+        '<span class="k">' + L('me.newGist') + '</span><span class="v">' + window.icon('chevron-right', 16) + '</span></button>' +
+        /* 我的仓库 / Star / 议题 / 拉取请求 / Gist / 组织 / 通知 / 数据概览 / 最近动态
+           九项原来铺成一大片，把「设置」那组挤到很下面。收进一个面板，
+           页面上只留一个入口 —— 面板里仍是原来那九个 set-row，功能一个没少。 */
+        '<button class="set-row" id="managegh"><span class="ico">' + window.icon('repo', 16) + '</span>' +
+        '<span class="k">' + L('me.manage') + '</span>' +
+        window.icon('chevron-right', 16) + '</button>' +
         '</div>' +
         '<div class="section"></div>' +
         '<div class="set-group">' +
@@ -1592,26 +1583,16 @@
         if (ep) ep.onclick = function () { editProfile(u, paint); };
         var nr = UI.$('#newrepo', host);
         if (nr) nr.onclick = function () { window.newRepo(); };
+        var ng = UI.$('#newgist', host);
+        if (ng) ng.onclick = function () { window.newGist(); };
+        var mg = UI.$('#managegh', host);
+        if (mg) mg.onclick = function () { manageGithub(u); };
         var cc = UI.$('#clearcache', host);
         if (cc) cc.onclick = clearCacheSheet;
-        var ev = UI.$('#myevents', host);
-        if (ev) ev.onclick = function () {
-          if (window.RepoTools) window.RepoTools.events(u.login);
-        };
         var qb = UI.$('#myquota', host);
         if (qb) qb.onclick = function () { quota(host); };
         var ab = UI.$('#myabout', host);
         if (ab) ab.onclick = function () { about(); };
-        var ea = UI.$('#editavatar', host);
-        if (ea) ea.onclick = function () {
-          UI.confirm(window.I18n.t('更换头像'),
-            window.I18n.t("GitHub 未开放头像上传接口，需要在网页端操作。将用应用内浏览器打开，登录态可复用。"),
-            window.I18n.t("打开上传页")).then(function (ok) {
-            if (!ok) return;
-            var url = 'https://github.com/settings/profile';
-            window.openWeb(url, window.I18n.t('更换头像'));
-          });
-        };
       };
       if (me) { paint(me); }
       /*
@@ -1847,6 +1828,53 @@
     });
   }
 
+  /**
+   * 「管理我的 GitHub」：我的仓库 / Star / 议题 / 拉取请求 / Gist / 组织 / 通知 /
+   * 数据概览 / 最近动态 —— 原来九行直接铺在「我的」页上，把「设置」那一组顶到
+   * 屏幕之外；现在收进这张面板。
+   *
+   * 返回逻辑（这块唯一要小心的东西）：
+   *  · 面板本身是 UI.sheet，不写历史 —— 按返回只是 closeSheet，落回「我的」页；
+   *  · 行带 data-p，走 app.js 的全局委托 → Router.go 压一层历史；Router.render
+   *    开头会 closeAllSheets()，所以进到目标页时面板自动消失，从目标页按返回
+   *    落回「我的」页，而不是「面板又弹回来」；
+   *  · 只有「最近动态」例外：它自己也是一张面板。叠在管理面板上会让返回键多走
+   *    一层（先关动态、再关管理），所以先 close() 再开。
+   */
+  function manageGithub(u) {
+    var login = (u && u.login) || '';
+    var body =
+      '<div class="set-group">' +
+      setRow('repo', L('me.repos'), '/' + login + '?tab=repos') +
+      setRow('star', L('me.stars'), '/' + login + '?tab=stars') +
+      setRow('issue-opened', L('me.issues'), '/issues/mine') +
+      setRow('git-pull-request', L('me.prs'), '/pulls/mine') +
+      setRow('code-square', L('me.gists'), '/gists') +
+      setRow('organization', L('me.orgs'), '/' + login + '?tab=orgs') +
+      setRow('bell', L('me.notifications'), '/notifications') +
+      /* 数据概览排在「通知」正下方 —— 两者都是「看汇总」，放一起顺手；
+         API 配额这一项按用户要求整条删除，配额详情仍可在 设置 里看。 */
+      setRow('graph', L('me.overview'), '/stats') +
+      /* 最近动态：官方 /users/{login}/events/public，公开接口、无需额外权限。
+         和「通知」是一对——通知是「别人对我做了什么」，动态是「我做了什么」。 */
+      '<button class="set-row" id="myevents"><span class="ico">' + window.icon('pulse', 16) + '</span>' +
+      '<span class="k">' + window.I18n.t('最近动态') + '</span>' + window.icon('chevron-right', 16) + '</button>' +
+      '</div>';
+    UI.sheet({
+      title: L('me.manage'),
+      icon: 'repo',
+      body: body,
+      onMount: function (b, close) {
+        var ev = UI.$('#myevents', b);
+        if (!ev) return;
+        ev.onclick = function () {
+          close();
+          if (window.RepoTools) window.RepoTools.events(login);
+        };
+      }
+    });
+  }
+
   function setRow(icon, label, path) {    return '<button class="set-row" data-p="' + U.esc(path) + '"><span class="ico">' + window.icon(icon, 16) + '</span>' +
       '<span class="k">' + U.esc(label) + '</span>' + window.icon('chevron-right', 16) + '</button>';
   }
@@ -1958,6 +1986,9 @@
       }
     });
   }
+
+  /* 首页（page-home.js）的资料卡也用这一张面板，别在那边再写一份表单 */
+  window.editProfileSheet = editProfile;
 
   /* ============ 设置 ============ */
   /** 语言项的当前取值：'' = 跟随系统 */
