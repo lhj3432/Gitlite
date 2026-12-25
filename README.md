@@ -4,7 +4,7 @@
 界面干净、不装更新器、不做遥测、不塞应用商店那套东西。
 
 - 包名：`com.githublite.app`　应用名：**GitLite**
-- 版本：`1.2.131`（versionCode `1002131`）
+- 版本：`1.2.132`（versionCode `1002132`）
 - 最低支持：Android 7.0（API 24）　编译/目标：API 34
 - 安装包：arm64-v8a（App 内无任何 `.so`，与架构无关，arm64 设备直接可装）
 - 界面：一套观感（Miuix / HyperOS），明暗跟随系统或手选
@@ -52,7 +52,8 @@
   「首页 → 选择」面板里的 Gist 条目同一口径（标题右侧挂一枚 `Gist` 标签，行尾是文件数与更新时间）
   行尾只留评论数 / 公开或私密 / 更新时间，一眼扫的是「这段代码是干什么的」而不是一堆重名的 `main.py`
 - **「首页 → 选择」面板**：顶上筛选框与「仓库 / Gist」切换条钉住（弹层的 `.pk-body` 两段式），
-  列表自己滚；Gist 条目按描述认，仓库条目按全名认
+  列表自己滚；Gist 条目按描述认，仓库条目按全名认；行尾是「数字 + 图标」，星标 / 文件图标压在最右边，
+  位数从 9 到 12 万都站同一条竖线（数字往左长，不推图标）
 - **「我的 Gist」筛选框钉住**：面板开了 `pin`（`listPanel` 的两段式，见 `.lp-page`）——
   分段条与筛选框固定在顶上，只有列表自己滚；滚动位置按内部滚动区记与还原，
   从详情页返回仍落在原处
@@ -266,20 +267,20 @@ keytool -genkeypair -keystore keystore/gitlite-release.jks -storetype PKCS12 \
 
 ## 五、校验
 
-本版发布包（`GitLite-1.2.131-arm64-v8a.apk`，1 244 476 字节）：
+本版发布包（`GitLite-1.2.132-arm64-v8a.apk`，1 244 468 字节）：
 
 | 项目 | 值 |
 | --- | --- |
-| APK SHA-256 | `a8dc2b5d402c00cbbf383ef7d00fba105b5b96c65d33d7e527ae09cdf292c23b` |
+| APK SHA-256 | `ec425f9ef8155e98d5bbb200104c06b5f05312a9241fcfd9573b680946970e83` |
 | 签名证书 SHA-256 | `d824a1d40864aafc7e423cc074de6be584b4ac92b19420996403847d4981dd88` |
 | 签名 Subject | `CN=GitLite, OU=Self Build, O=GitLite, L=Beijing, ST=Beijing, C=CN` |
-| 包内源码指纹 SRC_SHA256 | `ef270835290aca1d344e29a4df273a10d26c3d8b069357e7877a60f2864189bd` |
+| 包内源码指纹 SRC_SHA256 | `d4641b7c7818652baa52df8b1226f11544981caf89cd61899de5cb0e2a03f335` |
 
 自检：
 
 ```bash
-shasum -a 256 GitLite-1.2.131-arm64-v8a.apk
-apksigner verify --print-certs GitLite-1.2.131-arm64-v8a.apk
+shasum -a 256 GitLite-1.2.132-arm64-v8a.apk
+apksigner verify --print-certs GitLite-1.2.132-arm64-v8a.apk
 ```
 
 构建后建议顺手核一遍「包里的前端是不是最新的」（增量构建曾经把旧的 `page-user.js` 打进包里）：

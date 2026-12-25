@@ -530,17 +530,18 @@
         var name = String(o.description || '').trim() || first || window.I18n.t('无描述');
         return U.esc(name) + ' <span class="chip" style="padding:0 6px">Gist</span>';
       }
-      /* 右侧那一列：图标 + 数字。数字定宽右对齐（.opt-pk-num），星数从 9 到
-         12 万位数不同，不定宽的话图标会跟着数字左右跑，一整列看着是歪的。 */
+      /* 右侧那一列：数字 + 图标，图标压在最右边。星数从 9 到 12 万位数不同，
+         图标若排在数字左边，就会被位数顶得左右跑，一整列看着是歪的；挪到右边
+         贴住行尾，图标列永远对齐，数字右端也跟着对齐（位数再多只往左长）。 */
       function sideOf(it) {
         var o = it.obj;
         if (it.gist) {
           var n = Object.keys(o.files || {}).length;
-          return '<span class="opt-pk-ico">' + window.icon('file-code', 12) + '</span>' +
-            '<span class="opt-pk-num opt-pk-num-gist">' + n + ' · ' + U.timeAgo(o.updated_at) + '</span>';
+          return '<span class="opt-pk-num">' + n + ' · ' + U.timeAgo(o.updated_at) + '</span>' +
+            '<span class="opt-pk-ico">' + window.icon('file-code', 12) + '</span>';
         }
-        return '<span class="opt-pk-ico">' + window.icon('star', 12) + '</span>' +
-          '<span class="opt-pk-num">' + U.num(o.stargazers_count || 0) + '</span>';
+        return '<span class="opt-pk-num">' + U.num(o.stargazers_count || 0) + '</span>' +
+          '<span class="opt-pk-ico">' + window.icon('star', 12) + '</span>';
       }
       function optInner(it) {
         var on = !!chosen[it.key];
