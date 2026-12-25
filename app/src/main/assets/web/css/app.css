@@ -394,12 +394,6 @@ svg { display: block; }
 .tab.active .tab-ico { transform: translateY(-1px); }
 .tab:active .tab-ico { transform: scale(.86); }
 .tab:active .tab-label { transform: scale(.94); }
-.badge {
-  position: absolute; top: 5px; left: 50%; margin-left: 7px; min-width: 16px; height: 16px;
-  padding: 0 4px; border-radius: 8px; background: var(--danger); color: #fff;
-  font-size: calc(10px * var(--ui-scale, 1)); font-style: normal; line-height: 16px; text-align: center; font-weight: 600;
-}
-.badge[hidden] { display: none; }
 .fab {
   /* 贴着底栏上沿，跟 #tabbar 用同一套量 */
   position: fixed; right: 16px; bottom: calc(var(--tabbar-h) + var(--nav-lift) + var(--nav-bottom) + 12px); z-index: 25;

@@ -320,7 +320,6 @@
           }
         }
         window.Session.user = me;
-        window.App.updateBadge();
         host.innerHTML =
           '<div class="page">' +
           '<div class="card">' +
@@ -929,7 +928,8 @@
   }
 
   P.notifications = {
-    tab: 'notifications',
+    /* 不再是底栏标签：从「我的 → 查看合集 → 通知」进来的一层内页。
+       不挂 tab 字段，底栏就不点亮任何一格（和我的 Gist / 我的议题一致）。 */
     title: window.I18n.t("通知"),
     menu: function () {
       return [
@@ -954,20 +954,8 @@
           if (!ok) return;
           window.API.put('/notifications', {}).then(function () {
             UI.toast(window.I18n.t("已全部标为已读"));
-
-            /* 角标**当场清零**，不等网络往返。
-               整箱标已读成功之后，未读数必然是 0，没必要再发一次请求去问。
-               而底栏角标的轮询是 2 分钟一轮 —— 不在这里清，用户点完看到的
-               就是「列表已经空了，角标上的 1 还挂着」，最长要等两分钟。 */
-            window.App.updateBadge(0);
+            /* 底栏的未读角标随「通知」这一格一起删了，这里只管把列表按新状态重画 */
             window.Router.reload();
-
-            /* 服务端是最终一致的：紧接着查很可能还是旧值，角标会闪回来。
-               缓一下再确认真实值 —— 万一这期间真来了新通知，显示出来才是对的。 */
-            setTimeout(function () {
-              try { window.App.refreshBadge(); } catch (e) {
-     }
-            }, 1500);
           }).catch(function (e) { UI.toast(window.I18n.t('操作失败：') + e.message); });
         });
       }
@@ -1006,7 +994,6 @@
               UI.loading(false);
               var failed = rs.filter(function (x) { return !x; }).length;
               notifMarkDones(rs.filter(function (x) { return !!x; }));   // 记账：刷新后别再回来
-              window.App.refreshBadge();
               window.Router.reload();
               UI.toast(failed
                 ? window.tf('已清除 {ok} 条，{bad} 条失败', { ok: reads.length - failed, bad: failed })
@@ -1234,7 +1221,6 @@
               } else {
                 sync();
               }
-              window.App.refreshBadge();
               UI.toast(failed ? window.tf('已移除 {ok} 条，{bad} 条失败', { ok: ids.length - failed, bad: failed })
                 : window.tf('已移除 {n} 条通知', { n: ids.length }));
             });
@@ -1259,7 +1245,6 @@
       // 之前用 PUT 是错的：PUT 不是这个端点的方法，404 被静默吞掉，
       // 「打开之后还是未读」。整箱标已读才是 PUT /notifications，别搞混。
       if (id) window.API.patch('/notifications/threads/' + id, {}).catch(function () {});
-      window.App.refreshBadge();
     }).catch(function (e) {
       UI.loading(false);
       if (id) window.API.patch('/notifications/threads/' + id, {}).catch(function () {});

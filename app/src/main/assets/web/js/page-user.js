@@ -2037,10 +2037,38 @@
              挤在设置页里只是让那一屏更长。 */
           '<button class="set-row" id="myquota"><span class="ico">' + window.icon('graph', 16) + '</span>' +
           '<span class="k">' + L('settings.quota') + '</span>' + window.icon('chevron-right', 16) + '</button>' +
+          /* 账号两行（登录自己的令牌 / 切换账号）紧贴「API 配额」下方：
+             换号是「看一眼当前配额就想换个人」的顺延动作，原先吊在页面最底、
+             还要滚过「关于」和整段说明才够得着。 */
+          (window.Session.isLogin
+            ? (window.Session.usingEmbedded
+                ? '<button class="set-row" id="login"><span class="ico">' + window.icon('key', 16) + '</span>' +
+                  '<span class="k">' + L('settings.loginOwn') + '</span></button>'
+                : '') +
+              '<button class="set-row" id="logout"><span class="ico">' + window.icon('people', 16) + '</span>' +
+              '<span class="k">' + L('settings.switchAccount') + '</span>' + window.icon('chevron-right', 16) + '</button>'
+            : '') +
+        '</div>' +
+        (window.Session.isLogin
+          /* 用着内置令牌时也要给「登录」入口 —— 否则用户没法换成自己的令牌：
+             isLogin 恒真，界面只显示「切换账号」，而退出又会回落到内置，
+             等于把人锁在内置账号里出不去。 */
+          ? '<div class="set-note">' + (window.Session.usingEmbedded
+              ? L('settings.note.embedded')
+              : L('settings.note.switch')) + '</div>'
+          : '') +
+        /* 「关于」单独一组吊在最后：它是「看一眼版本号」的信息行，
+           跟上面那串会跳走的入口不是一类。 */
+        '<div class="set-group">' +
           '<button class="set-row" id="myabout"><span class="ico">' + window.icon('info', 16) + '</span>' +
           '<span class="k">' + L('settings.about') + '</span>' +
           '<span class="v">v' + U.esc(appVer()) + '</span>' + window.icon('chevron-right', 16) + '</button>' +
-        '</div>';
+        '</div>' +
+        (window.Session.isLogin ? ''
+          : '<div class="set-group"><button class="set-row" id="login">' +
+            '<span class="ico">' + window.icon('key', 16) + '</span>' +
+            '<span class="k">' + L('settings.login') + '</span></button></div>' +
+            '<div class="set-note">' + L('settings.note.login') + '</div>');
         // data-go 由 app.js 全局委托处理
         starCount(u.login).then(function (n) {
           var el = UI.$('#starcount', host);
@@ -2535,7 +2563,7 @@
         setItem('typography', L('settings.codeFont'), (s.codeFont || 13) + 'px', 'font') +
         setItem('download', window.I18n.t('下载保存位置'), dlDirText(), 'dldir') +
         setItem('device-desktop', window.I18n.t('当前形态'), window.App.deviceSummary(), 'device') +
-        setItem('home', L('settings.startTab'), { home: L('settings.startTab.home'), notifications: L('settings.startTab.notifications'), explore: L('settings.startTab.explore'), profile: L('settings.startTab.profile') }[s.startTab], 'start') +
+        setItem('home', L('settings.startTab'), { home: L('settings.startTab.home'), explore: L('settings.startTab.explore'), profile: L('settings.startTab.profile') }[s.startTab], 'start') +
         '</div>' +
         /*
           这里原本挂着一段 .set-note，写的是「启动页决定应用打开时默认显示的标签页。
@@ -2577,20 +2605,6 @@
         /* 「关于」也挪到「我的」页、设置按钮下方 —— 设置页只留真正会被调整的
            取值项（外观 / 字体 / 下载位置 / 语言 …），「配额」「关于」这类
            「看一眼就走」的信息归到「我的」更顺手。 */
-        '<div class="section"></div>' +
-        (window.Session.isLogin ?
-          /* 用着内置令牌时也要给「登录」入口 —— 否则用户没法换成自己的
-             令牌：isLogin 恒真，界面只显示「退出」，而退出又会回落到内置，
-             等于把人锁在内置账号里出不去。 */
-          '<div class="set-group">' +
-            (window.Session.usingEmbedded
-              ? '<button class="set-row" id="login"><span class="ico">' + window.icon('key', 16) + '</span><span class="k">' + L('settings.loginOwn') + '</span></button>'
-              : '') +
-            '<button class="set-row" id="logout"><span class="ico">' + window.icon('people', 16) + '</span><span class="k">' + L('settings.switchAccount') + '</span></button></div>' +
-          '<div class="set-note">' + (window.Session.usingEmbedded
-            ? L('settings.note.embedded')
-            : L('settings.note.switch')) + '</div>'
-          : '<div class="set-group"><button class="set-row" id="login"><span class="ico">' + window.icon('key', 16) + '</span><span class="k">' + L('settings.login') + '</span></button></div><div class="set-note">' + L('settings.note.login') + '</div>');
 
       UI.$$('[data-s]', host).forEach(function (b) {
         b.onclick = function () {
@@ -2623,7 +2637,6 @@
           }
           if (k === 'start') UI.choose(L('settings.startTab'), [
             { key: 'home', label: L('settings.startTab.home'), icon: 'home' },
-            { key: 'notifications', label: L('settings.startTab.notifications'), icon: 'bell' },
             { key: 'explore', label: L('settings.startTab.explore'), icon: 'telescope' },
             { key: 'profile', label: L('settings.startTab.profile'), icon: 'person' }
           ], s.startTab, function (v) { window.Store.set('startTab', v); window.Router.reload(); });
@@ -2799,8 +2812,6 @@
           try { remembered = window.Session.clear(); } catch (e) {
     }
           window.App.clearPageCache();
-          try { window.App.updateBadge(); } catch (e) {
-    }
           UI.closeSheet();
           UI.toast(remembered ? window.I18n.t("已退出，账号已保留") : window.I18n.t("已退出（本机未能记住该账号）"));
           window.Router.replace('/login');

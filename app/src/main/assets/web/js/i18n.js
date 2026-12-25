@@ -21,7 +21,6 @@
   var ZH = {
     /* ---- 底栏 ---- */
     'tab.home': '首页',
-    'tab.notifications': '通知',
     'tab.explore': '探索',
     'tab.search': '搜索',
     'tab.profile': '我的',
@@ -54,7 +53,6 @@
     'settings.codeFont': '代码字号',
     'settings.startTab': '启动页',
     'settings.startTab.home': '首页',
-    'settings.startTab.notifications': '通知',
     'settings.startTab.explore': '探索',
     'settings.startTab.profile': '我的',
     'settings.quota': 'API 配额',
@@ -104,7 +102,6 @@
   var EN = {
     /* ---- Tab bar ---- */
     'tab.home': 'Home',
-    'tab.notifications': 'Inbox',
     'tab.explore': 'Explore',
     'tab.search': 'Search',
     'tab.profile': 'Me',
@@ -137,7 +134,6 @@
     'settings.codeFont': 'Code Font Size',
     'settings.startTab': 'Start Page',
     'settings.startTab.home': 'Home',
-    'settings.startTab.notifications': 'Inbox',
     'settings.startTab.explore': 'Explore',
     'settings.startTab.profile': 'Me',
     'settings.quota': 'API Quota',

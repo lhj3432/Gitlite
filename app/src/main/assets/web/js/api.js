@@ -1144,7 +1144,6 @@
          不清的话新账号会被上个账号的结论误伤。切换时明确知道新 ID，
          直接重判即可，不需要那份兜底。 */
       try { if (window.Blocklist && window.Blocklist.forget) window.Blocklist.forget(); } catch (e) {}
-      try { window.App.updateBadge(); } catch (e) {}
     },
 
     /** 内置令牌被证明无效时调用：真正清空，不再回落 */
@@ -1797,7 +1796,7 @@
      * 拿输出的哈希对「设置 → 关于 → 源码指纹」里显示的那串，
      * 一致就说明手上的包确实来自这份源码。
      */
-    SRC_SHA256: 'ea0d8b1fe833c7e49a923776e464a3a97603a25186c236900c364db6c024069b'
+    SRC_SHA256: '57b549bea6555202a757c66c42fa4c194ffb390ed38883dcbc583f7721874afd'
   };
 
   window.API = API;

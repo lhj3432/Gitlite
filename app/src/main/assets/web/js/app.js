@@ -1321,7 +1321,7 @@
       /*
         5) 已经没有纵向层级了，但人还没回到首页 —— 回首页，别直接退出。
 
-        底部五个标签是并列的一级入口，用户从「探索」切到「通知」再按返回时，
+        底部几个标签是并列的一级入口，用户从「探索」切到「搜索」再按返回时，
         期望的是「退回到主界面」而不是「App 直接没了」。
         这里用 Router.go('/') 而不是 history.back()：横向切标签走的是
         replaceState，history 里根本没有标签之间的条目可退。
@@ -1434,7 +1434,7 @@
       App._dragging = false;
       var tabs = UI.$$('#tabbar .tab');
       var name = tabs[idx] && tabs[idx].getAttribute('data-tab');
-      var map = { home: '/', notifications: '/notifications', explore: '/explore', search: '/search', profile: '/profile' };
+      var map = { home: '/', explore: '/explore', search: '/search', profile: '/profile' };
       if (name && idx !== App._tabIdx) {
         App.setTab(name);
         if (map[name]) Router.go(map[name]);
@@ -1443,74 +1443,9 @@
       }
     },
 
-    updateBadge: function (n) {
-      var b = document.getElementById('tab-badge');
-      if (n === undefined) return;
-      if (n > 0) { b.hidden = false; b.textContent = n > 99 ? '99+' : n; }
-      else b.hidden = true;
-    },
-
-    /*
-      ═══ 未读角标：用 Link 头的 last.page 推算总数 ═══
-
-      以前的写法：
-
-          per_page: 1
-          var n = (r.data || []).length;      // ← 最多就是 1
-
-      只拉 1 条，却拿**列表长度**当未读数 —— 长度上限被 per_page 卡死在 1。
-      所以不管实际有多少条未读，角标永远是 1。
-
-      修法：GitHub 的 /notifications 不返回总数，但 Link 头给了最后一页的
-      页码。per_page=1 时「最后一页的页码」就等于「总条数」：
-
-          Link: <...?page=13&per_page=1>; rel="last"   →  13 条
-
-      只下载 1 条数据就知道总数，不用把 13 条全拉回来。
-
-      边界：只有一页时 GitHub 往往不发 Link 头（也就没有 last），
-      此时退回用列表长度 —— 那种情况本来就只有 0 或 1 条，长度是对的。
-    */
-    refreshBadge: function () {
-      if (!window.Session.isLogin) { this.updateBadge(0); return Promise.resolve(); }
-      /* revalidate：每次都真问一次（角标要实时，标完已读立刻要变），
-         但把上一次的 ETag 带上 —— 通知没变化时服务端回 304，响应体为空、
-         且不计主配额。等于「实时」和「不花额度」两头都占。 */
-      return window.API.get('/notifications', { per_page: 1, all: 'false' },
-        { cache: 604800000, revalidate: true }).then(function (r) {
-        App.updateBadge(unreadFromLink(r));
-      }).catch(function () {});
-    },
-
     /* 按用户要求删除了应用库（含底栏「我的」上的可更新红点），
        这两个刷新函数一并去掉。 */
   };
-  /*
-    从 /notifications?per_page=1 的响应里推算出未读总数。
-
-    @param r  API 响应
-    @return   未读条数（0 起）
-  */
-  function unreadFromLink(r) {
-    if (!r) return 0;
-    var list = r.data || [];
-    /* 首选：Link 头里最后一页的页码（per_page=1 → 页码即总条数） */
-    try {
-      var last = r.link && r.link.last ? String(r.link.last) : '';
-      if (last) {
-        var m = last.match(/[?&]page=(\d+)/);
-        if (m) {
-          var n = parseInt(m[1], 10);
-          if (!isNaN(n) && n >= 0) return n;
-        }
-      }
-    } catch (e) {
-     /* 解析失败就退回下面 */ }
-
-    /* 兜底：没有 Link 头说明只有一页，列表长度就是答案（0 或 1） */
-    return list.length > 0 ? list.length : 0;
-  }
-
   window.App = App;
 
   /* ---------------- 路由解析 ---------------- */
@@ -1603,7 +1538,9 @@
   /* ---------------- 路由控制 ---------------- */
   // 标签根页面：这些是「顶层」，从它们再返回应当退出应用而不是继续回退
   /*
-    标签根页面：底部五个并列的一级入口（首页 / 通知 / 探索 / 搜索 / 我的）。
+    标签根页面：底部四个并列的一级入口（首页 / 探索 / 搜索 / 我的）。
+    「通知」不在其中 —— 1.2.110 起它从底栏撤掉，改成「我的 → 查看合集 → 通知」
+    的一层内页，返回键要能退回「我的」，所以不能算标签根。
     在它们之间横向切换不堆历史、也不算「深入一层」。
 
     这里**只放底部标签**，别把 /downloads、/login 这类也算进来：
@@ -1611,11 +1548,10 @@
     用户按返回时期望「退回到刚才那个页面」，而不是被甩回首页。
     定这份名单的判据是「底部导航栏上有没有它的位置」，不是「路径看起来短不短」。
   */
-  var TAB_ROOTS = ['/', '/notifications', '/explore', '/search', '/profile'];
+  var TAB_ROOTS = ['/', '/explore', '/search', '/profile'];
   /* 标签名 → 标签根路径（返回时回「所属标签」用） */
   var TAB_PATH_OF = {
-    home: '/', notifications: '/notifications', explore: '/explore',
-    search: '/search', profile: '/profile'
+    home: '/', explore: '/explore', search: '/search', profile: '/profile'
   };
 
   /**
@@ -1755,7 +1691,7 @@
       }
     },
     reload: function () { this.render(); },
-    /** 当前路由是否属于「标签根页面」（首页 / 通知 / 探索 / 搜索 / 我的）
+    /** 当前路由是否属于「标签根页面」（首页 / 探索 / 搜索 / 我的）
      *
      * 带查询串的不算根：`/explore?tab=trending`（热门仓库）是
      * 探索页再往里一层。以前这里把 query 裁掉再比 TAB_ROOTS，于是
@@ -1785,7 +1721,7 @@
      *   首页 → 点「通知」→ 点「探索」→ 按返回
      *   退到「通知」→ 再按返回 → 退到「首页」→ 再按返回 → 才退出
      *
-     * 用户看到的就是「返回键在标签页之间倒着走一遍」。底部五个标签是并列的
+     * 用户看到的就是「返回键在标签页之间倒着走一遍」。底部几个标签是并列的
      * 一级入口，来回切不该攒出返回层 —— 在任何一个标签页按返回，都应当是
      * 「没有上一层了」，交给「再按一次退出」。
      *
@@ -1937,7 +1873,7 @@
   UI.$$('#tabbar .tab').forEach(function (t) {
     t.onclick = function () {
       var name = t.getAttribute('data-tab');
-      var map = { home: '/', notifications: '/notifications', explore: '/explore', search: '/search', profile: '/profile' };
+      var map = { home: '/', explore: '/explore', search: '/search', profile: '/profile' };
       // 先落指示器再跳路由：否则要等页面渲染完才动，手感像是「点了没反应」
       App.setTab(name);
       Router.go(map[name]);
@@ -2092,17 +2028,13 @@
       var hash = location.hash;
       if (!hash || hash === '#' || hash === '#/') {
         var startTab = window.Store.get('startTab') || 'home';
-        var map = { home: '/', notifications: '/notifications', explore: '/explore', profile: '/profile' };
-        if (startTab !== 'home' && window.Session.isLogin) location.replace('#' + map[startTab]);
+        var map = { home: '/', explore: '/explore', profile: '/profile' };
+        /* map[startTab] 必须判一下：底栏删掉「通知」之后，老用户存着的
+           startTab='notifications' 已经不在表里，不判就会 replace 成 '#undefined'。 */
+        if (startTab !== 'home' && map[startTab] && window.Session.isLogin) location.replace('#' + map[startTab]);
         else if (startTab !== 'home') location.replace('#/');
       }
       Router.render();
-      App.refreshBadge();
-      /* 未读角标：页面在后台时不刷 —— 看不见的东西没必要每两分钟问一次原生 */
-      setInterval(function () {
-        if (document.hidden) return;
-        App.refreshBadge();
-      }, 120000);
       /* 下载角标连同它的轮询一起删了（用户要求）：右上角下载入口只剩图标，
          不再定期调用 downloadStatus() 去算「还有几个在跑」。 */
 
@@ -2337,7 +2269,6 @@
           try { if (window.App && App.applyDeviceClass) App.applyDeviceClass(); } catch (e) {}
           try { if (window.App && App.applySafeInsets) App.applySafeInsets(); } catch (e) {}
         }, 140);
-      App.refreshBadge();
       /* 安全区可能变了（横竖屏、导航方式切换、部分机型状态栏高度随设置变化），
          每次回前台都对一次。 */
       App.applySafeInsets();
