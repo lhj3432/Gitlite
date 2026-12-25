@@ -25,7 +25,7 @@
 | 包 | 包内前端 31 文件 0 问题 |
 
 包信息：`com.githublite.app` 1.2.118 / 1002118，APK 1 240 300 字节，SHA-256 `bf8017b9…45e126f`，
-SRC_SHA256 `5bf5b876…7fc358b`，源码包 ZIP_SIZE_PLACEHOLDER 字节。
+SRC_SHA256 `5bf5b876…7fc358b`，源码包 7 444 385 字节。
 
 # GitLite v1.2.117（Miuix 皮肤：明暗两套完整配色 + 设置页切换开关）
 
