@@ -110,6 +110,8 @@
     "公开资源走加速通道，太慢或失败会自动换通道重试。": "Public files go through acceleration channels; if one is slow or fails, the app switches automatically.",
     "当前环境没有原生下载能力": "Native downloads are not available in this environment",
     "把「{name}」的文件和记录一起删掉？": "Delete both the record and the file for “{name}”?",
+    "把「{name}」的文件和记录一起删掉？只删记录请点取消，文件会留在下载目录。": "Delete both the record and the file for “{name}”? Tap Cancel to remove only the record and keep the file in the Download folder.",
+    "删除文件": "Delete file",
     "今天 {t}": "Today {t}",
     "昨天 {t}": "Yesterday {t}",
     "删除 {n} 个文件": "Delete {n} files",

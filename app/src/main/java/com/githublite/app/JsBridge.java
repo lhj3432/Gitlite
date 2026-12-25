@@ -7814,8 +7814,17 @@ public class JsBridge {
                   也不会因为拼错路径而「删了但文件还在」。
                 */
                 String delUri = o.optString("uri", "");
-                boolean gone = !delUri.isEmpty() && deleteByUri(delUri);
-                if (!gone) gone = deleteDownloadedFile(dlId, saved, sub);
+                /*
+                  要不要连文件一起删。面板上「取消」那一格就是 purgeFile=false：
+                  只把这条记录从列表里抹掉，下载目录里的文件原样留着。
+                  记录一删，App 里就再没有这个文件的入口了，所以前端在正文里明说。
+                */
+                boolean purgeFile = o.optBoolean("purgeFile", true);
+                boolean gone = false;
+                if (purgeFile) {
+                    gone = !delUri.isEmpty() && deleteByUri(delUri);
+                    if (!gone) gone = deleteDownloadedFile(dlId, saved, sub);
+                }
                 removeHistoryLocked(dlId, saved);
                 /*
                   单条删除同理：这一条历史没了，它对应的那次「下载完等安装」
@@ -7824,7 +7833,8 @@ public class JsBridge {
                   按原始 URL 去台账里找 —— 历史记录里的 url 是下载时的原地址，
                   台账里记的 installed_url / latest_url 也是它，对得上。
                 */
-                Toast.makeText(activity, gone ? "已删除文件和记录"
+                Toast.makeText(activity, !purgeFile ? "记录已删除，文件还在下载目录"
+                                : gone ? "已删除文件和记录"
                                 : "记录已删除，文件没能删掉（可能已被系统或其它应用占用）",
                         Toast.LENGTH_LONG).show();
             } else if ("retry".equals(act)) {

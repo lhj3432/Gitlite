@@ -1,3 +1,22 @@
+# GitLite v1.2.133（删除下载记录的面板改成三态）
+
+> 下载管理 → 历史记录里点垃圾桶，确认框现在有三个出口：「删除文件」连文件一起删；
+> 「取消」只清掉这条记录、文件留在下载目录；右上角 ✕ 什么都不做。
+> 版本号 1.2.133 / versionCode 1002133。
+
+| 位置 | 改动 |
+| --- | --- |
+| `js/page-downloads.js` · `delHistory` | 新增：不再用 `UI.confirm`（它只有 true / false 两态，✕ 和「取消」走同一条路）。自己画面板，`[data-yes]` = 删除文件、`[data-no]` = 只删记录，✕ 与遮罩走 `onClose` 不动任何东西。正文补一句「只删记录请点取消，文件会留在下载目录」 |
+| `js/page-downloads.js` · `bindHistory` | `[data-del]` 的点击交给 `delHistory`，原来那段 `UI.confirm(...).then(...)` 删掉 |
+| `Java · JsBridge.downloadAction` | `delete` 分支认新字段 `purgeFile`（默认 `true`）：`false` 时跳过 `deleteByUri` / `deleteDownloadedFile`，只 `removeHistoryLocked`，Toast 改「记录已删除，文件还在下载目录」 |
+| `js/i18n-strings.js` | 新增两条：「把「{name}」的文件和记录一起删掉？只删记录请点取消，文件会留在下载目录。」「删除文件」 |
+
+**实测**（500×1084 无头，深浅两色）：面板标题「删除下载记录」、正文两行、脚部「取消 / 删除文件」（删除为危险色）、右上角有 ✕；点「取消」发出 `{"action":"delete",…,"purgeFile":false}`；点 ✕ 一条 `downloadAction` 都没发；点「删除文件」发出 `"purgeFile":true`。`ERRS[0]`，包内前端 31 文件 0 问题。
+
+包信息：`com.githublite.app` 1.2.133 / 1002133，APK 1 245 092 字节，SHA-256 `d704f722…3090c`，源码包 ZIP_SIZE_PLACEHOLDER，SRC_SHA256 `3d9f4687…2f9785`。
+
+---
+
 # GitLite v1.2.132（选择面板行尾改成「数字 + 图标」）
 
 > 首页「快捷列表 → 选择」那张表，行尾的星标 / 文件图标从数字左边挪到最右边：

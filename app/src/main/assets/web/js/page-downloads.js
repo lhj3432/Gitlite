@@ -247,17 +247,8 @@
     UI.$$('[data-del]', host).forEach(function (b) {
       b.onclick = function (ev) {
         ev.stopPropagation();
-        var name = b.getAttribute('data-del');
-        var id = Number(b.getAttribute('data-id') || 0);
-        UI.confirm(window.I18n.t("删除下载记录"), window.tf('把「{name}」的文件和记录一起删掉？', { name: name })).then(function (yes) {
-          if (!yes) return;
-          act({
-            action: 'delete', name: name, dlId: id,
-            uri: b.getAttribute('data-uri') || '',
-            sub: b.getAttribute('data-sub') || ''
-          });
-          setTimeout(refreshHistory, 400);
-        });
+        delHistory(b.getAttribute('data-del'), Number(b.getAttribute('data-id') || 0),
+          b.getAttribute('data-uri') || '', b.getAttribute('data-sub') || '');
       };
     });
     UI.$$('[data-retry]', host).forEach(function (b) {
@@ -279,6 +270,34 @@
         UI.toast(window.tf('重新下载 {name}', { name: name }));
         setTimeout(refreshHistory, 300);
       };
+    });
+  }
+
+  /* 删一条历史记录：三个出口，各自的意思不一样。
+     · 「删除文件」—— 文件和记录一起删（老行为）；
+     · 「取消」—— 只清掉这条记录，文件留在下载目录。记录一删，App 里就再没有
+       打开 / 删除这个文件的入口了，所以正文里把这句话写明白，别让人点完才发现；
+     · 右上角 ✕ 与点遮罩 —— 什么也不做，面板关掉就算。
+     不用 UI.confirm：它只有 true / false 两态，✕ 和「取消」走的是同一条路，
+     分不出「取消但顺手清记录」和「直接关掉」。 */
+  function delHistory(name, id, uri, sub) {
+    var root = document.getElementById('sheet-root');
+    var say = function (purgeFile) {
+      act({ action: 'delete', name: name, dlId: id, uri: uri, sub: sub, purgeFile: purgeFile });
+      setTimeout(refreshHistory, 400);
+    };
+    UI.sheet({
+      title: window.I18n.t('删除下载记录'),
+      body: '<div style="font-size:14px;color:var(--fg-muted);line-height:1.6">' +
+        U.esc(window.tf('把「{name}」的文件和记录一起删掉？只删记录请点取消，文件会留在下载目录。',
+          { name: name })) + '</div>',
+      foot: UI.sheetFoot({ ok: window.I18n.t('删除文件'), danger: 1 }),
+      onMount: function (el, close) {
+        var yes = root.querySelector('[data-yes]');
+        var no = root.querySelector('[data-no]');
+        if (yes) yes.onclick = function () { close(); say(true); };
+        if (no) no.onclick = function () { close(); say(false); };
+      }
     });
   }
 
