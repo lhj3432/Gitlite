@@ -26,7 +26,7 @@
 | 包内前端 | 核对 31 个文件（少一个 page-stats.js），0 个有问题 |
 
 包信息：`com.githublite.app` 1.2.100 / 1002100，APK 1 220 460 字节，SHA-256 `7b1afb43…4cef54`，
-SRC_SHA256 `2a5f127a…23787115`，源码包 ZIP_SIZE_PLACEHOLDER 字节。
+SRC_SHA256 `2a5f127a…23787115`，源码包 7 401 209 字节。
 
 # GitLite v1.2.99（下载图标长按直达通道管理，我的页九项收进一个面板）
 
