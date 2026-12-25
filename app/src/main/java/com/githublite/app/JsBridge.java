@@ -624,39 +624,70 @@ public class JsBridge {
         launchFileBrowser(accept);
     }
 
-    /** 非媒体文件（APK / 压缩包 / 任意文件）走系统文件浏览器。 */
+    /**
+     * 系统文件浏览器（DocumentsUI）。
+     *
+     * 显式点名包名再起，而不是让系统自己找：部分定制 ROM 上不点名的
+     * ACTION_OPEN_DOCUMENT 会被拦下（点了按钮屏幕毫无反应，连取消回调都没有），
+     * 点名 DocumentsUI 反而正常。Android 11+ 的包可见性会让 resolveActivity()
+     * 恒返回 null，所以这里**不做预检**，直接 startActivityForResult，
+     * 抛异常就换下一个候选。
+     *
+     * 候选顺序：Google DocumentsUI → AOSP DocumentsUI → 不点名 → ACTION_GET_CONTENT。
+     * 全挂了才 failPick —— 界面至少会给一句提示，不会静默。
+     */
     private void launchFileBrowser(String accept) {
+        String[] types = splitTypes(accept);
+        for (String pkg : new String[]{"com.google.android.documentsui", "com.android.documentsui"}) {
+            try {
+                Intent i = docIntent(types);
+                i.setPackage(pkg);
+                activity.startActivityForResult(i, FilePick.REQ_PICK);
+                return;
+            } catch (Exception e) {
+                Diag.caught(Diag.NATIVE, e);
+            }
+        }
         try {
-            String[] types = splitTypes(accept);
-            Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            activity.startActivityForResult(docIntent(types), FilePick.REQ_PICK);
+            return;
+        } catch (Exception e) {
+            Diag.caught(Diag.NATIVE, e);
+        }
+        try {
+            Intent i = new Intent(Intent.ACTION_GET_CONTENT);
             i.addCategory(Intent.CATEGORY_OPENABLE);
             if (types.length == 1) {
                 i.setType(types[0]);
             } else {
-                i.setType("*/*");   // 通配 + EXTRA_MIME_TYPES：setType 只认一个类型串
+                i.setType("*/*");
                 i.putExtra(Intent.EXTRA_MIME_TYPES, types);
             }
-            try { i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true); } catch (Exception ignored) {}
-            try {
-                i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
-                        | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
-            } catch (Exception ignored) {}
-            activity.startActivityForResult(i, FilePick.REQ_PICK);
+            i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            activity.startActivityForResult(Intent.createChooser(i, "选择文件"), FilePick.REQ_PICK);
+            return;
         } catch (Exception e) {
             Diag.caught(Diag.NATIVE, e);
-            // 个别精简系统没有 DocumentsUI：退回老方式，至少给个选择器
-            try {
-                Intent i = new Intent(Intent.ACTION_GET_CONTENT);
-                i.addCategory(Intent.CATEGORY_OPENABLE);
-                String[] types = splitTypes(accept);
-                if (types.length == 1) i.setType(types[0]);
-                else { i.setType("*/*"); i.putExtra(Intent.EXTRA_MIME_TYPES, types); }
-                activity.startActivityForResult(Intent.createChooser(i, "选择文件"), FilePick.REQ_PICK);
-            } catch (Exception e2) {
-            Diag.caught(Diag.NATIVE, e2);
-                failPick(pendingPickId, "无法打开文件选择器");
-            }
         }
+        failPick(pendingPickId, "无法打开文件选择器");
+    }
+
+    /**
+     * 一份 ACTION_OPEN_DOCUMENT 意图。
+     * 单选：不走 EXTRA_ALLOW_MULTIPLE —— 个别 ROM 的多选 UI 会把单选回调吞掉，
+     * 而这里每次只取第一个文件（见 API.pickFile 的摊平逻辑）。
+     */
+    private Intent docIntent(String[] types) {
+        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        i.addCategory(Intent.CATEGORY_OPENABLE);
+        if (types.length == 1) {
+            i.setType(types[0]);
+        } else {
+            i.setType("*/*");   // 通配 + EXTRA_MIME_TYPES：setType 只认一个类型串
+            i.putExtra(Intent.EXTRA_MIME_TYPES, types);
+        }
+        i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        return i;
     }
 
     /**

@@ -2658,9 +2658,6 @@
            换主题之后顺手想换张图，不用在几个分组之间来回找。 */
         setItem('image', window.I18n.t('背景图'),
           s.bgPhoto ? window.I18n.t('自定义图片') : window.I18n.t('默认'), 'bg') +
-        /* 皮肤开关紧贴主题外观下面：两者是同一件事的两个轴（明暗 / 观感），
-           放一起用户不用在两处之间找。默认关 = 现有的 iOS 观感。 */
-        switchItem('stack', window.I18n.t('切换界面风格'), window.App.uiStyle() === 'miuix', 'uistyle') +
         setItem('typography', L('settings.codeFont'), (s.codeFont || 13) + 'px', 'font') +
         setItem('download', window.I18n.t('下载保存位置'), dlDirText(), 'dldir') +
         setItem('device-desktop', window.I18n.t('当前形态'), window.App.deviceSummary(), 'device') +
@@ -2719,16 +2716,6 @@
             { key: 'dark', label: L('settings.appearance.dark'), icon: 'moon' }
           ], s.theme, function (v) { window.Store.set('theme', v); window.App.applyTheme(); window.Router.reload(); });
           if (k === 'bg') return bgSheet();
-          if (k === 'uistyle') {
-            /* 只切皮肤，不动明暗：data-theme 保持原样，所以「深色 + Miuix」
-               这种组合能独立成立。整页 reload 是为了让按钮圆角这类
-               已经算过的布局跟着令牌一起换掉。 */
-            var next = window.App.uiStyle() === 'miuix' ? 'ios' : 'miuix';
-            window.Store.set('ui_style', next);
-            window.App.applyUiStyle();
-            window.Router.reload();
-            return UI.toast(next === 'miuix' ? window.I18n.t('已切换到 Miuix 风格') : window.I18n.t('已切回 iOS 风格'));
-          }
           if (k === 'font') UI.choose(L('settings.codeFont'), [
             { key: '12', label: window.I18n.t("小（12px）"), icon: 'typography' },
             { key: '13', label: window.I18n.t("标准（13px）"), icon: 'typography' },
@@ -3192,15 +3179,6 @@
   /* 带 value 的行统一加 kv 类：左边标题不换行、右边取值单行省略。
      以前两者都是自由换行，标题一长（「翻译引擎管理」六个字）再加一段长副标题，
      一行就被挤成两行，整组设置的高度还会跟着跳。 */
-  /* 带开关的设置行：右侧是开关本体，没有 chevron（点整行 = 拨开关）。 */
-  function switchItem(icon, label, on, key) {
-    return '<button class="set-row kv" data-s="' + key + '">' +
-      '<span class="ico">' + window.icon(icon, 16) + '</span>' +
-      '<span class="k">' + U.esc(label) + '</span>' +
-      '<span class="sw' + (on ? ' on' : '') + '" role="switch" aria-checked="' + (on ? 'true' : 'false') + '"><i></i></span>' +
-      '</button>';
-  }
-
   function setItem(icon, label, value, key) {
     return '<button class="set-row kv" data-s="' + key + '">' +
       '<span class="ico">' + window.icon(icon, 16) + '</span>' +

@@ -3,33 +3,33 @@
   --bg: #ffffff;
   --canvas: var(--bg);
   --canvas-inset: var(--bg);
-  --border: rgba(60, 60, 67, .26);
-  --border-muted: rgba(60, 60, 67, .16);
+  --border: rgba(0, 0, 0, .16);
+  --border-muted: rgba(0, 0, 0, .10);
   --fg: #000000;
-  --fg-muted: rgba(60, 60, 67, .60);
-  --fg-subtle: rgba(60, 60, 67, .35);
-  --accent: #007aff;
-  --accent-subtle: rgba(0, 122, 255, .12);
-  --btn-bg: #ffffff;
-  --btn-bg-hover: #e5e5ea;
+  --fg-muted: rgba(0, 0, 0, .56);
+  --fg-subtle: rgba(0, 0, 0, .32);
+  --accent: #3482ff;
+  --accent-subtle: rgba(52, 130, 255, .12);
+  --btn-bg: #f3f3f4;
+  --btn-bg-hover: #e8e8ea;
   /* 玻璃按钮的面：半透明，压在任何面上都能透出底下的色（见 .btn 的 backdrop-filter） */
-  --glass-btn: rgba(255, 255, 255, .52);
-  --btn-border: rgba(60, 60, 67, .22);
-  --btn-primary-bg: #007aff;
-  --btn-primary-hover: #0060df;
-  --btn-danger-fg: #ff3b30;
-  --success: #34c759;
-  --success-emphasis: #34c759;
-  --success-subtle: rgba(52, 199, 89, .15);
-  --danger: #ff3b30;
-  --danger-subtle: rgba(255, 59, 48, .12);
-  --attention: #ff9500;
-  --attention-subtle: rgba(255, 149, 0, .14);
-  --done: #af52de;
-  --neutral-subtle: rgba(142, 142, 147, .16);
-  --neutral-emphasis: #8e8e93;
-  --overlay-shadow: 0 8px 28px rgba(0, 0, 0, .14);
-  --header-bg: rgba(255, 255, 255, .78);
+  --glass-btn: rgba(0, 0, 0, .045);
+  --btn-border: rgba(0, 0, 0, .13);
+  --btn-primary-bg: #3482ff;
+  --btn-primary-hover: #2a72e6;
+  --btn-danger-fg: #e94634;
+  --success: #12b76a;
+  --success-emphasis: #12b76a;
+  --success-subtle: rgba(18, 183, 106, .12);
+  --danger: #e94634;
+  --danger-subtle: rgba(233, 70, 52, .12);
+  --attention: #ff8f1f;
+  --attention-subtle: rgba(255, 143, 31, .14);
+  --done: #7c6cf5;
+  --neutral-subtle: rgba(0, 0, 0, .06);
+  --neutral-emphasis: rgba(0, 0, 0, .45);
+  --overlay-shadow: 0 10px 32px rgba(0, 0, 0, .16);
+  --header-bg: rgba(255, 255, 255, .86);
   --tabbar-bg: #ffffff;
   /* ⚠️ 这一版是照真机样板重做的，之前的思路错了两次，记在这免得再走回去：
        错误一：纠结「面该多白」。把 alpha 压到 .30 → 白上加白，一片纯白。
@@ -57,17 +57,10 @@
          暗环是「玻璃厚度」造成的折射压暗，不是阴影。
          我原来那圈 `inset 0 0 0 1px rgba(255,255,255,.8)` 四边一样亮，
          既没有暗环、也没有方向感 —— 这就是「长条没有玻璃质感」的根因。 */
-  --nav-surface: rgba(233,237,245,.5);
+  --nav-surface: rgba(250, 250, 252, .62);
   /* 内部两层：一层向下渐弱的白色亮线（玻璃厚度），
      一层很淡的深色罩（背景颜色很艳时给文字兜底，否则彩底上字发飘）。 */
-  --nav-inner: linear-gradient(180deg,
-      rgba(255,255,255,.34) 0%,
-      rgba(255,255,255,.15) 22%,
-      rgba(255,255,255,.05) 46%,
-      rgba(255,255,255,0) 72%,
-      rgba(12,16,24,.03) 100%),
-      linear-gradient(180deg,
-        rgba(18,22,30,.02) 0%, rgba(18,22,30,.05) 100%);
+  --nav-inner: linear-gradient(180deg, rgba(255, 255, 255, .5) 0%, rgba(255, 255, 255, .06) 46%, rgba(255, 255, 255, 0) 100%);
   /* 液态高光层 —— 按样板的三段结构重建：
        ① 外圈暗环：1px 实心暗线 + 1.5px 软扩散，四边都要，是「厚度」；
        ② 顶部内高光：在暗环内侧再起一条亮线（打满）+ 向下衰减的光晕；
@@ -75,14 +68,23 @@
           其实比面还暗，所以这里刻意压得很轻，不让它变「描边」）；
        ④ 底部一条更弱的反光 + 暗环。 */
   --nav-liquid:
-      inset 0 0 0 1px rgba(31,35,40,.10),
-      inset 0 0 2.5px 0 rgba(31,35,40,.07),
-      inset 0 3px 1.5px -0.5px rgba(255,255,255,1),
-      inset 0 6px 9px -2px rgba(255,255,255,.8),
-      inset 0 -2.5px 3px -1.5px rgba(255,255,255,.45),
-      inset 2px 0 3px -2.5px rgba(255,255,255,.5),
-      inset -2px 0 3px -2.5px rgba(255,255,255,.5);
-  --nav-shadow: 0 20px 44px rgba(31,35,40,.24), 0 6px 14px rgba(31,35,40,.13);
+      inset 0 1px 1px -0.5px rgba(255,
+      255,
+      255,
+      .55),
+      inset 0 -1px 1px -0.5px rgba(0,
+      0,
+      0,
+      .05),
+      inset 1px 0 2px -1px rgba(255,
+      255,
+      255,
+      .35),
+      inset -1px 0 2px -1px rgba(255,
+      255,
+      255,
+      .35);
+  --nav-shadow: 0 8px 24px rgba(0, 0, 0, .10);
   /* === 选中项 = 只有外圈玻璃环（用户指定）===
      原来这里是「内圆 + 外玻璃环」两层：内圆是浅灰紫实心块（原型样板里
      选中项确实有两层），外环是一圈近白半透明的玻璃环。
@@ -142,7 +144,7 @@
   --tabbar-gutter: 16px;  /* 左右留白 */
   --tabbar-max: 520px;    /* 平板/宽屏下不再整条拉通 */
 
-  --radius: 12px;
+  --radius: 18px;
   --font: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", Helvetica, Arial, sans-serif;
   --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
 
@@ -153,19 +155,19 @@
   --nav-ring-inset: 2px;
   --ios-noise: url("data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20width%3D'200'%20height%3D'200'%3E%3Cfilter%20id%3D'n'%20x%3D'0'%20y%3D'0'%20width%3D'100%25'%20height%3D'100%25'%3E%3CfeTurbulence%20type%3D'fractalNoise'%20baseFrequency%3D'0.8'%20numOctaves%3D'4'%20stitchTiles%3D'stitch'%2F%3E%3CfeColorMatrix%20type%3D'saturate'%20values%3D'0'%2F%3E%3C%2Ffilter%3E%3Crect%20width%3D'200'%20height%3D'200'%20filter%3D'url(%23n)'%2F%3E%3C%2Fsvg%3E");
   --ios-noise-size: 100px 100px;
-  --ios-noise-opacity: .06;
-  --material-blur: 20px;
+  --ios-noise-opacity: .025;
+  --material-blur: 24px;
   --material-blur-liquid: 3px;
-  --material-sat: 180%;
-  --material-veil: .30;
+  --material-sat: 140%;
+  --material-veil: .28;
 
   /* ---- 背景图案（#view 那层）：画布上下两端 + 三团色晕 ----
-     图案本身不写颜色，只引用这几条；明暗、iOS / Miuix 各一组。 */
-  --bg-top: #f7f9fd;
-  --bg-bottom: #e4e9f2;
-  --bg-tint-1: rgba(0, 122, 255, .16);
-  --bg-tint-2: rgba(94, 92, 230, .12);
-  --bg-tint-3: rgba(255, 149, 0, .10);
+     图案本身不写颜色，只引用这几条；明暗各一组，形状与材质不参与。 */
+  --bg-top: #f7f7fa;
+  --bg-bottom: #e8e8ee;
+  --bg-tint-1: rgba(52, 130, 255, .12);
+  --bg-tint-2: rgba(124, 108, 245, .10);
+  --bg-tint-3: rgba(255, 143, 31, .08);
   /* 自定义背景图：App.applyBackground 往根节点写 url("data:image/jpeg;base64,…")，
      没设过就是 none —— 这一层全透明，画布与默认状态逐像素一致。
      --bg-photo-veil 是压在图片上的那层遮罩，只有 data-bg="photo" 时才给色。 */
@@ -173,76 +175,66 @@
   --bg-photo-veil: transparent;
 
   /* ---- 面上的通用色：所有组件都从这里取，不再各自写死 ----
-     --on-accent    accent 实底上的字（两套皮肤都是白，换色只改这一条）
-     --chip-bg      iOS 那枚浅灰槽：搜索框 / 分段控件 / 芯片共用
+     --on-accent    accent 实底上的字（恒白，换 accent 只改这一条）
+     --chip-bg      那枚浅灰槽：搜索框 / 分段控件 / 芯片共用
      --sheen-hi/lo  玻璃面的上缘受光与下缘背光
      --shadow-card  面浮起来的投影 */
   --on-accent: #ffffff;
-  --chip-bg: rgba(118, 118, 128, .12);
-  --sheen-hi: rgba(255, 255, 255, .70);
-  --sheen-lo: rgba(24, 32, 46, .10);
-  --shadow-card: 0 10px 30px rgba(18, 28, 44, .06);}
+  --chip-bg: rgba(0, 0, 0, .05);
+  --sheen-hi: rgba(255, 255, 255, .60);
+  --sheen-lo: rgba(0, 0, 0, .05);
+  --shadow-card: 0 2px 12px rgba(24, 28, 36, .06);
+}
 html[data-theme="dark"] {
-  --bg: #1c1c1e;
-  --bg-top: #17171b;
-  --bg-bottom: #0a0a0c;
-  --bg-tint-1: rgba(10, 132, 255, .20);
-  --bg-tint-2: rgba(94, 92, 230, .18);
-  --bg-tint-3: rgba(255, 159, 64, .12);
+  --bg: #1a1a1a;
+  --bg-top: #141416;
+  --bg-bottom: #0a0a0b;
+  --bg-tint-1: rgba(39, 122, 247, .18);
+  --bg-tint-2: rgba(124, 108, 245, .14);
+  --bg-tint-3: rgba(255, 160, 46, .10);
   --on-accent: #ffffff;
-  --chip-bg: rgba(118, 118, 128, .24);
-  --sheen-hi: rgba(255, 255, 255, .14);
-  --sheen-lo: rgba(0, 0, 0, .30);
-  --shadow-card: 0 10px 30px rgba(0, 0, 0, .34);
+  --chip-bg: rgba(255, 255, 255, .07);
+  --sheen-hi: rgba(255, 255, 255, .10);
+  --sheen-lo: rgba(0, 0, 0, .28);
+  --shadow-card: 0 2px 12px rgba(0, 0, 0, .38);
   --canvas: var(--bg);
   --canvas-inset: var(--bg);
-  --border: rgba(130, 130, 140, .55);
-  --border-muted: rgba(130, 130, 140, .30);
+  --border: rgba(255, 255, 255, .18);
+  --border-muted: rgba(255, 255, 255, .12);
   --fg: #ffffff;
-  --fg-muted: rgba(235, 235, 245, .60);
-  --fg-subtle: rgba(235, 235, 245, .30);
-  --accent: #0a84ff;
-  --accent-subtle: rgba(10, 132, 255, .18);
-  --btn-bg: #2c2c2e;
-  --btn-bg-hover: #3a3a3c;
-  --glass-btn: rgba(255, 255, 255, .08);
-  --btn-border: rgba(130, 130, 140, .50);
-  --btn-primary-bg: #0a84ff;
-  --btn-primary-hover: #3395ff;
-  --btn-danger-fg: #ff453a;
-  --success: #30d158;
-  --success-emphasis: #30d158;
-  --success-subtle: rgba(48, 209, 88, .18);
-  --danger: #ff453a;
-  --danger-subtle: rgba(255, 69, 58, .18);
-  --attention: #ff9f0a;
-  --attention-subtle: rgba(255, 159, 10, .18);
-  --done: #bf5af2;
-  --neutral-subtle: rgba(110,118,129,0.4);
-  --neutral-emphasis: #8e8e93;
-  --overlay-shadow: 0 8px 28px rgba(0, 0, 0, .5);
-  --header-bg: rgba(28, 28, 30, .76);
-  --tabbar-bg: #010409;
+  --fg-muted: rgba(255, 255, 255, .60);
+  --fg-subtle: rgba(255, 255, 255, .34);
+  --accent: #277af7;
+  --accent-subtle: rgba(39, 122, 247, .18);
+  --btn-bg: #2a2a2a;
+  --btn-bg-hover: #353535;
+  --glass-btn: rgba(255, 255, 255, .09);
+  --btn-border: rgba(255, 255, 255, .14);
+  --btn-primary-bg: #277af7;
+  --btn-primary-hover: #3c88f8;
+  --btn-danger-fg: #f12522;
+  --success: #2ed47a;
+  --success-emphasis: #2ed47a;
+  --success-subtle: rgba(46, 212, 122, .16);
+  --danger: #f12522;
+  --danger-subtle: rgba(241, 37, 34, .18);
+  --attention: #ffa02e;
+  --attention-subtle: rgba(255, 160, 46, .18);
+  --done: #9a8cf8;
+  --neutral-subtle: rgba(255, 255, 255, .08);
+  --neutral-emphasis: rgba(255, 255, 255, .45);
+  --overlay-shadow: 0 10px 32px rgba(0, 0, 0, .55);
+  --header-bg: rgba(0, 0, 0, .82);
+  --tabbar-bg: #000000;
   /* 深色同样照样板重做。之前压到近黑是错的：深色下玻璃面本身没有亮度差，
      唯一能交代「这是一块玻璃」的就是边缘折射高光和背景透出。
      所以面取带蓝紫的深色（色相提供材质感），把重点放在高光层。 */
-  --nav-surface: rgba(26,25,38,.5);
-  --nav-inner: linear-gradient(180deg,
-      rgba(255,255,255,.11) 0%,
-      rgba(255,255,255,.04) 36%,
-      rgba(255,255,255,.01) 58%,
-      rgba(255,255,255,0) 100%),
-      linear-gradient(180deg,
-        rgba(0,0,0,.10) 0%, rgba(0,0,0,.16) 100%);
+  --nav-surface: rgba(32, 32, 34, .64);
+  --nav-inner: linear-gradient(180deg, rgba(255, 255, 255, .10) 0%, rgba(255, 255, 255, .03) 48%, rgba(255, 255, 255, 0) 100%);
   /* 深色下高光要更亮 —— 面暗，高光是唯一的轮廓来源 */
   --nav-liquid:
-      inset 0 1.5px 2px -0.5px rgba(255,255,255,.4),
-      inset 0 -1.5px 2px -0.5px rgba(255,255,255,.16),
-      inset 1.5px 0 3px -1px rgba(255,255,255,.22),
-      inset -1.5px 0 3px -1px rgba(255,255,255,.22),
-      inset 0 0 0 1px rgba(255,255,255,.16),
-      inset 0 0 0 1.5px rgba(0,0,0,.35);
-  --nav-shadow: 0 22px 48px rgba(0,0,0,.72), 0 6px 16px rgba(0,0,0,.55);
+      inset 0 1px 1px -0.5px rgba(255, 255, 255, .28), inset 0 -1px 1px -0.5px rgba(255, 255, 255, .10), inset 1px 0 2px -1px rgba(255, 255, 255, .14), inset -1px 0 2px -1px rgba(255, 255, 255, .14);
+  --nav-shadow: 0 10px 28px rgba(0, 0, 0, .5);
   /* 深色同浅色：只留外圈，内圆不要。
      深色下外环是 rgba(255,255,255,.09) 的浅色薄雾 + 一圈亮边 ——
      面本来就暗，这圈亮边就是轮廓的全部来源，去掉内圆之后它更干净。 */
@@ -260,6 +252,7 @@ html[data-theme="dark"] {
   --diff-add-bg: rgba(46,160,67,0.15);
   --diff-del-bg: rgba(248,81,73,0.15);
   --diff-hunk-bg: rgba(56,139,253,0.15);
+  --material-veil: .32;
 }
 
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
@@ -1354,21 +1347,7 @@ svg { display: block; }
 .set-note { color: var(--fg-muted); border-bottom: 1px solid var(--border-muted); }
 .set-group-title { padding: 14px 14px 8px; font-size: calc(12px * var(--ui-scale, 1)); font-weight: 600; color: var(--fg-muted); }
 
-/* 开关行（右侧是一枚会滑动的开关，不是箭头）
-   开关本身刻意做得素：设置页要的是「一眼看清现在是开还是关」，
-   跟底栏的玻璃取向不是一回事，别把它也玻璃化。 */
 .set-row .set-sub { display: block; font-size: calc(12px * var(--ui-scale, 1)); color: var(--fg-muted); font-weight: 400; margin-top: 2px; }
-.switch {
-  flex: none; width: 40px; height: 24px; border-radius: 12px;
-  background: var(--btn-bg-hover); border: 1px solid var(--border);
-  position: relative; transition: background .18s ease, border-color .18s ease;
-}
-.switch .knob {
-  position: absolute; top: 2px; left: 2px; width: 18px; height: 18px; border-radius: 50%;
-  background: var(--bg);
-  transition: transform .18s cubic-bezier(.2,.9,.2,1);
-}
-.switch.on .knob { transform: translateX(16px); }
 
 /* ============ 登录 ============ */
 .login-wrap { padding: 24px 20px calc(24px + var(--safe-b)); }
@@ -1552,7 +1531,7 @@ svg { display: block; }
 }
 
 /* ============================================================
-   这里是全套 iOS 观感（唯一一套，没有可切换的第二形态）
+   全应用观感（Miuix / HyperOS 那一套，唯一一套，没有可切换的第二形态）
    ------------------------------------------------------------
    轴的划分：data-theme = "light" | "dark"（深浅），除此之外没有别的轴。
 
@@ -1560,7 +1539,7 @@ svg { display: block; }
    :root 与 html[data-theme="dark"] 里，也就是主题的默认值本身；
    文件后半段只剩「顶栏 / 底栏 / 分组 / 控件」这些成组的结构样式。
 
-   ⚠️ 分隔线不能用 border-bottom 改颜色了事。iOS 的 inset separator
+   ⚠️ 分隔线不能用 border-bottom 改颜色了事。分组列表的 inset separator
       从文字左侧（约 15px）起画、末行不画，用 border 做不到，得用伪元素；
       改成伪元素就要把原来的 border-bottom 去掉，否则会出现两条线。
    ============================================================ */
@@ -1688,12 +1667,6 @@ html[data-theme="dark"] .card, html[data-theme="dark"] .set-group, html[data-the
 .sep-line { background: transparent; border: 0; height: 8px; }
 
 /* ---------- 控件 ---------- */
-/* 开关：iOS 的 on 是系统绿，不是按钮绿 */
-.switch.on {
-  background: var(--success);
-  border-color: var(--success);
-}
-.switch .knob { box-shadow: 0 3px 8px rgba(0, 0, 0, .15), 0 1px 1px rgba(0, 0, 0, .16); }
 
 /* 按钮：iOS 的圆角更钝，字更重 */
 .btn {
@@ -1978,7 +1951,7 @@ html[data-theme="dark"] #appbar {
    所以要让卡片的玻璃有东西可透，得先给底下铺一层**有起伏的内容**：
    三团色晕（上蓝、右上紫、左下暖）+ 一条从 --bg-top 到 --bg-bottom 的
    竖向渐变。色晕给大块明暗，渐变保证「卡片一定比底色亮一档」，白压白也
-   分得清面。颜色不写在这条规则里：明暗与两套皮肤各给 --bg-tint-* /
+   分得清面。颜色不写在这条规则里：明暗各给一组 --bg-tint-* /
    --bg-top / --bg-bottom，换主题只换令牌。
 
    ⚠️ background-attachment: fixed 必须留着：它让背景不跟着内容滚动，
@@ -2011,10 +1984,9 @@ html[data-theme="dark"] #appbar {
 
   把顶栏的位置让出来了。也就是说 padding box 的顶边**本来就在顶栏底边**，
   再给 .tabs 一个同样的 top，等于把同一个 52px 让了两次 ——
-  实测 iOS 风格下页签吸附点是「顶栏底 + 52」，永远飘在内容中间，
+  实测带着这个 top 时页签的吸附点是「顶栏底 + 52」，永远飘在内容中间，
   看上去就是「代码 / 议题」这一行插在文件夹列表中间。
-  朴素模式之所以正常：它 #view 没有 padding-top（view 自己在 53 处开始），
-  于是 .tabs 的 top: 0 恰好贴合顶栏底边 —— 两种风格的正确取值都是 0。
+  正确取值只有 0：padding box 的顶边已经贴着顶栏底边。
 
   所以这条规则整段留空不用写，基础规则 .search-bar / .tabs 的 top: 0 就是对的。
   保留这段注释，是防止有人看到「top 是相对 padding box」这句话又想去加值。
@@ -2452,138 +2424,23 @@ input[type="search"]::-webkit-search-decoration { -webkit-appearance: none; disp
 
 
 /* ============================================================
-   Miuix 皮肤（小米 HyperOS 观感）—— data-style="miuix" 时生效
+   Miuix 观感（小米 HyperOS）—— 全应用唯一一套
    ------------------------------------------------------------
-   与 data-theme 正交，俩轴别混：
-
-     data-theme = "light" | "dark"     明暗（跟随系统 / 手选）
-     data-style = "ios"   | "miuix"    皮肤（形状 + 色板 + 材质）
-
-   为什么做成「皮肤」而不是再写一套页面样式：页面结构只该有一套，
-   皮肤只改令牌与几何 —— 颜色、圆角、行高、分隔线起画位置都在下面
-   一组变量里，组件规则借 var() 自动跟着走，不需要为每个页面写第二遍。
+   界面只有一种观感，没有「皮肤」这个维度了：形状、色板、材质全躺在
+   上面 :root / html[data-theme="dark"] 两组令牌里，令牌表达不了的几何
+   （圆角、分隔线起画位置、开关尺寸…）落成这一段的规则，顺序在基础
+   规则之后，靠层叠生效。
 
    取值依据是 Miuix（HyperOS 组件库）的 Color System：primary 浅色
    #3482FF / 深色 #277AF7，error 浅色 #E94634 / 深色 #F12522，onPrimary
-   恒白；表面与文字按同一套「面 → 主文字 → 次级文字 → 三级文字」分层。
+   恒白；表面与文字按「面 → 主文字 → 次级文字 → 三级文字」分层。
    形状上 HyperOS 是「大圆角卡片 + 胶囊控件 + 20px 起画的分隔线」，
    材质偏磨砂而不是液态玻璃，所以噪点与高光都压淡。
    ============================================================ */
 
-html[data-style="miuix"] {
-  /* ---- 色板：浅色 ---- */
-  --bg: #ffffff;
-  --canvas: var(--bg);
-  --canvas-inset: var(--bg);
-  --border: rgba(0, 0, 0, .16);
-  --border-muted: rgba(0, 0, 0, .10);
-  --fg: #000000;
-  --fg-muted: rgba(0, 0, 0, .56);
-  --fg-subtle: rgba(0, 0, 0, .32);
-  --accent: #3482ff;
-  --accent-subtle: rgba(52, 130, 255, .12);
-  --btn-bg: #f3f3f4;
-  --btn-bg-hover: #e8e8ea;
-  --glass-btn: rgba(0, 0, 0, .045);
-  --btn-border: rgba(0, 0, 0, .13);
-  --btn-primary-bg: #3482ff;
-  --btn-primary-hover: #2a72e6;
-  --btn-danger-fg: #e94634;
-  --success: #12b76a;
-  --success-emphasis: #12b76a;
-  --success-subtle: rgba(18, 183, 106, .12);
-  --danger: #e94634;
-  --danger-subtle: rgba(233, 70, 52, .12);
-  --attention: #ff8f1f;
-  --attention-subtle: rgba(255, 143, 31, .14);
-  --done: #7c6cf5;
-  --neutral-subtle: rgba(0, 0, 0, .06);
-  --neutral-emphasis: rgba(0, 0, 0, .45);
-  --overlay-shadow: 0 10px 32px rgba(0, 0, 0, .16);
-  --header-bg: rgba(255, 255, 255, .86);
-  --tabbar-bg: #ffffff;
 
-  /* ---- 形状与节奏 ---- */
-  --radius: 18px;          /* 卡片 / 分组：HyperOS 的大圆角 */
 
-  /* 背景与面：HyperOS 的壁纸是「一层很淡的雾」，不是 iOS 那种极光 */
-  --bg-top: #f7f7fa;
-  --bg-bottom: #e8e8ee;
-  --bg-tint-1: rgba(52, 130, 255, .12);
-  --bg-tint-2: rgba(124, 108, 245, .10);
-  --bg-tint-3: rgba(255, 143, 31, .08);
-  --chip-bg: rgba(0, 0, 0, .05);
-  --sheen-hi: rgba(255, 255, 255, .60);
-  --sheen-lo: rgba(0, 0, 0, .05);
-  --shadow-card: 0 2px 12px rgba(24, 28, 36, .06);
 
-  /* ---- 材质：磨砂，不是液态玻璃 ---- */
-  --material-blur: 24px;
-  --material-sat: 140%;
-  --ios-noise-opacity: .025;
-  --material-veil: .28;
-  --nav-surface: rgba(250, 250, 252, .62);
-  --nav-inner: linear-gradient(180deg, rgba(255, 255, 255, .5) 0%, rgba(255, 255, 255, .06) 46%, rgba(255, 255, 255, 0) 100%);
-  --nav-liquid:
-      inset 0 1px 1px -0.5px rgba(255, 255, 255, .55),
-      inset 0 -1px 1px -0.5px rgba(0, 0, 0, .05),
-      inset 1px 0 2px -1px rgba(255, 255, 255, .35),
-      inset -1px 0 2px -1px rgba(255, 255, 255, .35);
-  --nav-shadow: 0 8px 24px rgba(0, 0, 0, .10);
-}
-
-html[data-style="miuix"][data-theme="dark"] {
-  /* ---- 色板：深色 ---- */
-  --bg: #1a1a1a;
-  --canvas: var(--bg);
-  --canvas-inset: var(--bg);
-  --border: rgba(255, 255, 255, .18);
-  --border-muted: rgba(255, 255, 255, .12);
-  --fg: #ffffff;
-  --fg-muted: rgba(255, 255, 255, .60);
-  --fg-subtle: rgba(255, 255, 255, .34);
-  --accent: #277af7;
-  --accent-subtle: rgba(39, 122, 247, .18);
-  --btn-bg: #2a2a2a;
-  --btn-bg-hover: #353535;
-  --glass-btn: rgba(255, 255, 255, .09);
-  --bg-top: #141416;
-  --bg-bottom: #0a0a0b;
-  --bg-tint-1: rgba(39, 122, 247, .18);
-  --bg-tint-2: rgba(124, 108, 245, .14);
-  --bg-tint-3: rgba(255, 160, 46, .10);
-  --chip-bg: rgba(255, 255, 255, .07);
-  --sheen-hi: rgba(255, 255, 255, .10);
-  --sheen-lo: rgba(0, 0, 0, .28);
-  --shadow-card: 0 2px 12px rgba(0, 0, 0, .38);
-  --btn-border: rgba(255, 255, 255, .14);
-  --btn-primary-bg: #277af7;
-  --btn-primary-hover: #3c88f8;
-  --btn-danger-fg: #f12522;
-  --success: #2ed47a;
-  --success-emphasis: #2ed47a;
-  --success-subtle: rgba(46, 212, 122, .16);
-  --danger: #f12522;
-  --danger-subtle: rgba(241, 37, 34, .18);
-  --attention: #ffa02e;
-  --attention-subtle: rgba(255, 160, 46, .18);
-  --done: #9a8cf8;
-  --neutral-subtle: rgba(255, 255, 255, .08);
-  --neutral-emphasis: rgba(255, 255, 255, .45);
-  --overlay-shadow: 0 10px 32px rgba(0, 0, 0, .55);
-  --header-bg: rgba(0, 0, 0, .82);
-  --tabbar-bg: #000000;
-
-  --material-veil: .32;
-  --nav-surface: rgba(32, 32, 34, .64);
-  --nav-inner: linear-gradient(180deg, rgba(255, 255, 255, .10) 0%, rgba(255, 255, 255, .03) 48%, rgba(255, 255, 255, 0) 100%);
-  --nav-liquid:
-      inset 0 1px 1px -0.5px rgba(255, 255, 255, .28),
-      inset 0 -1px 1px -0.5px rgba(255, 255, 255, .10),
-      inset 1px 0 2px -1px rgba(255, 255, 255, .14),
-      inset -1px 0 2px -1px rgba(255, 255, 255, .14);
-  --nav-shadow: 0 10px 28px rgba(0, 0, 0, .5);
-}
 
 /* ---------- 自定义背景图（data-bg="photo"） ----------
    用户挑的照片铺在画布最底下：色晕与底色渐变之间（见 #view 的 background-image）。
@@ -2595,85 +2452,64 @@ html[data-bg="photo"] {
   --bg-tint-1: transparent;
   --bg-tint-2: transparent;
   --bg-tint-3: transparent;
-  --bg-photo-veil: rgba(247, 249, 253, .74);
+  --bg-photo-veil: rgba(247, 247, 250, .80);
 }
-html[data-bg="photo"][data-theme="dark"] { --bg-photo-veil: rgba(10, 10, 12, .70); }
-html[data-bg="photo"][data-style="miuix"] { --bg-photo-veil: rgba(247, 247, 250, .80); }
-html[data-bg="photo"][data-style="miuix"][data-theme="dark"] { --bg-photo-veil: rgba(10, 10, 11, .76); }
+html[data-bg="photo"][data-theme="dark"] { --bg-photo-veil: rgba(10, 10, 11, .76); }
 
 /* ---------- 分组：更大的圆角、更松的行 ---------- */
-html[data-style="miuix"] .card,
-html[data-style="miuix"] .set-group,
-html[data-style="miuix"] .list,
-html[data-style="miuix"] .profile-head { border-radius: var(--radius); }
+.card,
+.set-group,
+.list,
+.profile-head { border-radius: var(--radius); }
 /* 分隔线从 20px 起画（iOS 那套是 15px），且不再画到右边缘 */
-html[data-style="miuix"] .list-row::after,
-html[data-style="miuix"] .set-row::after,
-html[data-style="miuix"] .hist-row::after { left: 20px; right: 20px; }
+.list-row::after,
+.set-row::after,
+.hist-row::after { left: 20px; right: 20px; }
 
 /* 分组的面：HyperOS 是实色面（不是 iOS 那种纱），浮起来靠一层薄影。
    顺带把 backdrop-filter 关掉 —— 实色面底下再算一遍模糊是纯浪费。 */
-html[data-style="miuix"] .card,
-html[data-style="miuix"] .set-group,
-html[data-style="miuix"] .list,
-html[data-style="miuix"] .profile-head {
+.card,
+.set-group,
+.list,
+.profile-head {
   background: var(--bg);
   box-shadow: var(--shadow-card);
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
 }
-html[data-style="miuix"][data-theme="dark"] .card,
-html[data-style="miuix"][data-theme="dark"] .set-group,
-html[data-style="miuix"][data-theme="dark"] .list,
-html[data-style="miuix"][data-theme="dark"] .profile-head {
+html[data-theme="dark"] .card,
+html[data-theme="dark"] .set-group,
+html[data-theme="dark"] .list,
+html[data-theme="dark"] .profile-head {
   box-shadow: var(--shadow-card);
 }
 
 /* ---------- 控件：胶囊与 12~14px 圆角并存 ---------- */
-html[data-style="miuix"] .btn { border-radius: 12px; font-weight: 600; }
-html[data-style="miuix"] .btn.sm { border-radius: 10px; }
-html[data-style="miuix"] .icon-btn { border-radius: 50%; }
-html[data-style="miuix"] .input,
-html[data-style="miuix"] .textarea,
-html[data-style="miuix"] .select { border-radius: 14px; }
-html[data-style="miuix"] .search-input { border-radius: 999px; }
-html[data-style="miuix"] .chip { border-radius: 999px; }
-html[data-style="miuix"] .tabs.pair { border-radius: 999px; }
-html[data-style="miuix"] .tabs.pair button { border-radius: 999px; }
-html[data-style="miuix"] .seg { border-radius: 999px; }
-html[data-style="miuix"] .seg button { border-radius: 999px; }
-html[data-style="miuix"] .toast { border-radius: 999px; }
-html[data-style="miuix"] .fab { border-radius: 20px; }
+.btn { border-radius: 12px; font-weight: 600; }
+.btn.sm { border-radius: 10px; }
+.icon-btn { border-radius: 50%; }
+.input,
+.textarea,
+.select { border-radius: 14px; }
+.search-input { border-radius: 999px; }
+.chip { border-radius: 999px; }
+.tabs.pair { border-radius: 999px; }
+.tabs.pair button { border-radius: 999px; }
+.seg { border-radius: 999px; }
+.seg button { border-radius: 999px; }
+.toast { border-radius: 999px; }
+.fab { border-radius: 20px; }
 
 /* 勾选框：HyperOS 是圆勾，不是圆角方块 */
-html[data-style="miuix"] .opt-pk-box { border-radius: 50%; }
-html[data-style="miuix"] .opt-pk-box.on { border-color: var(--accent); }
+.opt-pk-box { border-radius: 50%; }
+.opt-pk-box.on { border-color: var(--accent); }
 
 /* ---------- 顶栏与底栏 ---------- */
-html[data-style="miuix"] .appbar-title { font-size: calc(19px * var(--ui-scale, 1)); font-weight: 600; letter-spacing: 0; }
-html[data-style="miuix"] #tabbar { border-radius: calc(var(--tabbar-h) / 2); }
-html[data-style="miuix"] .tab-ind::before { border-radius: 999px; }
+.appbar-title { font-size: calc(19px * var(--ui-scale, 1)); font-weight: 600; letter-spacing: 0; }
+#tabbar { border-radius: calc(var(--tabbar-h) / 2); }
+.tab-ind::before { border-radius: 999px; }
 
 /* ---------- 弹层：顶角更大，标题居中偏左 ---------- */
-html[data-style="miuix"] .sheet { border-radius: 24px; }
-html[data-style="miuix"] .sheet.full { border-radius: 24px 24px 0 0; }
-html[data-style="miuix"] .sheet-head { font-weight: 600; }
-
-/* ---------- 设置项里的开关（这一版新增的两个样式行用） ---------- */
-.set-row .sw {
-  margin-left: auto; flex: none; position: relative;
-  width: 44px; height: 26px; border-radius: 999px;
-  background: var(--neutral-subtle);
-  transition: background .18s ease;
-}
-.set-row .sw i {
-  position: absolute; top: 2px; left: 2px;
-  width: 22px; height: 22px; border-radius: 50%;
-  background: #ffffff; box-shadow: 0 1px 3px rgba(0, 0, 0, .28);
-  transition: transform .18s cubic-bezier(.32, .72, 0, 1);
-}
-.set-row .sw.on { background: var(--accent); }
-.set-row .sw.on i { transform: translateX(18px); }
-html[data-style="miuix"] .set-row .sw { width: 46px; height: 28px; }
-html[data-style="miuix"] .set-row .sw i { width: 24px; height: 24px; }
-html[data-style="miuix"] .set-row .sw.on i { transform: translateX(18px); }
+.sheet { border-radius: 24px; }
+.sheet.full { border-radius: 24px 24px 0 0; }
+.sheet-head { font-weight: 600; }

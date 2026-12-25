@@ -1316,18 +1316,6 @@
       }
     },
 
-    /* 界面皮肤：'ios'（默认）或 'miuix'（HyperOS 观感）。
-       与 theme 正交 —— theme 定明暗，它定形状与色板，两者互不复写。
-       取值只认这两个，脏数据一律按默认，免得页面落到一套没有令牌的
-       皮肤上（那会变成「有 data-style 但所有 var() 都取默认」的半成品）。 */
-    uiStyle: function () {
-      return window.Store.get('ui_style') === 'miuix' ? 'miuix' : 'ios';
-    },
-
-    applyUiStyle: function () {
-      document.documentElement.setAttribute('data-style', App.uiStyle());
-    },
-
     applyTheme: function () {
       var s = window.Store.load();
       var t = s.theme || 'auto';
@@ -2266,7 +2254,6 @@
     try { if (window.UI && UI.startRateTicker) UI.startRateTicker(); } catch (e) { }
     App.applySafeInsets(); // 必须先拿真实状态栏高度：顶栏高度和 #view 的让位量都依赖它
     App.detectGlassSupport(); // 玻璃能力要落在首帧之前，不支持时 CSS 降级规则才来得及生效
-    App.applyUiStyle();    // 皮肤（data-style）先定，applyTheme 才按皮肤算状态栏底色
     App.applyTheme();
     App.applyCodeFont();   // 代码字号：首帧前把变量钉在根节点
     App.applyBackground(); // 自定义背景图：读 IndexedDB 是异步的，先发出去，图到了再铺

@@ -1,3 +1,31 @@
+# GitLite v1.2.124（只留一套观感、文件选择器点名 DocumentsUI）
+
+> 两件：把「iOS / Miuix」两套皮肤合成一套（Miuix），设置页那行「切换界面风格」开关删掉；
+> 修「选择本地图片」点了没反应 —— 之前起文件选择器没点名包，部分系统直接把它吞了。
+> 版本号 1.2.124 / versionCode 1002124。
+
+| 位置 | 改动 |
+| --- | --- |
+| 只留一套观感 | `css/app.css` 里 Miuix 那块的令牌（色板、圆角、材质、导航面、tabbar 几何…）全部并进 `:root` / `html[data-theme="dark"]`，同名项取 Miuix 值、一个令牌只有一条声明；`html[data-style="miuix"]` 前缀从 27 条几何规则上剥掉，直接成为唯一的一套规则；`data-style` 全库 0 处引用 |
+| 主题轴收敛 | 现在只剩 `data-theme="light" \| "dark"` 一根轴（`index.html` 根节点的 `data-style="ios"` 删除）。启动序里的 `applyUiStyle()` 一并去掉，`App.uiStyle` / `applyUiStyle` 两个方法删除 |
+| 设置页 | 「切换界面风格」整行删除（连同它的 `uistyle` 分支与两条 toast）；设置组现在是 主题外观 / 背景图 / 代码字号 / 下载保存位置 / 当前形态 / 启动页 / 检测通知周期 |
+| 死代码 | `switchItem()` 与新开关样式（`.sw` / `.switch`）随唯一调用方一起删掉；i18n 映射表清掉 3 条随之变死的键（`切换界面风格` / `已切换到 Miuix 风格` / `已切回 iOS 风格`），现 1481 条、重复键 0 |
+| 选图无反应 | `launchFileBrowser` 改成**点名包名起意图**：`com.google.android.documentsui` → `com.android.documentsui` → 不点名 → `ACTION_GET_CONTENT`，四道全部失败才 `failPick`（会给提示，不再静默）。不做 `resolveActivity` 预检 —— Android 11+ 包可见性会让它恒返回 null。doc 模式不再加 `EXTRA_ALLOW_MULTIPLE`（本来只要一张，个别 ROM 的多选 UI 会把单选回调吞掉） |
+| 注释口径 | 令牌区、皮肤段头、分隔线/页签那几处「两套皮肤 / iOS 那套」的说法全部改口；`--on-accent`、`--chip-bg`、`--bg-tint-*` 的说明按「只有一套」重写 |
+
+**验证**（无头 Chromium + 原生桩，500×1084）：
+
+| 断言 | 结果 |
+| --- | --- |
+| 加载冒烟：首页 / 我的 / 设置 / 我的仓库 / 探索 / 搜索 × 深浅 | 12 次加载全部 `ERRS[0]`，0 个 JS 错误 |
+| 观感 | 首页卡片、我的资料卡、设置组、胶囊底栏、20px 起画的分隔线逐张截图核对，与「原先开 Miuix 时」一致 |
+| 背景图模式 | `?bg=1` 深浅两档遮罩仍是 `.80` / `.76`，正文与卡片可读性不受影响 |
+| 令牌卫生 | `:root` 82 条 / 深色 55 条声明，无重复名；`data-style` 0 处；花括号平衡 |
+| 选择器 | 四道候选都有 `try/catch` 兜底，最后一道失败走 `failPick`（界面上一定有 toast） |
+| 包内前端 | `verify-apk-web.py`：31 个文件，0 个有问题 |
+
+包信息：`GitLite-1.2.124-arm64-v8a.apk`，1 243 656 字节，SHA-256 `ce446d52b06c77ff679e44b8c72f6f26a53fe057e0ac27b4c6af95d4f1a0149e`，SRC `8eb50b8bcc96f18aa76f8d4ef31717bef076ef99644ce8ea6c5745592006d587`，源码包 ZIP_SIZE_PLACEHOLDER 字节。
+
 # GitLite v1.2.123（背景图改用系统文件选择器，不再进相册）
 
 > 一件：设置页换背景图时，选择器从「相册」换成**上传附件用的那套系统文件浏览器**。

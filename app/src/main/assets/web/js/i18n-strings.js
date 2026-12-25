@@ -1519,9 +1519,6 @@
     "邀请": "Invitations",
     "读取运行详情失败，已打开 Actions 列表": "Could not load the run; opened the Actions list instead",
     "这一档还没有挑过项目": "Nothing picked in this tab yet",
-    "切换界面风格": "Switch interface style",
-    "已切换到 Miuix 风格": "Switched to the Miuix look",
-    "已切回 iOS 风格": "Back to the iOS look"
   };
   window.I18N_STRINGS = S;
 })();
