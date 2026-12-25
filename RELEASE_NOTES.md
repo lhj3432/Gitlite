@@ -26,7 +26,7 @@
 | 冒烟 | 十个路由 + 弹层全渲染、0 JS 错误、无 `undefined`；包内前端 31 文件 0 问题 |
 
 包信息：`com.githublite.app` 1.2.115 / 1002115，APK 1 235 944 字节，SHA-256 `2282620e…e5d38247e`，
-SRC_SHA256 `e4442b81…4403ff57`，源码包 ZIP_SIZE_PLACEHOLDER 字节。
+SRC_SHA256 `e4442b81…4403ff57`，源码包 7 436 599 字节。
 
 # GitLite v1.2.114（首页快捷列表加仓库 / Gist 切换条，主题圆角）
 
