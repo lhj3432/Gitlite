@@ -1,3 +1,34 @@
+# GitLite v1.2.109（我的 Star 拆仓库 / Gist 两档，首页快捷列表收 Gist）
+
+> 这一版把三处「Star 过但放不进来」的地方补上：我的 Star 多了 Gist 一档；
+> 首页的「选择」面板改成拉完整的 Star 列表（两个接口都翻页到底）并且能勾 Gist；
+> 首页那一节改叫「快捷列表」，去掉「全部」按钮，快捷按钮的文字改成居中。
+
+| 位置 | 改动 |
+| --- | --- |
+| 我的 Star | 拆成 **仓库 / Gist** 两档（`.tabs`）。Gist 档走 `/gists/starred` 翻页（最多 5×100），点开才请求；切档只切面板，不写历史。别人的 Star 页不拆 —— 「别人 Star 的 Gist」GitHub 没有公开接口 |
+| 首页「选择」 | 取数从「`/user/starred` 第一页」改成两路全量：`/user/starred`（10×100，带 `star+json` 拿 `starred_at`）+ `/gists/starred`（10×100）。Gist 那一路失败不影响挑仓库（令牌缺 gist 权限会 403） |
+| 首页列表 | 勾选状态改用统一的 key（仓库 = 全名，Gist = `gist:<id>`）；保存时按类型分给 `snapRepo` / `snapGist`，渲染时仓库走 `repoRow`、Gist 走 `gistRow` |
+| 共用行 | Gist 行抽成 `window.gistRow`，我的 Gist / 我 Star 的 Gist / 首页快捷列表三处共用一份 |
+| 快捷列表 | 小节标题「我的仓库」→「快捷列表」，图标换成清单；右侧只留「选择」，「全部」按钮移除 |
+| 快捷按钮 | 第一格那段文字改居中（`.hs-txt` 加 `text-align:center`，图标与箭头仍在两端） |
+| 首页格子 | 「我的 Gist」与「我的 PR」互换位置，现在是 仓库 / Star / 议题 / Gist / PR / 组织 |
+| 我的页 | 面板入口「管理我的 GitHub」改名「查看合集」（`me.manage`） |
+
+**验证**（无头 Chromium + 原生桩，`_t108/`，五个场景）：
+
+| 场景 | 结果 |
+| --- | --- |
+| 我的 Star | tabs = 仓库 / Gist；初始不请求 gist；点 Gist 后 `/gists/starred?per_page=100&page=1` 一次，出 2 行 `data-go=/gist/G1,/gist/G2`；本地筛「第二个」剩 1 行；切回仓库 2 行且 hash 不变 |
+| 别人的 Star | 无 tab 条，仓库列表 2 行（不拆） |
+| 首页 | 小节标题「快捷列表 2 选择」，`[data-go]` 的「全部」按钮已不在；行 = `/me/r` + `/gist/G1`；`.hs-txt` 计算值 `text-align: center`，标签中点 250.0 = 按钮中点 250.0；格子顺序 仓库/Star/议题/Gist/PR/组织 |
+| 选择面板 | 标题「首页显示哪些项目」，条目 `me/r, me/r2, gist:G1, gist:G2`，Gist 行「a.py Gist 1 · 5 天前」；请求两条：`/user/starred?per_page=100&sort=updated&page=1`、`/gists/starred?per_page=100&page=1`；勾 Gist 完成后 `home_picks = ["gist:G1"]`，首页出 `/gist/G1` 行 |
+| 回归 | 我的 Gist 列表仍 1 行；Gist 详情操作菜单九项齐全（复制单文件直链 / 复制克隆地址 / 修订历史 在浏览器打开 之上）；查看合集入口文案正确；全程无 `undefined` |
+| 包内前端 | 核对 31 个文件，0 个有问题 |
+
+包信息：`com.githublite.app` 1.2.109 / 1002109，APK 1 232 628 字节，SHA-256 `f3193d32…32063d737d`，
+SRC_SHA256 `ea0d8b1f…6c024069b`，源码包 ZIP_SIZE_PLACEHOLDER 字节。
+
 # GitLite v1.2.108（首页快捷按钮按链接类型分流：站内 / 下载 / 浏览器）
 
 > 上一版快捷按钮一律丢给内置浏览器 —— 浏览器里没有令牌，私有仓库、私有 gist 打开就是 404。

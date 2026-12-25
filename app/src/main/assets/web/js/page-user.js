@@ -592,7 +592,100 @@
    *    这样每条目能显示「Star 于 x 天前」——不加这个头拿不到 Star 时间；
    *  - 收藏夹是本地的（Store），不占用 GitHub 的 list，也不发请求。
    */
+  /* ================= 我的 Star：仓库 / Gist 两档 ================= */
+  /**
+   * 自己名下这一档拆成两页：**仓库**和 **Gist**。
+   *
+   * 为什么只在自己名下拆：`/users/{login}/starred` 是公开的，别人的 Star 仓库
+   * 看得见；但「别人 Star 的 Gist」GitHub 没有公开接口（/gists/starred 只认
+   * 当前令牌的属主），硬拆出一个空的第二页比不拆更糟。
+   *
+   * 切档不写历史：这是同一页的切档（和 #utabs 一个道理），写历史的话按几次返回
+   * 得把两档倒着走一遍。Gist 那一页懒加载 —— 不点就不发请求。
+   */
   function starList(login, box) {
+    var isMe = !!(window.Session.user && login === window.Session.user.login);
+    if (!isMe) return starRepoList(login, box);
+
+    box.innerHTML =
+      '<div class="tabs" id="starked">' +
+      '<button data-k="repos" class="active">' + window.I18n.t('仓库') + '</button>' +
+      '<button data-k="gists">Gist</button>' +
+      '</div>' +
+      '<div id="starrepos"></div><div id="stargists" hidden></div>';
+
+    var paneR = UI.$('#starrepos', box), paneG = UI.$('#stargists', box);
+    var loadedG = false;
+    starRepoList(login, paneR);
+    UI.$$('#starked button', box).forEach(function (b) {
+      b.onclick = function () {
+        if (b.classList.contains('active')) return;
+        var k = b.getAttribute('data-k');
+        UI.$$('#starked button', box).forEach(function (x) { x.classList.toggle('active', x === b); });
+        paneR.hidden = k !== 'repos';
+        paneG.hidden = k !== 'gists';
+        if (k === 'gists' && !loadedG) { loadedG = true; starGistList(paneG); }
+      };
+    });
+  }
+
+  /**
+   * 我 Star 的 Gist：/gists/starred（要令牌，翻页到底）。
+   *
+   * 行用 gistRow —— 和「我的 Gist」长得一样，长按同样出 gistMenu：
+   * 在 Star 列表里想取消 Star / 复制直链，不该逼人先点进详情页。
+   */
+  function starGistList(box) {
+    var st = UI.listState(box);
+    /* 搜索框只画一次：翻页时（paged 每页都会回调）重画整个 box 会把正在输的
+       关键词清掉，所以搜索框和列表分成两个容器，翻页只动列表那一个。 */
+    box.innerHTML =
+      '<div class="search-bar">' + UI.searchBox({ id: 'sgf', placeholder: window.I18n.t("筛选 Star 的 Gist…") }) + '</div>' +
+      '<div id="sgl">' + UI.skeleton(4) + '</div>';
+    var lb = UI.$('#sgl', box);
+    var cached = [];
+    function paint() {
+      if (!lb) return;
+      if (!cached.length) {
+        lb.innerHTML = UI.empty('code-square', window.I18n.t("还没有 Star 过 Gist"),
+          window.I18n.t("在 Gist 详情页点 Star，它就会出现在这里"));
+        return;
+      }
+      lb.innerHTML = '<div class="list">' + cached.map(function (g, gi) {
+        return gistRow(g, { gi: gi });
+      }).join('') + '</div>';
+      /* 长按出 gistMenu：在 Star 列表里想取消 Star / 复制直链，
+         不该逼人先点进详情页。松手带出的合成 click 要吞掉，否则 data-go 会跳页。 */
+      if (window.UI && UI.bindLongPress) {
+        UI.$$('.list .list-row', lb).forEach(function (el) {
+          var g = cached[Number(el.getAttribute('data-gi'))];
+          if (!g) return;
+          var wasLong = UI.bindLongPress(el, function () { gistMenu(g); }, 550);
+          el.addEventListener('click', function (ev) {
+            if (wasLong()) { ev.stopPropagation(); ev.preventDefault(); }
+          });
+        });
+      }
+      var e = UI.$('#sgf', box);
+      if (e && e.value) UI.filterRows(lb, e.value.toLowerCase(), window.I18n.t('没有匹配的条目'), '.list .list-row');
+    }
+    /* 关键词只筛当前这一批：本地过滤，不再回接口 */
+    UI.onSearch(box, 'sgf', {
+      input: function (v) { UI.filterRows(lb, (v || '').toLowerCase(), window.I18n.t('没有匹配的条目'), '.list .list-row'); },
+      clear: function () { UI.filterRows(lb, '', window.I18n.t('没有匹配的条目'), '.list .list-row'); }
+    });
+    return window.API.paged('/gists/starred', { per_page: 100 }, 5, { cache: 30000 }, function (all) {
+      cached = all;
+      if (document.body.contains(box)) paint();
+    }).then(function (r) {
+      cached = (r && r.data) || [];
+      if (document.body.contains(box)) paint();
+    }).catch(function (e) {
+      if (document.body.contains(box)) st.error(e);
+    });
+  }
+
+  function starRepoList(login, box) {
     /* 默认落在「最近更新」：来这一页的人是想看「我关注的那些东西哪个出新版本了」，
        不是想回忆自己最早 star 了谁。 */
     var sortKey = 'updated';
@@ -1695,21 +1788,36 @@
     });
   }
 
+  /**
+   * 一个 Gist 一行。**全 App 只有这一份** —— 我的 Gist / 我 Star 的 Gist /
+   * 首页快捷列表里的 Gist 都调它，三处长得一样、改一处三处一起变。
+   *
+   * opt.gi：行在源数组里的下标，只给「长按出 gistMenu」那条路用（回调要拿回对象）。
+   * 首页快照里没有 owner.avatar_url 也能画（avatar 自己会兜底）。
+   */
+  function gistRow(g, opt) {
+    opt = opt || {};
+    var files = Object.keys(g.files || {});
+    /* data-q：这一行能被搜到的全部文字（描述 + 每个文件名），筛选时只比对它 */
+    var hay = ((g.description || '') + ' ' + files.join(' ')).toLowerCase();
+    return '<button class="list-row" data-go="/gist/' + U.esc(g.id) + '"' +
+      (typeof opt.gi === 'number' ? ' data-gi="' + opt.gi + '"' : '') +
+      ' data-q="' + U.esc(hay) + '">' +
+      UI.avatar(g.owner ? g.owner.login : 'ghost', g.owner ? g.owner.avatar_url : '', 32) +
+      '<span class="row-main"><span class="row-title mono tiny">' + U.esc(files[0] || '(空)') + '</span>' +
+      '<span class="row-desc">' + U.esc(g.description || (files.length > 1 ? files.length + window.I18n.t(' 个文件') : window.I18n.t('无描述'))) + '</span>' +
+      '<span class="row-meta"><span>' + window.icon('comment', 12) + (g.comments || 0) + '</span>' +
+      (g.public ? '<span class="chip">' + window.I18n.t('公开') + '</span>' : '<span class="chip">' + window.I18n.t('私密') + '</span>') +
+      '<span>' + U.timeAgo(g.updated_at) + '</span></span></span></button>';
+  }
+  window.gistRow = gistRow;
+
   function gistList(ep, box, panel) {
     UI.listState(box).loading(4);
     var cached = [];
     function paint() {
       box.innerHTML = cached.length ? '<div class="list">' + cached.map(function (g, gi) {
-        var files = Object.keys(g.files || {});
-        /* data-q：这一行能被搜到的全部文字（描述 + 每个文件名），筛选时只比对它 */
-        var hay = ((g.description || '') + ' ' + files.join(' ')).toLowerCase();
-        return '<button class="list-row" data-go="/gist/' + U.esc(g.id) + '" data-gi="' + gi + '" data-q="' + U.esc(hay) + '">' +
-          UI.avatar(g.owner ? g.owner.login : 'ghost', g.owner ? g.owner.avatar_url : '', 32) +
-          '<span class="row-main"><span class="row-title mono tiny">' + U.esc(files[0] || '(空)') + '</span>' +
-          '<span class="row-desc">' + U.esc(g.description || (files.length > 1 ? files.length + window.I18n.t(' 个文件') : window.I18n.t('无描述'))) + '</span>' +
-          '<span class="row-meta"><span>' + window.icon('comment', 12) + g.comments + '</span>' +
-          (g.public ? '<span class="chip">' + window.I18n.t('公开') + '</span>' : '<span class="chip">' + window.I18n.t('私密') + '</span>') +
-          '<span>' + U.timeAgo(g.updated_at) + '</span></span></span></button>';
+        return gistRow(g, { gi: gi });
       }).join('') + '</div>' : UI.empty('code-square', window.I18n.t("暂无 Gist"), '');
       window.bindRepoCards(box);
       /* 长按出操作菜单：与详情页右上角同一个 gistMenu。
@@ -2239,7 +2347,7 @@
   }
 
   /**
-   * 「管理我的 GitHub」：我的仓库 / Star / 议题 / 我的 PR / Gist / 组织 / 通知 /
+   * 「查看合集」：我的仓库 / Star / 议题 / 我的 PR / Gist / 组织 / 通知 /
    * 最近动态 —— 原来这些行直接铺在「我的」页上，把「设置」那一组顶到屏幕之外；
    * 现在收进这张面板（「数据概览」整页已删，不在此列）。
    *

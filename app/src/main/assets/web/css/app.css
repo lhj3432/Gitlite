@@ -1230,7 +1230,7 @@ html[data-theme="dark"] .toast { background: #30363d; }
 }
 .home-shortcut:active { background: var(--bg-muted, rgba(127, 127, 127, .1)); }
 .home-shortcut .hs-ico, .home-shortcut .hs-chev { flex: none; color: var(--fg-muted); display: inline-flex; }
-.home-shortcut .hs-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.home-shortcut .hs-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; text-align: center; }
 .home-shortcut .hs-label {
   font-size: calc(15px * var(--ui-scale, 1)); font-weight: 600;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;

@@ -335,17 +335,18 @@
             「待处理议题」也一起移除了：它和「我的议题」是同一份查询，首页只截
             前 8 条、既不能筛也不能翻，放在这里反而是个半成品入口。
           */
-          '<div class="section-title">' + window.icon('repo', 14) + ' ' + window.I18n.t("我的仓库") +
+          '<div class="section-title">' + window.icon('checklist', 14) + ' ' + window.I18n.t("快捷列表") +
           (picks.length ? '<span class="chip" style="padding:0 6px;margin-left:6px">' + picks.length + '</span>' : '') +
-          '<span style="margin-left:auto;display:flex;gap:6px">' +
-          '<button class="btn sm" id="pickrepo">' + window.icon('checklist', 13) + ' ' + window.I18n.t("选择") + '</button>' +
-          '<button class="btn sm" data-go="/' + U.esc(me.login) + '?tab=repos">全部</button></span></div>' +
+          '<button class="btn sm" style="margin-left:auto" id="pickrepo">' + window.icon('checklist', 13) + ' ' +
+          window.I18n.t("选择") + '</button></div>' +
           (picks.length
             ? '<div class="list">' + picks.map(function (r) {
-                return window.repoRow(r, '', { time: repoActivity(r) });
+                /* 快照里带 gist:1 的走 gist 行（首页与「我的 Star」的 Gist 页同一套行），
+                   其余仍是仓库行 */
+                return r.gist ? window.gistRow(r) : window.repoRow(r, '', { time: repoActivity(r) });
               }).join('') + '</div>'
             : '<div class="card" style="padding:14px"><div class="muted" style="margin-bottom:10px">' +
-              window.I18n.t("首页还空着：从你 Star 过的仓库里挑几个常看的放上来") + '</div>' +
+              window.I18n.t("首页还空着：从 Star 过的仓库或 Gist 里挑几个常看的放上来") + '</div>' +
               '<button class="btn primary block" id="pickrepo2">' + window.icon('star', 14) + ' ' +
               window.I18n.t("从 Star 列表挑选") + '</button></div>') +
           '</div>';
@@ -369,21 +370,26 @@
     }
   };
 
-  /* ================= 首页：挑仓库 ================= */
+  /* ================= 首页：挑仓库 / Gist ================= */
   /*
-    首页显示哪几个仓库由用户自己从 Star 列表里挑，存的是**仓库快照**
-    （和 repo API 字段对齐），不是一个 full_name 数组。
+    首页显示哪几个项目由用户自己从 Star 列表里挑，存的是**快照**
+    （和 repo / gist API 字段对齐），不是一个全名数组。
 
     理由：存名字就得每次开首页再按名字去 /user/repos 或 /user/starred 里找
     对应对象，挑的若是别人的仓库还得多跑一趟 /user/starred；存快照则一次都
     不用跑，卡片上写的时间、星数就是挑的那天的值。要刷新就再挑一次。
+
+    Star 过的 Gist 也是「我收藏的东西」，只让挑仓库它就永远进不了首页。
+    快照用 `gist:1` 标记，渲染时按标记分给 gistRow / repoRow 两种行。
   */
   var HOME_PICK_KEY = 'home_picks';
 
   function homePicks() {
     try {
       var arr = window.Store.getJSON(HOME_PICK_KEY, []);
-      return Array.isArray(arr) ? arr.filter(function (r) { return r && r.full_name; }) : [];
+      return Array.isArray(arr) ? arr.filter(function (r) {
+        return r && (r.gist ? !!r.id : !!r.full_name);
+      }) : [];
     } catch (e) { return []; }
   }
 
@@ -398,7 +404,20 @@
     };
   }
 
-  /** Star 列表里勾选首页要显示的仓库 */
+  function snapGist(g) {
+    /* files 只留文件名：gistRow 只读 key（第一个当标题、个数当「N 个文件」），
+       正文存下来既没用又把本地存储撑大 */
+    var files = {};
+    Object.keys(g.files || {}).forEach(function (n) { files[n] = 1; });
+    return {
+      gist: 1, id: g.id, description: g.description || '',
+      public: !!g.public, comments: g.comments || 0,
+      owner: g.owner ? { login: g.owner.login, avatar_url: g.owner.avatar_url } : null,
+      files: files, updated_at: g.updated_at || null
+    };
+  }
+
+  /** Star 列表（仓库 + Gist，两端都翻到底）里勾选首页要显示的项目 */
   function pickRepos() {
     if (!window.Session.isLogin) return UI.toast(window.I18n.t('请先登录'));
     var root = document.getElementById('sheet-root');
@@ -407,51 +426,91 @@
     root.classList.add('show');
     var closeRaw = function () { root.classList.remove('show'); root.innerHTML = ''; };
 
-    window.API.get('/user/starred', { per_page: 100, sort: 'updated' }, { cache: 60000 }).then(function (res) {
-      var repos = ((res.data) || []).map(function (x) { return x.repo || x; })
+    /* 两路一起拉，都翻到底：
+       · /user/starred —— 以前只打第一页（100 条），Star 过 100 个之后，后面的
+         仓库在这个面板里根本不存在，看着像「挑不到」；
+       · /gists/starred —— 我 Star 的 Gist。令牌缺 gist 权限时它会 403，
+         单独 catch 掉：Gist 拉不到不该把挑仓库一起带下水。 */
+    Promise.all([
+      window.API.paged('/user/starred', { per_page: 100, sort: 'updated' }, 10,
+        { accept: 'application/vnd.github.star+json', cache: 60000 }),
+      window.API.paged('/gists/starred', { per_page: 100 }, 10, { cache: 60000 })
+        .catch(function () { return { data: [] }; })
+    ]).then(function (both) {
+      var repos = ((both[0] && both[0].data) || []).map(function (x) { return x.repo || x; })
         .filter(function (x) { return x && x.full_name; });
-      if (!repos.length) {
+      var gists = ((both[1] && both[1].data) || []).filter(function (g) { return g && g.id; });
+      if (!repos.length && !gists.length) {
         closeRaw();
-        return UI.toast(window.I18n.t("Star 列表还是空的，先从仓库页 Star 几个"));
+        return UI.toast(window.I18n.t("还没有 Star 过任何仓库或 Gist"));
       }
-      var chosen = {};
-      homePicks().forEach(function (p) { chosen[p.full_name] = true; });
 
-      /* 一行一个仓库：勾选方块 + 全名 + 星数。勾选状态变了只重画这一行 ——
-         重画整个 body 会把顶上筛选框里正在输的关键词一起清掉。 */
-      function optInner(r) {
-        var on = !!chosen[r.full_name];
+      /* 摊平成一张表：勾选状态只用 key 记（仓库 = 全名，Gist = gist:id），
+         两种对象只在画的标题和保存时那一行分叉，其余逻辑一份。 */
+      var items = repos.map(function (r) { return { key: r.full_name, gist: false, obj: r }; })
+        .concat(gists.map(function (g) { return { key: 'gist:' + g.id, gist: true, obj: g }; }));
+      var byKey = {};
+      items.forEach(function (it) { byKey[it.key] = it; });
+
+      var chosen = {};
+      homePicks().forEach(function (p) { chosen[p.gist ? 'gist:' + p.id : p.full_name] = true; });
+
+      /* 一行一个项目：勾选方块 + 标题（仓库全名 / Gist 首文件名）+ 右侧数字
+         （仓库星数 / Gist 更新时间）。勾选变了只重画这一行 —— 重画整个 body
+         会把顶上筛选框里正在输的关键词一起清掉。 */
+      function titleOf(it) {
+        var o = it.obj;
+        if (!it.gist) return U.esc(o.full_name);
+        var first = Object.keys(o.files || {})[0] || 'Gist';
+        return U.esc(first) + ' <span class="chip" style="padding:0 6px">Gist</span>';
+      }
+      function sideOf(it) {
+        var o = it.obj;
+        if (it.gist) {
+          var n = Object.keys(o.files || {}).length;
+          return window.icon('file-code', 12) + ' ' + n + ' · ' + U.timeAgo(o.updated_at);
+        }
+        return window.icon('star', 12) + ' ' + U.num(o.stargazers_count || 0);
+      }
+      function optInner(it) {
+        var on = !!chosen[it.key];
         var box = '<span class="opt-ico" style="width:20px;height:20px;border-radius:4px;display:flex;align-items:center;justify-content:center;' +
           (on ? 'background:var(--accent);color:#fff' : 'border:1.5px solid var(--border)') + '">' +
           (on ? window.icon('check', 14) : '') + '</span>';
         return box +
-          '<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + U.esc(r.full_name) + '</span>' +
-          '<span class="muted tiny" style="margin-left:auto">' + window.icon('star', 12) + ' ' +
-          U.num(r.stargazers_count || 0) + '</span>';
+          '<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + titleOf(it) + '</span>' +
+          '<span class="muted tiny" style="margin-left:auto;flex:none">' + sideOf(it) + '</span>';
       }
-      function optHtml(r) {
-        return '<button class="opt" data-full="' + U.esc(r.full_name) + '" data-q="' +
-          U.esc(String(r.full_name).toLowerCase()) + '">' + optInner(r) + '</button>';
+      function optHtml(it) {
+        return '<button class="opt" data-key="' + U.esc(it.key) + '" data-q="' + U.esc(qOf(it)) + '">' +
+          optInner(it) + '</button>';
+      }
+      /* data-q：这一行能被搜到的全部文字（仓库是全名；Gist 是描述 + 每个文件名） */
+      function qOf(it) {
+        var o = it.obj;
+        if (!it.gist) return String(o.full_name).toLowerCase();
+        return ((o.description || '') + ' ' + Object.keys(o.files || {}).join(' ')).toLowerCase();
       }
 
       function bodyHtml() {
         /* Star 多的账号能拉出几百条，一屏十来个，翻起来像在扫列表 —— 顶上给个筛选框，
            输入即过滤（本地筛，不再请求）。和「我的 Star」面板同一套搜索框。 */
         return '<div style="margin:0 0 10px">' +
-          UI.searchBox({ id: 'pkq', placeholder: window.I18n.t("筛选 Star 的仓库…") }) + '</div>' +
+          UI.searchBox({ id: 'pkq', placeholder: window.I18n.t("筛选 Star 的仓库和 Gist…") }) + '</div>' +
           '<div class="muted" style="margin:0 0 8px">' +
-          window.I18n.t("勾选要放在首页的仓库，可多选") + '</div>' +
-          '<div id="pklist">' + repos.map(optHtml).join('') + '</div>';
+          window.I18n.t("勾选要放在首页的项目，可多选") + '</div>' +
+          '<div id="pklist">' + items.map(optHtml).join('') + '</div>';
       }
 
       function persist() {
-        var arr = repos.filter(function (r) { return chosen[r.full_name]; }).map(snapRepo);
+        var arr = items.filter(function (it) { return chosen[it.key]; })
+          .map(function (it) { return it.gist ? snapGist(it.obj) : snapRepo(it.obj); });
         try { window.Store.setJSON(HOME_PICK_KEY, arr); } catch (e) { }
         return arr.length;
       }
 
       UI.sheet({
-        title: window.I18n.t("首页显示哪些仓库"),
+        title: window.I18n.t("首页显示哪些项目"),
         icon: 'repo',
         body: bodyHtml(),
         foot: '<button class="btn primary block" id="pickdone">' + window.I18n.t("完成") + '</button>',
@@ -460,28 +519,27 @@
           var kw = '';
           /* 关键词 → 行显隐；零命中时 UI.filterRows 会自己挂一句提示 */
           var apply = function () {
-            UI.filterRows(listBox, kw, window.I18n.t("没有匹配的仓库"), '.opt[data-full]');
+            UI.filterRows(listBox, kw, window.I18n.t("没有匹配的项目"), '.opt[data-key]');
           };
           function bindRow(btn) {
             btn.onclick = function () {
-              var full = btn.getAttribute('data-full');
-              if (chosen[full]) delete chosen[full]; else chosen[full] = true;
-              var repo = null;
-              for (var i = 0; i < repos.length; i++) if (repos[i].full_name === full) { repo = repos[i]; break; }
-              if (!repo) return;
-              btn.outerHTML = optHtml(repo);
+              var key = btn.getAttribute('data-key');
+              if (chosen[key]) delete chosen[key]; else chosen[key] = true;
+              var it = byKey[key];
+              if (!it) return;
+              btn.outerHTML = optHtml(it);
               var next = null, kids = listBox.children;
               for (var j = 0; j < kids.length; j++) {
-                if (kids[j].getAttribute('data-full') === full) { next = kids[j]; break; }
+                if (kids[j].getAttribute('data-key') === key) { next = kids[j]; break; }
               }
               if (next) {
                 bindRow(next);
                 /* 新画出来的那行默认是显示的，关键词还在就得跟着筛一次 */
-                if (kw && String(full).toLowerCase().indexOf(kw) < 0) next.style.display = 'none';
+                if (kw && qOf(it).indexOf(kw) < 0) next.style.display = 'none';
               }
             };
           }
-          UI.$$('.opt[data-full]', listBox).forEach(bindRow);
+          UI.$$('.opt[data-key]', listBox).forEach(bindRow);
           UI.onSearch(bodyEl, 'pkq', { input: function (v) { kw = v.toLowerCase(); apply(); } });
           var done = UI.$('#pickdone');
           if (done) done.onclick = function () {
@@ -489,7 +547,7 @@
             close();
             /* 就地重画首页：整页 reload 会让刚挑的顺序、滚动位置全丢 */
             window.Router.reload();
-            UI.toast(n ? window.I18n.t("首页已更新") : window.I18n.t("首页仓库已清空"));
+            UI.toast(n ? window.I18n.t("首页已更新") : window.I18n.t("首页项目已清空"));
           };
         },
         onClose: function () { persist(); }
@@ -636,8 +694,8 @@
       { icon: 'repo', label: window.I18n.t("我的仓库"), path: '/' + me.login + '?tab=repos' },
       { icon: 'star', label: window.I18n.t("我的 Star"), path: '/' + me.login + '?tab=stars' },
       { icon: 'issue-opened', label: window.I18n.t('我的议题'), path: '/issues/mine' },
-      { icon: 'git-pull-request', label: window.I18n.t("我的 PR"), path: '/pulls/mine' },
       { icon: 'code-square', label: window.I18n.t('我的 Gist'), path: '/gists' },
+      { icon: 'git-pull-request', label: window.I18n.t("我的 PR"), path: '/pulls/mine' },
       { icon: 'organization', label: window.I18n.t('我的组织'), path: '/' + me.login + '?tab=orgs' }
     ];
     return '<div style="display:grid;grid-template-columns:1fr 1fr 1fr;border-top:1px solid var(--border-muted)">' +

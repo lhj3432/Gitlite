@@ -4,7 +4,7 @@
 界面干净、不装更新器、不做遥测、不塞应用商店那套东西。
 
 - 包名：`com.githublite.app`　应用名：**GitLite**
-- 版本：`1.2.108`（versionCode `1002108`）
+- 版本：`1.2.109`（versionCode `1002109`）
 - 最低支持：Android 7.0（API 24）　编译/目标：API 34
 - 安装包：arm64-v8a（App 内无任何 `.so`，与架构无关，arm64 设备直接可装）
 
@@ -18,9 +18,11 @@
 ### 1. 浏览
 
 - 首页：顶部卡片第一格是一枚**可自定义的快捷按钮**（默认 GitLite → 本项目仓库，长按改名 / 改链接，
-  改完清缓存不动它）。点开按链接类型分流：GitHub 站内可渲染的（仓库 / 目录 / 文件 / gist / 议题 /
-  发布页…）直接进站内页、带登录态；Release 附件、codeload 源码包交给下载器（带令牌）；
-  其余交内置浏览器；下面六个格子是我的仓库 / Star / 议题 / PR / Gist / 组织；
+  改完清缓存不动它，文字居中）。点开按链接类型分流：GitHub 站内可渲染的（仓库 / 目录 / 文件 / gist /
+  议题 / 发布页…）直接进站内页、带登录态；Release 附件、codeload 源码包交给下载器（带令牌）；
+  其余交内置浏览器；
+- 首页「快捷列表」：从**完整的 Star 列表**（仓库 + Gist，两端都翻页到底）里勾选要放在首页的项目，
+  存快照、一次请求都不用发；仓库行走 `repoRow`、Gist 行走 `gistRow`，与「我的 Star」同一套行；下面六个格子是我的仓库 / Star / 议题 / PR / Gist / 组织；
   正文只放「我挑出来的仓库」——议题统一去「我的议题」页（可切待处理 / 已完成 / 全部，可按标题、仓库名、`#编号` 本地筛选）；
   探索页：发现（热门仓库 / 精选列表）+ 活动
 - **活动流按勾选加载**：只取当前勾选的分类（公告 / 发行版 / 星标 / 仓库 / 关注 / 建议），
@@ -43,6 +45,9 @@
   关注按钮那整块资料卡，「编辑资料」入口收进右上角菜单
 - **我的仓库 / 我的 Star / 我的组织 / 我的粉丝 / 我的关注**：从「我的」页并列点进来的
   五份列表，进去不再顶一排八个 tab（两层入口叠着），标题就是档名；返回一步回「我的」。
+  「我的 Star」自己是两档：**仓库 / Gist**（`/users/x/starred` 与 `/gists/starred`），
+  切档不写历史，Gist 那一档点开才发请求；别人的 Star 页不拆 —— 「别人 Star 的 Gist」
+  GitHub 没有公开接口，拆出来只会是空页
   层级统一为「首页 / 我的 → 这一份列表 → 单条详情」，深度由 `Router.go` 记账，
   裸 `<a href="#/…">` 这种绕过记账的入口已全部改掉；深度为 0（外部链接直达）时返回
   落回「我的」而不是被甩回首页
@@ -204,20 +209,20 @@ keytool -genkeypair -keystore keystore/gitlite-release.jks -storetype PKCS12 \
 
 ## 五、校验
 
-本版发布包（`GitLite-1.2.108-arm64-v8a.apk`，1 229 904 字节）：
+本版发布包（`GitLite-1.2.109-arm64-v8a.apk`，1 232 628 字节）：
 
 | 项目 | 值 |
 | --- | --- |
-| APK SHA-256 | `835587af82a0011df6f6b57c83018aa8cb22308426a58c63f6fe8324c80f06a8` |
+| APK SHA-256 | `f3193d32e1934f69e5545c8b2bf002ada481d1147e9eff08d2dedf32063d737d` |
 | 签名证书 SHA-256 | `d824a1d40864aafc7e423cc074de6be584b4ac92b19420996403847d4981dd88` |
 | 签名 Subject | `CN=GitLite, OU=Self Build, O=GitLite, L=Beijing, ST=Beijing, C=CN` |
-| 包内源码指纹 SRC_SHA256 | `91eced79633da1152fd09b472543ad2706e577ad2cebe4641adb32523db8c1a0` |
+| 包内源码指纹 SRC_SHA256 | `ea0d8b1fe833c7e49a923776e464a3a97603a25186c236900c364db6c024069b` |
 
 自检：
 
 ```bash
-shasum -a 256 GitLite-1.2.108-arm64-v8a.apk
-apksigner verify --print-certs GitLite-1.2.108-arm64-v8a.apk
+shasum -a 256 GitLite-1.2.109-arm64-v8a.apk
+apksigner verify --print-certs GitLite-1.2.109-arm64-v8a.apk
 ```
 
 构建后建议顺手核一遍「包里的前端是不是最新的」（增量构建曾经把旧的 `page-user.js` 打进包里）：
