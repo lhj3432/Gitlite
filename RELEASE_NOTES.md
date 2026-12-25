@@ -1,3 +1,32 @@
+# GitLite v1.2.97（清缓存：不再误删下载设置，网页缓存真的能清掉）
+
+> 「检查清除缓存功能」查出来的四处问题一次修完。版本号 1.2.97 / versionCode 1002097。
+
+| 问题 | 原来 | 现在 |
+| --- | --- | --- |
+| 下载设置被当缓存删掉 | 原生把下载目录名 `dl_root_name`、慢阈值 `dl_slow_bps`、保护比例 `dl_keep_ratio`、测速样本地址 `ch_probe_url`、SAF 目录授权 `dl_tree_uri`/`dl_tree_label`、「下载建议别再提示」`dl_advice_off` 都写进 `hub_prefs`；白名单由前端给，前端不认识这些键 → 清一次缓存全被删，表现为下载目录莫名回到 `Download/GitLite`、下载设置面板数字跳回默认、要重新授权文件夹 | `prunePrefs` 内置 `NATIVE_KEEP` 兜住这 7 个键，设置永远留着 |
+| 「网页缓存」清不掉 | 账上把 `app_webview` 整坨（含 Local Storage）算成可清理，实际只调了 `clearCache(true)` 清 HTTP 缓存，Code Cache / GPUCache 里几 MB 没人动 → 清完「可清理」还剩 8 MB 级 | `cacheStats` 新增 `webviewCache`（`Cache` / `Code Cache` / `GPUCache` / `HTTP Cache` 四类目录），`clearCacheDeep` 先按目录删内容、再让 WebView 收内存缓存，字节数计入释放量 |
+| 账目口径不一致 | 「网页缓存与本地存储」一行，Local Storage / IndexedDB 混在可清理里，清不掉却算进「可清理」 | 拆成「网页缓存」（可清理）与「设置与本地存储（会保留）」两行；`可清理 = 总量 −（prefs + 网页存储）` |
+| 文案与勾选项矛盾 | 正文写「活动分类勾选也算设置」（会保留），下面又有「同时清除勾选设置」；而且没勾也会把这一行收掉 | 正文改成「除下面那一项勾选设置外，登录状态与所有设置都会保留」；只有真勾了才收起那一行 |
+
+另外校准 `clearAllData` 的注释：`lastPath`（上次停留页）与 `lastUser` 走 `Store.set`，存在 `gh_settings` 里，
+属于保留项（原来的注释把它们列在「清掉」里，与实现不符）。
+
+**验证**（无头 Chromium + 原生桩，两种模式各跑一遍）：
+
+| 断言 | 结果 |
+| --- | --- |
+| 明细行 | `网页缓存 6.7 MB / 图片与临时文件 3.8 MB / 安装包副本 1.1 MB / 下载残留 293 KB / 通道测速缓存 20 KB / 设置与本地存储（会保留）1.9 MB` |
+| 合计 | 可清理 11.9 MB，保留 1.9 MB（= prefs 40 KB + 网页存储 2.0 MB） |
+| 清完 | 可清理 0 B，toast「已清除 11.9 MB」 |
+| 默认（未勾） | `home_picks` / `explore_cats` 原样，勾选设置那一行留着 |
+| 勾选后 | `home_picks=[]`、`explore_cats=[]`，那一行收起；`gh_tr_deepl_key`、`gh_lang`、`explore_days`、`notif_done_v1_*`、`starlists_migrated_v1_*` 全留，`gh_search_hist`、`stats_snapshot`、Star 镜像全清 |
+
+包内前端 32 文件 0 问题。
+
+包信息：`com.githublite.app` 1.2.97 / 1002097，APK 1 224 969 字节，SHA-256 `d968d9bf…df08c2ec`，
+SRC_SHA256 `9d49ab84…03729c1e`，源码包 7 401 049 字节。
+
 # GitLite v1.2.96（搜索框的框线铺到最外层）
 
 > 上一版清除按钮进了框内，但内边距还留在槽上（`8px 12px`），框线外面套着一层空气。
