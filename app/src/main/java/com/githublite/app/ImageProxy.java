@@ -140,7 +140,7 @@ public final class ImageProxy {
         this.dir = new File(ctx.getCacheDir(), "imgproxy");
         this.tokens = tokens;
         this.authPrefs = ctx == null ? null
-                : ctx.getSharedPreferences("imgproxy_auth", Context.MODE_PRIVATE);
+                : AppStore.prefsB(ctx, "imgproxy_auth");
         //noinspection ResultOfMethodCallIgnored
         this.dir.mkdirs();
     }

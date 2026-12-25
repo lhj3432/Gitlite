@@ -155,38 +155,21 @@
   var KEY_AUTO = 'gh_tr_auto';   // 总开关。默认关闭：装上不自动翻，
                                  // 用户亲手点开按钮才算同意翻译
 
-  /* ================= 存储（App 用 Store，浏览器用 localStorage） ================= */
+  /* ================= 存储 =================
+   * 全部走 Store：它自己会挑「原生设置文件」还是「localStorage」（浏览器里
+   * 没有桥时才用后者）。这里以前又补了一层 localStorage 读写，等于同一份
+   * 数据存两处、清缓存还得两边对齐 —— 现在只留一条路。 */
   function prefGet(k, def) {
     try {
-      if (window.Store && typeof window.Store.getJSON === 'function') {
-        var v = window.Store.getJSON(k, undefined);
-        if (v !== undefined && v !== null) return v;
-      }
+      var v = window.Store.getJSON(k, undefined);
+      if (v !== undefined && v !== null) return v;
     } catch (e) {
     }
-    try {
-      var raw = localStorage.getItem(k);
-      return raw ? JSON.parse(raw) : def;
-    } catch (e) {
-     return def; }
+    return def;
   }
 
   function prefSet(k, v) {
-    /* Store.setJSON 内部已经是「桥梁 + localStorage」双写了，这里再补一次
-     * localStorage.setItem 等于把整份数据序列化两遍、落盘两遍。
-     * 单条设置（几字节）无所谓，但译文缓存几百条时这一倍是实打实的。
-     * 只有 Store 这条路走不通时才退回 localStorage。 */
-    var wrote = false;
-    try {
-      if (window.Store && typeof window.Store.setJSON === 'function') {
-        window.Store.setJSON(k, v);
-        wrote = true;
-      }
-    } catch (e) {
-    }
-    if (wrote) return;
-    try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {
-    }
+    try { window.Store.setJSON(k, v); } catch (e) { }
   }
 
   /* ================= 小工具 ================= */
@@ -289,7 +272,7 @@
 
   /* 网络请求超时：黑洞路由（连不上也不拒绝）会让请求挂到天荒地老，
    * 没有这层的话一个坏引擎就能把整页翻译卡住。默认 8 秒（原来 15 秒），
-   * 可在 localStorage 里放 gh_tr_timeout 调整（毫秒）。
+   * 可在设置里放 gh_tr_timeout 调整（毫秒，存在设置文件里）。
    *
    * 为什么砍到 8 秒：正常一个翻译请求国内 200~800ms、海外 1~2s，15 秒纯属
    * 「等到确定没救」。而一批里只要有一个字段卡住，整批就陪着干等 ——
@@ -962,7 +945,7 @@
   }
 
   /* 顺序表带一层内存缓存：planPool / ensureEngine 每一批都要问一次，
-   * 每次都去 localStorage 解析一遍 JSON 太亏。改顺序时清一下缓存。 */
+   * 每次都去设置文件里解析一遍 JSON 太亏。改顺序时清一下缓存。 */
   var _orderCache = null;
   /* 一次性迁移：新默认顺序是「DeepL → 百度 → MyMemory」。
      老存档里的顺序是上一版的默认（MyMemory 打头），不清掉的话升级后
@@ -1473,8 +1456,7 @@
    * 老写法每译出一段就 prefSet 一次整份缓存——一轮几十段就是几十次：
    *   · Object.keys(整份缓存)      —— 全表扫描，只为数个数
    *   · JSON.stringify(整份缓存)   —— 几百 KB 反复序列化
-   *   · 跨桥 setPref + 原生落盘    —— 每次一次 SharedPreferences.apply
-   *   · localStorage.setItem       —— 再写一遍
+   *   · 跨桥 setPref + 原生落盘    —— 每次整份 JSON 重写一遍
    * 缓存从空攒到上限的过程中单次成本线性上涨，恰好就是用户感觉到的
    * 「用得越久、翻译越慢」。
    *

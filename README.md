@@ -4,7 +4,7 @@
 界面干净、不装更新器、不做遥测、不塞应用商店那套东西。
 
 - 包名：`com.githublite.app`　应用名：**GitLite**
-- 版本：`1.2.128`（versionCode `1002128`）
+- 版本：`1.2.129`（versionCode `1002129`）
 - 最低支持：Android 7.0（API 24）　编译/目标：API 34
 - 安装包：arm64-v8a（App 内无任何 `.so`，与架构无关，arm64 设备直接可装）
 - 界面：一套观感（Miuix / HyperOS），明暗跟随系统或手选
@@ -150,9 +150,14 @@
 - 「我的」页顺序：资料卡 → 编辑资料 / 新建仓库 / 新建 Gist / 查看合集 → 清除缓存 / 设置 /
   **API 配额 / 切换账号 / 关于**（切换账号紧贴配额下方：看一眼当前配额就想换个人，是顺延动作；
   关于再紧跟其后，要看版本号不必滚到页底）
-- **清除缓存**：一次点击就清完，不弹面板，完成给一句「已清理」；只清「后加载的数据」，
-  **保留登录态与所有设置项**（翻译引擎 Key、下载设置、活动窗口天数这类都算设置），
-  以及**在「我的 Star」里自建的收藏夹**（`starlists_v1_*`：只在本地、接口拉不回来的用户数据，以前会被一起删掉）；
+- **清除缓存**：一次点击就清完，不弹面板，完成给一句「已清理」。
+  本地存储按「删了会不会出事」分两棵**互不包含**的目录：`files/a` 放设置、登录令牌、
+  用户自建数据（「我的 Star」里自建的收藏夹 `starlists_v1_*` 只在本地、接口拉不回来），
+  `cache/b`（外部缓存下的 `b`）放下载残骸、APK 中转副本、临时文件。
+  清缓存就是**把 `b` 整棵删空**，`a` 一个字节都不碰 —— 不再靠一张「哪些键算设置」的白名单去猜
+  （那张表漏过一次，收藏夹被当成缓存整份删了）。设置写在 `a/prefs-<名字>.json` 里，
+  每种设置一个独立文件（`hub_prefs` / `GitLite_dl` / `notif_watch` / `hub_secure`），
+  先写 `.tmp` 再 rename，掉电不会留半截文件；老版本的 XML 设置在首次启动时自动搬进来。
   官网那边的 Star 列表镜像（`gqlists_mirror_v1_*`）算缓存，照清不误
 - **界面**：全应用只有一套观感（Miuix / HyperOS 那一套：大圆角卡片、胶囊控件、20px 起画的分隔线、磨砂面），
   明暗两档随系统或手选（跟随系统 / 亮 / 暗），底栏是悬浮胶囊 —— 卡片、按钮、列表、面板都吃同一组主题令牌，
@@ -253,20 +258,20 @@ keytool -genkeypair -keystore keystore/gitlite-release.jks -storetype PKCS12 \
 
 ## 五、校验
 
-本版发布包（`GitLite-1.2.128-arm64-v8a.apk`，1 242 792 字节）：
+本版发布包（`GitLite-1.2.129-arm64-v8a.apk`，1 243 368 字节）：
 
 | 项目 | 值 |
 | --- | --- |
-| APK SHA-256 | `97551f99b968b0283ba7fc64f4b4fb9706d267710ac9438290a9bf7fe51c0d5e` |
+| APK SHA-256 | `0424de57cc99909bb131056cf94a4699c48ce74db4a4d6030af13f1c1571eea1` |
 | 签名证书 SHA-256 | `d824a1d40864aafc7e423cc074de6be584b4ac92b19420996403847d4981dd88` |
 | 签名 Subject | `CN=GitLite, OU=Self Build, O=GitLite, L=Beijing, ST=Beijing, C=CN` |
-| 包内源码指纹 SRC_SHA256 | `30942db2265c0f93f82758f8d26940a98951107455433359c871585540bbe2a3` |
+| 包内源码指纹 SRC_SHA256 | `874c8440fbac9243f0a98b999459e0034ec6b6e89a4ed0403df64de0b5d697ae` |
 
 自检：
 
 ```bash
-shasum -a 256 GitLite-1.2.128-arm64-v8a.apk
-apksigner verify --print-certs GitLite-1.2.128-arm64-v8a.apk
+shasum -a 256 GitLite-1.2.129-arm64-v8a.apk
+apksigner verify --print-certs GitLite-1.2.129-arm64-v8a.apk
 ```
 
 构建后建议顺手核一遍「包里的前端是不是最新的」（增量构建曾经把旧的 `page-user.js` 打进包里）：

@@ -44,86 +44,37 @@
     clearPageCache: function () { this.pageCache = Object.create(null); },
 
     /* ------------------------------------------------------------------
-     * 清缓存（增强版）—— 「我的」页那一项走这里
+     * 清缓存 —— 「我的」页那一项走这里
      *
-     * 目标口径：**登录状态和所有设置项留着，其余「用起来才产生」的数据全清**。
+     * 存储早就按「删了会不会出事」分成了两棵目录（见 JsBridge / AppStore）：
      *
-     * 保留（白名单）：
-     *   gh_settings      主题/字号/代码字号/启动页/下载目录…
-     *   gh_lang          界面语言
-     *   gh_tr_*          翻译的全部设置：开关、引擎、目标语言、顺序、停用表，
-     *                    以及各引擎自己填的 Key（DeepL Key 与域名、百度 APP ID
-     *                    与密钥）。密钥是用户自己申请、自己填的凭据，清缓存把
-     *                    它抹掉等于让人去后台翻记录重新申请一遍 —— 它不是「用
-     *                    起来才产生的数据」
-     *   notif_done_v1_*  通知去重基线 —— 它不算「显示用的数据」，清掉会让
-     *                    已经看过的通知在下一轮轮询里重新弹一遍
-     *   starlists_migrated_v1_*  列表迁移标记（一个小开关，清掉会触发重复迁移）
+     *   A = filesDir/a        —— 设置、令牌、用户自建数据（Star 收藏夹、
+     *                            首页挑了哪几个仓库、通知记账单…）
+     *   B = 外部缓存/b        —— 下载残骸、APK 中转副本、临时文件
      *
-     * 清掉：接口内存缓存、页面缓存、译文缓存、搜索历史（gh_search_hist）、
-     *       Star/收藏镜像、统计快照、版本发布时间、探测与额度标记…
-     *       以及原生 hub_prefs 里同样不在白名单的键、WebView 的 HTTP/Code/GPU 缓存、
-     *       cacheDir（图片代理缓存等）、APK 中转副本、下载残骸、测速存档。
+     * 所以前端这边只剩一件事：**别把 A 里的东西删掉**。以前要在 JS 里维护
+     * 一张 KEEP_KEYS 白名单逐个键去猜（漏了 starlists → 收藏夹整份没了），
+     * 现在原生「清缓存 = 清空 B」，A 一个字节都不碰，白名单自然消失。
      *
-     * 不在清理范围（备注，别当成漏了）：
-     *   · lastPath（上次停留页）与 lastUser 走的是 Store.set —— 它们存在
-     *     gh_settings 这一个 JSON 里，和白名单里的主题/字号同处一室，
-     *     清缓存会连设置一起清，所以这两个**留在原地**。这是有意的：
-     *     重新打开回到上次那一页、并且先按上次的登录名摆出界面。
-     *   · 下载设置（下载目录名、慢阈值、保护比例、测速样本地址、SAF 目录授权）
-     *     与「下载建议别再提示」都是原生直接写进 hub_prefs 的键，前端不认识，
-     *     由 JsBridge.prunePrefs 里的 NATIVE_KEEP 兜住。
+     * 前端真正要自己清的只有「不落盘、或落在 WebView 里」的那几份：
+     *   · API 的内存缓存（含 ETag）与路由页面缓存
+     *   · 译文缓存（体积最大的那个，存的是设置文件里几个大键）
+     *   · localStorage 里老版本抄的副本 —— 现在键值只写原生，这些副本留着
+     *     不会再被读到，整份清掉最省事
      *
-     * 为什么 localStorage 也要逐个删：Store.setJSON 是「原生 SharedPreferences
-     * + localStorage」双写，只清一边的话另一边还会把旧值读回来。
-     * 令牌在 SecurePrefs（加密存储），这里完全没碰，所以登录态不会被踢掉。
+     * 刻意不动：登录令牌（SecurePrefs 密文）、背景图（IndexedDB）、
+     * 所有设置项、下载到「下载」目录的文件。
      * ------------------------------------------------------------------ */
     /**
      * 存在 Store 里、但属于「用户的选择」而不是缓存的键：首页挑了哪几个仓库、
-     * 探索页活动勾了哪几类。它们跟缓存共用同一套 key-value，所以清缓存时要显式
-     * 留下 —— 清掉的话用户得回首页 / 活动页重新勾一遍，而接口里拉不回来。
+     * 探索页活动勾了哪几类。清缓存不清它们（在 A 目录里，现在天然安全），
+     * 这份名单留着只给「导出/重置」这类按名字取键的地方用。
      */
     SETTING_KEYS: ['home_picks', 'explore_cats'],
 
     /* 清缓存的规则只有一条：缓存清掉，设置全留（面板里已经没有「顺带清设置」
        的选项了，所以这里也不再收参数）。 */
     clearAllData: function () {
-      var KEEP_KEYS = {
-        'gh_settings': 1, 'gh_lang': 1,
-        'gh_tr_auto': 1, 'gh_tr_engine': 1, 'gh_tr_target': 1,
-        'gh_tr_order': 1, 'gh_tr_off': 1,
-        'gh_tr_deepl_key': 1, 'gh_tr_deepl_host': 1,
-        'gh_tr_baidu_appid': 1, 'gh_tr_baidu_key': 1,
-        /* 探索页活动的时间范围（天数）—— 用户调过的口径，清缓存不许动。
-           它不在 SETTING_KEYS 里：那张名单是「选择类」的键，而这一项是纯设置，
-           按用户要求**任何情况下都留着**。 */
-        'explore_days': 1,
-        /* 首页第一格那枚快捷按钮（名字 + 链接）—— 用户自己填的，跟缓存无关，
-           清掉就等于悄悄把它改回默认值，同样留在原地 */
-        'home_shortcut': 1,
-        /* 「检测通知周期」（分钟，0 = 关闭）—— 用户调过的取值，不是能重新拉回来
-           的缓存；清掉会把它悄悄复位成默认 5 分钟，顶栏图标又开始自己冒出来 */
-        'notif_poll_min': 1
-      };
-      /* 选择类设置一并保下来（无条件）：它们是用户填的，不是能重新拉的缓存 */
-      this.SETTING_KEYS.forEach(function (k) { KEEP_KEYS[k] = 1; });
-      /*
-        按前缀保留的键：
-          · notif_done_v1_*  —— 「已清除」通知的记账单（丢了 = 已 Done 的
-            通知会被 all=true 全部拉回来复活）
-          · starlists_v1_*   —— **用户自己建的 Star 列表 / 收藏夹本体**。
-            它不是缓存：接口里没有这个数据，只在本地。以前漏在这张表外，
-            点一次「清除缓存」把人家整理的收藏夹整份删掉，且无法恢复。
-          · starlists_migrated_v1_* —— 上面那份数据迁移过的标记，跟它共存亡
-      */
-      var KEEP_PREFIX = ['notif_done_v1_', 'starlists_v1_', 'starlists_migrated_v1_'];
-      var keepPrefix = function (k) {
-        for (var i = 0; i < KEEP_PREFIX.length; i++) {
-          if (k.indexOf(KEEP_PREFIX[i]) === 0) return true;
-        }
-        return false;
-      };
-
       /* 1) 内存里的接口缓存 + 路由页面缓存 */
       try { window.API.clearCache(); } catch (e) { }
       this.clearPageCache();
@@ -131,31 +82,18 @@
       /* 2) 译文缓存（连带「这段翻不出来」的标记、引擎热度） */
       try { if (window.GhTranslator && window.GhTranslator.clearCache) window.GhTranslator.clearCache(); } catch (e) { }
 
-      /* 3) localStorage 里白名单之外的键 */
-      try {
-        var rm = [];
-        for (var i = 0; i < localStorage.length; i++) {
-          var k = localStorage.key(i);
-          if (!k || KEEP_KEYS[k] || keepPrefix(k)) continue;
-          rm.push(k);
-        }
-        rm.forEach(function (k) {
-          try { localStorage.removeItem(k); } catch (e) { }
-        });
-      } catch (e) { }
+      /* 3) localStorage 里老版本的副本。有桥的时候它纯粹是残留（设置只写原生），
+            没有桥（浏览器里调试）时它就是唯一存储，那就别动。 */
+      if (window.NativeBridge) {
+        try { localStorage.clear(); } catch (e) { }
+      }
 
-      /* 4) 原生侧：hub_prefs 白名单外全删 + WebView 缓存
-            + cacheDir + APK 中转副本 + 下载残骸（见 JsBridge.clearCacheDeep） */
+      /* 4) 原生侧：清空 B + WebView 缓存（见 JsBridge.clearCacheDeep） */
       var nb = window.NativeBridge;
       if (nb) {
         try {
-          if (typeof nb.prunePrefs === 'function') {
-            nb.prunePrefs(JSON.stringify({ keys: Object.keys(KEEP_KEYS), prefixes: KEEP_PREFIX }));
-          }
-        } catch (e) { }
-        try {
           if (typeof nb.clearCacheDeep === 'function') nb.clearCacheDeep();
-          else if (typeof nb.clearCache === 'function') { nb.clearCache(); }
+          else if (typeof nb.clearCache === 'function') nb.clearCache();
         } catch (e) { }
       }
     },
@@ -2183,10 +2121,11 @@
 
   /* ---------------- 自定义背景图的存放（IndexedDB） ----------------
    *
-   * 为什么不塞进设置：Store.set 会同时写原生 SharedPreferences 和
-   * localStorage。一张缩过的背景图也有 200~500KB（data URL 还要再涨 1/3），
-   * 塞进 settings JSON 会让每次读写设置都拖着它走，更要命的是 localStorage
-   * 只有 5MB 配额 —— 撑爆之后设置会**静默存不上**（try/catch 吞掉），
+   * 为什么不塞进设置：Store.set 每次都把整份设置 JSON 重写一遍。
+   * 一张缩过的背景图也有 200~500KB（data URL 还要再涨 1/3），塞进 settings
+   * 会让每次改设置都拖着它走；更要命的是它属于「设置文件」，一旦写坏就是
+   * 整份设置一起坏。以前还有 localStorage 5MB 配额这一层 —— 撑爆之后设置会
+   * **静默存不上**（try/catch 吞掉），
    * 用户改什么都不生效。IndexedDB 没这个压力。
    *
    * 也不放进「清除缓存」的清扫范围：它属于用户自己选的资料，

@@ -1489,12 +1489,12 @@ public class JsBridge {
     /* ---------------- 键值存储 ---------------- */
     @JavascriptInterface
     public String getPref(String key) {
-        return activity.getSharedPreferences("hub_prefs", Context.MODE_PRIVATE).getString(key, null);
+        return AppStore.prefs(activity, "hub_prefs").getString(key, null);
     }
 
     @JavascriptInterface
     public void setPref(String key, String value) {
-        activity.getSharedPreferences("hub_prefs", Context.MODE_PRIVATE).edit().putString(key, value).apply();
+        AppStore.prefs(activity, "hub_prefs").edit().putString(key, value).apply();
     }
 
     /**
@@ -2316,7 +2316,7 @@ public class JsBridge {
     void refreshDlRoot() {
         String v = "";
         try {
-            v = activity.getSharedPreferences(DL_PREFS, Context.MODE_PRIVATE)
+            v = AppStore.prefs(activity, DL_PREFS)
                     .getString(DL_DIR_KEY, "");
         } catch (Throwable ignored) { }
         String s = sanitizeDlRoot(v);
@@ -2349,7 +2349,7 @@ public class JsBridge {
         String s = sanitizeDlRoot(name);
         DlDir.clear(activity);
         try {
-            activity.getSharedPreferences(DL_PREFS, Context.MODE_PRIVATE)
+            AppStore.prefs(activity, DL_PREFS)
                     .edit().putString(DL_DIR_KEY, s).apply();
         } catch (Throwable ignored) { }
         refreshDlRoot();
@@ -3423,11 +3423,10 @@ public class JsBridge {
      * 能以 append 模式打开已有的 .part 从指定偏移接着写。
      */
 
-    /** 私有目录里的 .part 落盘位置（换道续传用） */
+    /** B 里的 .part 落盘位置（换道续传用） */
     private File resumeTarget(String name) {
-        File dir = activity.getExternalFilesDir(null);
-        if (dir == null) dir = activity.getFilesDir();
-        File sub = new File(dir, dlRoot());
+        File sub = stageDir();
+        if (sub == null) return null;
         if (!sub.exists() && !sub.mkdirs()) return null;
         return new File(sub, safeName(name));
     }
@@ -4228,7 +4227,7 @@ public class JsBridge {
             String signed = resolveSignedAssetUrl(url, headersJson);
             if (signed != null && !cands.contains(signed)) cands.add(signed);
         }
-        File tmp = new File(activity.getCacheDir(),
+        File tmp = new File(stageDir(),
                 "asset-" + System.currentTimeMillis() + "-" + safeName(name));
         /* 登记成「进行中」任务：下载管理页靠它显示进度条和取消按钮。
            没有这一步，页面上什么都看不到 —— 用户在等一个看不见的下载。 */
@@ -4295,7 +4294,7 @@ public class JsBridge {
             if (willInstall) {
                 android.net.Uri u = null;
                 try {
-                    File apkDir = new File(activity.getFilesDir(), ApkProvider.DIR);
+                    File apkDir = apkShimDir();
                     apkDir.mkdirs();
                     String apkName = safeName(name);
                     File dst = new File(apkDir, apkName);
@@ -4504,7 +4503,7 @@ public class JsBridge {
         double ratio = DEFAULT_KEEP_RATIO;
         try {
             android.content.SharedPreferences sp =
-                    activity.getSharedPreferences(DL_PREFS, Context.MODE_PRIVATE);
+                    AppStore.prefs(activity, DL_PREFS);
             slow = sp.getLong(DL_SLOW_KEY, DEFAULT_MIN_SPEED_BPS);
             ratio = Double.longBitsToDouble(sp.getLong(DL_KEEP_KEY,
                     Double.doubleToRawLongBits(DEFAULT_KEEP_RATIO)));
@@ -4559,7 +4558,7 @@ public class JsBridge {
             final long slow = clampSlowBps((long) (o.optDouble("slowKb", 200) * 1024));
             final double ratio = clampKeepRatio(o.optDouble("keepRatio", DEFAULT_KEEP_RATIO));
             try {
-                activity.getSharedPreferences(DL_PREFS, Context.MODE_PRIVATE).edit()
+                AppStore.prefs(activity, DL_PREFS).edit()
                         .putLong(DL_SLOW_KEY, slow)
                         .putLong(DL_KEEP_KEY, Double.doubleToRawLongBits(ratio))
                         .apply();
@@ -5056,7 +5055,7 @@ public class JsBridge {
         if (v != null) return v;
         String s = "";
         try {
-            s = activity.getSharedPreferences(DL_PREFS, Context.MODE_PRIVATE)
+            s = AppStore.prefs(activity, DL_PREFS)
                     .getString(CH_PROBE_KEY, "");
         } catch (Throwable ignored) { }
         s = sanitizeProbeUrl(s);
@@ -5108,7 +5107,7 @@ public class JsBridge {
         String s = sanitizeProbeUrl(url);
         if (s == null) return false;
         try {
-            activity.getSharedPreferences(DL_PREFS, Context.MODE_PRIVATE)
+            AppStore.prefs(activity, DL_PREFS)
                     .edit().putString(CH_PROBE_KEY, s).apply();
         } catch (Throwable ignored) { }
         chProbeUrl = s;
@@ -5272,7 +5271,7 @@ public class JsBridge {
     private void fireSlowAdvice(long now) {
         try {
             android.content.SharedPreferences sp =
-                    activity.getSharedPreferences(PREF_DL, Context.MODE_PRIVATE);
+                    AppStore.prefs(activity, PREF_DL);
             if (sp.getBoolean(KEY_ADVICE_OFF, false)) return;
             if (now < slowSnoozeUntil) return;
             slowSnoozeUntil = now + SLOW_SNOOZE_MS;
@@ -5292,7 +5291,7 @@ public class JsBridge {
     private volatile boolean channelsLoaded = false;
 
     private android.content.SharedPreferences dlPrefs() {
-        return activity.getSharedPreferences(PREF_DL, Context.MODE_PRIVATE);
+        return AppStore.prefs(activity, PREF_DL);
     }
 
     /** 首次用到时从存档恢复；没有存档就是内置默认那一套 */
@@ -5521,7 +5520,7 @@ public class JsBridge {
     private void pruneLegacyDlPrefs() {
         try {
             android.content.SharedPreferences sp =
-                    activity.getSharedPreferences(PREF_DL, Context.MODE_PRIVATE);
+                    AppStore.prefs(activity, PREF_DL);
             android.content.SharedPreferences.Editor ed = sp.edit();
             boolean any = false;
             if (sp.contains("ch_pref")) { ed.remove("ch_pref"); any = true; }
@@ -5534,7 +5533,7 @@ public class JsBridge {
     private long probeCacheBytes() {
         try {
             android.content.SharedPreferences sp =
-                    activity.getSharedPreferences(PREF_DL, Context.MODE_PRIVATE);
+                    AppStore.prefs(activity, PREF_DL);
             if (!sp.contains(SP_PROBE_AT) && !sp.contains(SP_PROBE_VAL)) return 0;
             String val = sp.getString(SP_PROBE_VAL, "");
             return (SP_PROBE_AT.length() + SP_PROBE_VAL.length() + 24L)
@@ -5549,7 +5548,7 @@ public class JsBridge {
     private long dropProbeCache() {
         long freed = probeCacheBytes();
         try {
-            activity.getSharedPreferences(PREF_DL, Context.MODE_PRIVATE)
+            AppStore.prefs(activity, PREF_DL)
                     .edit().remove(SP_PROBE_AT).remove(SP_PROBE_VAL).apply();
         } catch (Throwable ignored) { }
         return freed;
@@ -6794,7 +6793,7 @@ public class JsBridge {
     private void loadHistoryLocked() {
         org.json.JSONArray fresh = new org.json.JSONArray();
         try {
-            String s = activity.getSharedPreferences(PREF_DL, Context.MODE_PRIVATE)
+            String s = AppStore.prefs(activity, PREF_DL)
                     .getString(SP_DL_HISTORY, "[]");
             org.json.JSONArray a = new org.json.JSONArray(s);
             for (int i = 0; i < a.length() && i < HISTORY_MAX; i++) fresh.put(a.get(i));
@@ -6828,7 +6827,7 @@ public class JsBridge {
      */
     private void saveHistoryLocked() {
         try {
-            activity.getSharedPreferences(PREF_DL, Context.MODE_PRIVATE)
+            AppStore.prefs(activity, PREF_DL)
                     .edit().putString(SP_DL_HISTORY, dlHistory.toString()).commit();
         } catch (Throwable ignored) { }
     }
@@ -6957,7 +6956,7 @@ public class JsBridge {
             /* 有新下载了，说明用户想看到记录 —— 解除「已清空」标记，
              * 让下次历史为空时还能自动补回。 */
             try {
-                activity.getSharedPreferences(PREF_DL, Context.MODE_PRIVATE)
+                AppStore.prefs(activity, PREF_DL)
                         .edit().putBoolean(SP_DL_CLEARED, false).apply();
             } catch (Throwable ignored) { }
             try {
@@ -7702,7 +7701,7 @@ public class JsBridge {
                      * 用 commit()：这个值一旦没落盘，下次启动历史为空时会
                      * 被补回逻辑重新填满 —— 用户看到的就是「清空没作用」。 */
                     try {
-                        activity.getSharedPreferences(PREF_DL, Context.MODE_PRIVATE)
+                        AppStore.prefs(activity, PREF_DL)
                                 .edit().putBoolean(SP_DL_CLEARED, true).commit();
                     } catch (Throwable ignored) { }
                     saveHistoryLocked();
@@ -7846,7 +7845,7 @@ public class JsBridge {
      * 一个包里可能有多个 APK（ABI 分包等），取体积最大的那个，通常才是完整包。
      */
     private void extractAndInstall(Uri zipUri, String zipName, String originUrl) {
-        File dir = new File(activity.getFilesDir(), ApkProvider.DIR);
+        File dir = apkShimDir();
         dir.mkdirs();
         // 清掉上次解压的残留，避免装到旧版本
         File[] old = dir.listFiles();
@@ -7958,105 +7957,63 @@ public class JsBridge {
     }
 
     /* ------------------------------------------------------------------
-     * 清缓存（增强版）：只留「登录状态 + 设置项」，其余全清
+     * 清缓存：删 B，不碰 A
      *
-     * 分两步，由前端 clearAllData() 依次调用：
-     *   1) prunePrefs(keepJson)  —— 把 hub_prefs 里白名单之外的键全删掉
-     *      （搜索历史、统计快照、Star 列表镜像、收藏镜像、译文缓存、
-     *        探测结果、额度标记、上次停留位置…这些都是「用起来才攒的」）
-     *   2) clearCacheDeep()      —— WebView 的 HTTP/内存缓存 + 应用 cacheDir
-     *      （imgproxy 图片缓存、WebView 临时文件）
+     * 存储按「删了会不会出事」分成两棵互不包含的目录（见 AppStore）：
      *
-     * 为什么白名单由前端传：设置项的名字本来就写在前端（gh_settings /
-     * gh_lang / gh_tr_*），两边各维护一份迟早会漂。解析失败就一个都不删 ——
-     * 宁可少清，也不能把用户的设置和翻译引擎配置清没了。
+     *   A = filesDir/a          —— 设置、令牌、用户自建数据（Star 收藏夹等）
+     *   B = 外部缓存/b          —— 下载 .part/.meta、APK 中转副本、临时文件
      *
-     * 刻意不动的：
-     *   · 登录令牌 —— 在 SecurePrefs（AndroidKeyStore + AES），这里根本不碰
-     *   · WebView 的 cookie / DOM storage —— 网页版登录态可能在 cookie 里，
-     *     而设置项就在 localStorage 里，整体清会把它们一起带走；
-     *     localStorage 由前端按同一份白名单逐个删（见 app.js clearAllData）
-     *   · 下载到「下载」目录的文件 —— 那是用户的文件，不算缓存
+     * 所以「清缓存」就是**把 B 整棵删空**，A 一个字节都不读不写 ——
+     * 不再需要「哪些键算设置」的白名单。以前那张白名单漏过一次：
+     * Star 收藏夹存在本地、接口拉不回来，被当成缓存整份删掉且无法恢复。
+     *
+     * 另外三块不在 A/B 里（位置由系统/WebView 决定，搬不走），照旧单独清：
+     *   · WebView 的 app_webview/{Cache,Code Cache,GPUCache,HTTP Cache}
+     *   · 内部 cacheDir 的内容（图片代理的临时文件）
+     *   · 测速成绩存档（在 GitLite_dl 里，属设置文件，只删那两个键）
+     * 刻意不动：登录令牌（SecurePrefs 密文，在 A）、WebView 的 Cookie /
+     * Local Storage / IndexedDB（网页登录态与背景图）、用户下载好的文件。
      * ------------------------------------------------------------------ */
-    /**
-     * 原生自己写进 hub_prefs 的键 —— 清缓存时必须留着。
-     *
-     * <p>白名单由前端传，但下面这几个键**前端根本不知道存在**：它们是
-     * 原生这边直接落盘的设置（下载位置、慢阈值、保护比例、测速样本地址、
-     * SAF 目录授权、下载建议已读）。以前 prunePrefs 只认前端那份名单，
-     * 结果「清缓存」把下载目录名、慢阈值、样本地址、SAF 授权一起清掉了 ——
-     * 用户看到的是「下载目录莫名回到 Download/GitLite」「自定义样本没了」
-     * 「要重新授权文件夹」。设置不是缓存，这里按名兜住。
-     */
-    private static final java.util.Set<String> NATIVE_KEEP = new java.util.HashSet<>(
-            java.util.Arrays.asList(
-                    "dl_root_name",     // 下载子目录名（setDownloadDir）
-                    "dl_slow_bps",      // 慢阈值（setDlTuning）
-                    "dl_keep_ratio",    // 进度保护比例（setDlTuning）
-                    "ch_probe_url",     // 测速样本地址（setChannelProbeUrl）
-                    "dl_tree_uri",      // SAF 目录授权（DlDir）
-                    "dl_tree_label",    // 上面那个目录的显示名
-                    "dl_advice_off"     // 「下载建议别再提示我」（page-downloads.js 写）
-            ));
 
+    /**
+     * 深度清缓存，返回这次真正删掉的字节数（不含 WebView 那一块，
+     * 它在 UI 线程异步清，读不到准数）。界面不再显示这个数，
+     * 保留返回值只是给日志和以后可能的调试用。
+     */
     @JavascriptInterface
-    public void prunePrefs(String keepJson) {
-        java.util.Set<String> keepKeys = new java.util.HashSet<>();
-        java.util.List<String> keepPrefix = new java.util.ArrayList<>();
+    public long clearCacheDeep() {
+        long freed = 0;
         try {
-            JSONObject o = new JSONObject(keepJson == null || keepJson.isEmpty() ? "{}" : keepJson);
-            JSONArray ka = o.optJSONArray("keys");
-            if (ka != null) {
-                for (int i = 0; i < ka.length(); i++) keepKeys.add(ka.optString(i));
-            }
-            JSONArray pa = o.optJSONArray("prefixes");
-            if (pa != null) {
-                for (int i = 0; i < pa.length(); i++) {
-                    String p = pa.optString(i);
-                    if (p != null && !p.isEmpty()) keepPrefix.add(p);
-                }
-            }
-        } catch (Exception e) {
-            return;
-        }
-        android.content.SharedPreferences sp =
-                activity.getSharedPreferences("hub_prefs", Context.MODE_PRIVATE);
-        android.content.SharedPreferences.Editor ed = sp.edit();
-        int removed = 0;
-        for (String k : sp.getAll().keySet()) {
-            if (keepKeys.contains(k)) continue;
-            if (NATIVE_KEEP.contains(k)) continue;
-            boolean keep = false;
-            for (int i = 0; i < keepPrefix.size(); i++) {
-                if (k.startsWith(keepPrefix.get(i))) { keep = true; break; }
-            }
-            if (!keep) { ed.remove(k); removed++; }
-        }
-        if (removed > 0) ed.apply();
+            /* 1) B 整棵删空：下载残骸、APK 中转副本、临时文件都在里面。
+                  目录本身留着（重新建一次无所谓，但留在原地下一笔写入更省事）。 */
+            freed += AppStore.purge(AppStore.dirB(activity));
+        } catch (Throwable ignored) { }
+        try {
+            /* 2) 内部 cacheDir 的内容（图片代理的临时文件）。
+                  **根目录留着** —— 连根删掉的话，正往里写的那一瞬会拿到
+                  NoSuchFileException，表现是清完之后几张图忽然不显示。 */
+            freed += deleteContents(activity.getCacheDir());
+        } catch (Throwable ignored) { }
+        /* 3) 通道测速存档（设置文件里的两个键，不是整份设置） */
+        freed += dropProbeCache();
+        /* 4) WebView 的那几个缓存目录：Code Cache / GPUCache 里几 MB 的编译
+              产物没人管时，「清了缓存但数字不动」就是这么来的 */
+        try { freed += clearWebviewCache(webviewDir()); } catch (Throwable ignored) { }
+        /* 5) WebView 内存侧：HTTP 缓存、表单记录、历史。必须回 UI 线程 */
+        try {
+            activity.runOnUiThread(() -> {
+                try {
+                    webView.clearCache(true);
+                    webView.clearFormData();
+                    webView.clearHistory();
+                } catch (Throwable ignored) { }
+            });
+        } catch (Throwable ignored) { }
+        return freed;
     }
 
-    /* ------------------------------------------------------------------
-     * 清缓存（第二轮）：把「用户数据」里那几块没人管的也收进来
-     *
-     * 用户反馈「存储里的用户数据一直涨，清除缓存清不掉」。查下来是三处
-     * 从来没人扫过的落盘，全都算在「用户数据」里（不是「缓存」）：
-     *
-     *   1. filesDir/apks/           —— 装 APK 时拷进来的中转副本。
-     *      每装一次留一份，1.2MB 一份，谁都没有回头删它。
-     *   2. externalFilesDir/<下载目录>/ —— 换道续传的落盘位置，`.part`
-     *      与 `.meta`（续传元数据）。下完会挪去公共目录，但取消、失败、
-     *      或者挪的时候被系统拦一下，残骸就永久留着。
-     *   3. app_webview/            —— WebView 自己的 HTTP 缓存与本地存储。
-     *      以前只调 clearCache(true)，它清 HTTP 缓存，但那一坨目录里还有
-     *      Service Worker / 磁盘缓存索引，量不小。
-     *
-     * 现在：clearCacheDeep() 把 1、2 同步删掉，3 交给 WebView 自己清。
-     * 界面侧是一行按钮：点了就清，清完一句「已清理」——
-     * 那张「总计 / 各块 / 保留」的报账面版已按用户要求撤掉，
-     * 原先给它供数的 cacheStats() 也一并删了。
-     * ------------------------------------------------------------------ */
-
-    /** 递归量一个目录/文件的字节数（算「能清多少」用） */
+    /** 递归量一个文件/目录的字节数（目录算总和） */
     private static long bytesOf(File f) {
         if (f == null || !f.exists()) return 0;
         if (f.isFile()) return f.length();
@@ -8066,9 +8023,14 @@ public class JsBridge {
         return n;
     }
 
-    /** APK 安装中转目录（filesDir/apks） */
+    /** APK 安装中转目录（B/apks —— 装完就没用的一次性文件） */
     private File apkShimDir() {
-        return new File(activity.getFilesDir(), ApkProvider.DIR);
+        return ApkProvider.dir(activity);
+    }
+
+    /** 下载中转目录（B/stage：.part / .meta 这类下完就没用的残骸） */
+    private File stageDir() {
+        return new File(AppStore.dirB(activity), "stage");
     }
 
     /** WebView 自己的数据目录（缓存 + 本地存储都在里面） */
@@ -8105,91 +8067,6 @@ public class JsBridge {
             else n += clearWebviewCache(k);
         }
         return n;
-    }
-
-    /** 下载中转目录（外部私有目录下的 <下载目录>，与公共目录同名） */
-    private File stageDir() {
-        File dir = activity.getExternalFilesDir(null);
-        if (dir == null) dir = activity.getFilesDir();
-        return new File(dir, dlRoot());
-    }
-
-    /**
-     * 删目录里「够老」的东西。
-     *
-     * @param onlyTemp true = 只删 .part / .meta；false = 删所有文件
-     * @param maxAgeMs 文件最后修改时间早于 now-maxAgeMs 才删（0 = 全删）
-     * @return 释放的字节数
-     *
-     * 为什么要留时间窗：这些目录里可能正躺着一个**正在写**的 .part，
-     * 用户点了清缓存不该把人家下到 80% 的文件一起删了。
-     */
-    private long purgeDir(File dir, boolean onlyTemp, long maxAgeMs) {
-        if (dir == null || !dir.isDirectory()) return 0;
-        File[] kids = dir.listFiles();
-        if (kids == null) return 0;
-        long now = System.currentTimeMillis();
-        long freed = 0;
-        for (File k : kids) {
-            if (k.isDirectory()) {
-                freed += purgeDir(k, onlyTemp, maxAgeMs);
-                //noinspection ResultOfMethodCallIgnored
-                k.delete();
-                continue;
-            }
-            String n = k.getName().toLowerCase();
-            if (onlyTemp && !(n.endsWith(".part") || n.endsWith(".meta"))) continue;
-            if (maxAgeMs > 0 && now - k.lastModified() < maxAgeMs) continue;
-            long len = k.length();
-            if (k.delete()) freed += len;
-        }
-        return freed;
-    }
-
-    /**
-     * 深度清缓存，返回这次真正删掉的字节数（不含 WebView 那一块，
-     * 它在 UI 线程异步清，读不到准数）。界面不再显示这个数，
-     * 保留返回值只是给日志和以后可能的调试用。
-     */
-    @JavascriptInterface
-    public long clearCacheDeep() {
-        long freed = 0;
-        try {
-            /* 1) APK 中转副本：全是「装完就没用」的一次性文件 */
-            freed += purgeDir(apkShimDir(), false, 0);
-            /* 2) 下载残骸：.part/.meta 超过半小时就当死的；其它文件给 24 小时
-                  宽限（正常流程下它们早被挪去公共目录了） */
-            File stage = stageDir();
-            freed += purgeDir(stage, true, 30L * 60 * 1000);
-            freed += purgeDir(stage, false, 24L * 60 * 60 * 1000);
-            /* 3) 常规 cacheDir / 外部 cacheDir —— 只清内容，**根目录留着**。
-                  以前是连根 deleteTree，清完 cacheDir 本身就不存在了：WebView 正往
-                  里写图片缓存 / 图片代理正在落盘的那一瞬会拿到 NoSuchFileException，
-                  表现是清完之后有几张图忽然不显示。留着根、只删里面的东西没这个口子。 */
-            freed += deleteContents(activity.getCacheDir());
-            try {
-                freed += deleteContents(activity.getExternalCacheDir());
-            } catch (Throwable ignored) { }
-        } catch (Throwable ignored) { }
-        /* 3.5) 通道测速存档 */
-        freed += dropProbeCache();
-        /* 3.6) WebView 的那几个缓存目录：以前只调 clearCache(true)，
-               它清 HTTP 缓存，但 Code Cache / GPUCache 里几 MB 的编译产物
-               没人管，于是「网页缓存」那一行的数字清完几乎不动。这里先按目录
-               把内容删掉（根目录留下），再让 WebView 自己收一遍内存缓存。 */
-        try { freed += clearWebviewCache(webviewDir()); } catch (Throwable ignored) { }
-        /* 4) WebView：必须回 UI 线程。除了 HTTP 缓存，顺手把表单记录和历史
-              也清了 —— 它们跟「缓存」一样是浏览留下的痕迹 */
-        try {
-            activity.runOnUiThread(() -> {
-                try {
-                    webView.clearCache(true);
-                    webView.clearFormData();
-                    webView.clearHistory();
-                } catch (Throwable ignored) { }
-            });
-        } catch (Throwable ignored) { }
-        return freed;
     }
 
     /**
@@ -8636,7 +8513,7 @@ public class JsBridge {
                     reason = "内容是空的";
                 } else {
                     bytes = r.body.length;
-                    File tmp = new File(activity.getCacheDir(), safeName(name));
+                    File tmp = new File(stageDir(), safeName(name));
                     try (java.io.OutputStream out = new java.io.FileOutputStream(tmp)) {
                         out.write(r.body);
                     }

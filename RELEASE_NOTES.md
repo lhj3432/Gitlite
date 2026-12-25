@@ -1,3 +1,33 @@
+# GitLite v1.2.129（存储拆成 A / B 两棵树，清缓存只清 B）
+
+> 把「删了会出事」和「删了没事」的文件彻底分开住：`files/a` 放设置与令牌（每种设置一个
+> `prefs-<名字>.json`），`cache/b` 放下载残骸、APK 中转副本、临时文件。清缓存 = 清空 B，
+> A 一个字节都不碰 —— 「哪些键算设置」的白名单连同 `prunePrefs` / `NATIVE_KEEP` 一起删掉。
+> 版本号 1.2.129 / versionCode 1002129。
+
+| 位置 | 改动 |
+| --- | --- |
+| 新增 `PrefsFile` | 一个 `<名字>.json` 就是一份设置（实现 `SharedPreferences`），落在 A 目录；先写 `.tmp` 再 rename，掉电不留半截文件；老版本 `shared_prefs` 里的 XML 首次读取时自动搬进来，存盘成功才清旧值，升级不用重设 |
+| 新增 `AppStore` | 管 A/B 两个根（`files/a`、外部缓存 `b`，外部缓存拿不到退内部 `cache/b`）、`prefs` / `prefsB` 入口、`purge` 与读文件小工具；`dropLegacyDirs` 清掉老版本散在 A/B 之外的 `files/apks` 与外部私有目录残骸 |
+| prefs 迁到 A | `JsBridge` 18 处、`DlDir`、`NotifWatchReceiver` 10 处、`SecurePrefs`（令牌密文）全部改走 `AppStore.prefs`；`ImageProxy` 的授权缓存属缓存性质，走 `prefsB` 落在 B，清缓存顺手带走 |
+| 清缓存 | `clearCacheDeep()` 只剩四步：删空 B、清内部 `cacheDir` 内容、清通道测速存档两个键、清 WebView 的 `Cache`/`Code Cache`/`GPUCache`/`HTTP Cache`（再回 UI 线程 `clearCache/clearFormData/clearHistory`）。`prunePrefs`、`NATIVE_KEEP` 删除 |
+| 临时文件归位 | APK 中转目录 `files/apks` → `B/apks`（`ApkProvider.openFile` 同步改，安装器仍走 content://）；下载中转/续传 → `B/stage`；两处抓流临时文件从 `cacheDir` 搬进 `B/stage`。放外部缓存是为了 `.part` 能 rename 进公共 Download，跨卷时退回拷贝 |
+| 前端 | `Store` 去掉「原生 + localStorage」双写（localStorage 只在无桥的浏览器调试里兜底）；`translate.js` 自带的 localStorage 读写删掉；`clearAllData` 精简为「接口缓存 + 页面缓存 + 译文缓存 + 清老副本 + 原生清 B」，`KEEP_KEYS` / `SETTING_KEYS` 白名单从清理逻辑里退场 |
+| 顺带 | 修掉 `translate.js` / `starlists.js` / `gql-lists.js` 里过时的「存 localStorage」注释；README 的存储与清缓存说明改写 |
+
+**验证**（无头 Chromium + 原生桩，500×1084）：
+
+| 断言 | 结果 |
+| --- | --- |
+| 加载冒烟：七路由 | 首页 / 我的 / 设置 / 通知 / 我的仓库 / 探索 / 搜索，全部 `ERRS[0]`，0 个 JS 错误 |
+| 清缓存 | 点「清除缓存」：toast「已清理」，`#sheet-root` 未进入 show（面板确实没了） |
+| 原生侧 | `grep getSharedPreferences` 只剩 `PrefsFile` 里迁移老 XML 那一处；Java 编译 0 error |
+| 包内前端 | `verify-apk-web.py`：31 个文件，0 个有问题 |
+
+包信息：`GitLite-1.2.129-arm64-v8a.apk`，1 243 368 字节，SHA-256 `0424de57cc99909bb131056cf94a4699c48ce74db4a4d6030af13f1c1571eea1`，SRC `874c8440fbac9243f0a98b999459e0034ec6b6e89a4ed0403df64de0b5d697ae`，源码包 ZIP_SIZE_PLACEHOLDER。
+
+---
+
 # GitLite v1.2.128（三处小收拾：选择面板顶栏钉住、启动页可筛、清缓存一键）
 
 > 三件：首页「选择」面板的筛选框不再跟着列表滚；设置页「启动页」的选择面板加了

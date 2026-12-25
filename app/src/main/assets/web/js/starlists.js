@@ -6,7 +6,7 @@
  * 收藏夹本身**：一个仓库「在收藏夹里」＝它在某个列表里，没有第二套账 ——
  *  · 仓库页点 Star 时自动弹出列表面板，勾一个就归进去了；
  *  · 取消 Star 会把仓库从所有列表里摘掉（见 purge），不留半截状态；
- *  · 数据存 Store（localStorage），key 按登录名隔离；
+ *  · 数据存 Store（原生设置文件，A 目录），key 按登录名隔离；
  *  · 仓库快照在「加入列表」那一刻顺手存下（full_name / 描述 / 星数 /
  *    语言 / 更新时间），列表页先画快照再悄悄刷新，断网也不至于白屏；
  *  · 只存展示字段，绝不碰令牌 —— 令牌只进原生加密存储，这是 api.js 的铁律。
@@ -46,7 +46,7 @@
     return null;
   }
   /* 在「这一份」数组里找列表 —— 写操作必须用它：
-     Store.getJSON 每次都从 localStorage 解析出**新对象**，byId 拿到的引用
+     Store.getJSON 每次都解析出**新对象**，byId 拿到的引用
      改完再 save(load()) 就存了个没改过的拷贝，等于白改（测试 A5 抓到的）。 */
   function find(lists, id) {
     for (var i = 0; i < lists.length; i++) if (lists[i].id === id) return lists[i];

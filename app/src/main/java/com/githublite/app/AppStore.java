@@ -1,0 +1,144 @@
+package com.githublite.app;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
+import java.util.Map;
+
+/**
+ * 应用自己的两块存储：A（删了会出事）与 B（删了没事）。
+ *
+ * <pre>
+ *   A = {filesDir}/a              ← 设置、令牌、用户自建数据（prefs-*.json）
+ *   B = {externalCacheDir}/b      ← 下载残骸、APK 中转副本、其它临时文件
+ *        （外部缓存拿不到时退到 {cacheDir}/b）
+ * </pre>
+ *
+ * 两棵树**互不包含**，也都不在对方的父目录里：「清缓存」就是把 B 整棵删掉，
+ * A 一个字节都不碰，所以不需要再维护一张「哪些键要留」的白名单 ——
+ * 那张白名单漏过一次（Star 收藏夹被当成缓存删了）。
+ *
+ * 为什么 B 放在**外部**缓存而不是内部：下载的续传文件（.part）最后要
+ * 挪进公共的 Download 目录，同一挂载点才能 rename 过去；放在内部 data
+ * 分区就成了跨卷复制，几百 MB 的文件要多占一份空间。
+ * 系统清理缓存时也可能顺手清掉 B —— 这正是 B 的定义，无所谓。
+ */
+final class AppStore {
+
+    /** A 目录名（filesDir 下） */
+    private static final String DIR_A = "a";
+    /** B 目录名（缓存目录下） */
+    private static final String DIR_B = "b";
+
+    private static final Map<String, SharedPreferences> PREFS = new HashMap<>();
+
+    private AppStore() { }
+
+    /** A：删了会出事的那棵（设置、令牌、用户自建数据） */
+    static File dirA(Context ctx) {
+        File dir = new File(ctx.getApplicationContext().getFilesDir(), DIR_A);
+        if (!dir.exists()) dir.mkdirs();
+        return dir;
+    }
+
+    /** B：删了没事的那棵（下载残骸、APK 中转副本、临时文件） */
+    static File dirB(Context ctx) {
+        Context app = ctx.getApplicationContext();
+        File base = null;
+        try { base = app.getExternalCacheDir(); } catch (Throwable ignored) { }
+        if (base == null) base = app.getCacheDir();
+        File dir = new File(base, DIR_B);
+        if (!dir.exists()) dir.mkdirs();
+        return dir;
+    }
+
+    /** 一份 A 目录里的设置文件（<name>.json），同名共用一个实例 */
+    static SharedPreferences prefs(Context ctx, String name) {
+        return prefs(ctx, name, true);
+    }
+
+    /**
+     * 同 {@link #prefs}，但可以落到 B：缓存性质的东西（图片代理授权、
+     * 「上次探测结果」这类可以随时丢的）放 B，清缓存会连它一起清掉。
+     */
+    static SharedPreferences prefsB(Context ctx, String name) {
+        return prefs(ctx, name, false);
+    }
+
+    private static SharedPreferences prefs(Context ctx, String name, boolean keep) {
+        String key = (keep ? "a/" : "b/") + name;
+        synchronized (PREFS) {
+            SharedPreferences sp = PREFS.get(key);
+            if (sp == null) {
+                sp = new PrefsFile(ctx, name, keep);
+                PREFS.put(key, sp);
+            }
+            return sp;
+        }
+    }
+
+    /** 清空 B（整棵删掉内容，目录本身留着，免得下次用时还要判空） */
+    static void clearB(Context ctx) {
+        purge(dirB(ctx));
+    }
+
+    /**
+     * 清掉老版本散落在 A/B 之外的临时目录（升级上来第一次启动调一次就够）。
+     *
+     * 以前这些东西各写各的：APK 中转副本在 filesDir/apks、下载残骸在
+     * externalFilesDir/<下载目录名>。它们现在都搬进了 B，可老用户机器上那份
+     * 还留在原地 —— 不算 A 也不算 B，既清不掉也占着「用户数据」的额度。
+     * 于是这里按名删一遍；删不掉（比如正被安装器读着）就算了，下次再说。
+     */
+    static void dropLegacyDirs(Context ctx) {
+        Context app = ctx.getApplicationContext();
+        purge(new File(app.getFilesDir(), "apks"));
+        try {
+            File ext = app.getExternalFilesDir(null);
+            if (ext != null) {
+                File[] kids = ext.listFiles();
+                /* 外部私有目录下除了旧的下载残骸不该有别的东西：
+                   它的子项一律按残骸删（以前目录名会随「下载目录」设置变）。 */
+                if (kids != null) for (File k : kids) purge(k);
+            }
+        } catch (Throwable ignored) { }
+    }
+
+    /* ---------------- 文件小工具 ---------------- */
+
+    /** 删掉目录里的全部内容（目录本身留下），返回释放的字节数 */
+    static long purge(File dir) {
+        if (dir == null || !dir.isDirectory()) return 0;
+        File[] kids = dir.listFiles();
+        if (kids == null) return 0;
+        long n = 0;
+        for (File k : kids) {
+            if (k.isDirectory()) {
+                n += purge(k);
+                k.delete();
+            } else {
+                long len = k.length();
+                if (k.delete()) n += len;
+            }
+        }
+        return n;
+    }
+
+    static String readText(File f) throws Exception {
+        FileInputStream in = new FileInputStream(f);
+        try {
+            ByteArrayOutputStream buf = new ByteArrayOutputStream();
+            byte[] chunk = new byte[8192];
+            int r;
+            while ((r = in.read(chunk)) > 0) buf.write(chunk, 0, r);
+            return new String(buf.toByteArray(), StandardCharsets.UTF_8);
+        } finally {
+            in.close();
+        }
+    }
+}

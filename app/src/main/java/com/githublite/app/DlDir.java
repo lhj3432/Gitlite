@@ -46,7 +46,7 @@ public final class DlDir {
     private DlDir() { }
 
     private static SharedPreferences prefs(Context c) {
-        return c.getSharedPreferences(PREF, Context.MODE_PRIVATE);
+        return AppStore.prefs(c, PREF);
     }
 
     public static Uri get(Context c) {

@@ -86,7 +86,7 @@ public class NotifWatchReceiver extends BroadcastReceiver {
     private static long pollBaseMs(Context ctx) {
         if (ctx == null) return INTERVAL_MS;
         try {
-            String v = ctx.getSharedPreferences(PREF_APP, Context.MODE_PRIVATE)
+            String v = AppStore.prefs(ctx, PREF_APP)
                     .getString(KEY_MINUTES, null);
             if (v != null && !v.trim().isEmpty()) {
                 int m = Integer.parseInt(v.trim());
@@ -105,7 +105,7 @@ public class NotifWatchReceiver extends BroadcastReceiver {
     public static void setInterval(Context ctx, int minutes) {
         if (ctx == null) return;
         try {
-            ctx.getSharedPreferences(PREF_APP, Context.MODE_PRIVATE).edit()
+            AppStore.prefs(ctx, PREF_APP).edit()
                     .putString(KEY_MINUTES, Integer.toString(Math.max(0, Math.min(minutes, 24 * 60)))).apply();
         } catch (Throwable ignored) { }
         if (minutes <= 0) cancel(ctx); else schedule(ctx);
@@ -261,7 +261,7 @@ public class NotifWatchReceiver extends BroadcastReceiver {
     public static boolean isEnabled(Context ctx) {
         if (ctx == null) return true;
         try {
-            SharedPreferences sp = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE);
+            SharedPreferences sp = AppStore.prefs(ctx, PREF);
             if (sp.getBoolean(KEY_ENABLED, true)) return true;
             /* 存的是 false：清掉，让「默认开」重新成为事实 */
             sp.edit().remove(KEY_ENABLED).apply();
@@ -277,7 +277,7 @@ public class NotifWatchReceiver extends BroadcastReceiver {
     public static void setEnabled(Context ctx, boolean on) {
         if (ctx == null) return;
         try {
-            ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE)
+            AppStore.prefs(ctx, PREF)
                     .edit().putBoolean(KEY_ENABLED, true).apply();
             if (on) schedule(ctx); else cancel(ctx);
         } catch (Throwable ignored) { }
@@ -435,7 +435,7 @@ public class NotifWatchReceiver extends BroadcastReceiver {
     /** 取出与当前令牌匹配的 Last-Modified；账号不匹配就顺手清掉存档。 */
     private static String lastModifiedFor(Context ctx, String token) {
         try {
-            SharedPreferences sp = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE);
+            SharedPreferences sp = AppStore.prefs(ctx, PREF);
             String v = sp.getString(KEY_LAST_MOD, "");
             if (v == null || v.isEmpty()) return null;
             int bar = v.indexOf('|');
@@ -455,7 +455,7 @@ public class NotifWatchReceiver extends BroadcastReceiver {
             JSONObject h = new JSONObject(headersJson);
             String lm = h.optString("last-modified", "");
             String pi = h.optString("x-poll-interval", "");
-            SharedPreferences.Editor e = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit();
+            SharedPreferences.Editor e = AppStore.prefs(ctx, PREF).edit();
             if (!lm.isEmpty()) e.putString(KEY_LAST_MOD, tokenTail(token) + "|" + lm);
             if (!pi.isEmpty()) e.putString(KEY_POLL, pi);
             e.apply();
@@ -472,7 +472,7 @@ public class NotifWatchReceiver extends BroadcastReceiver {
      */
     private static long intervalFrom(Context ctx) {
         try {
-            SharedPreferences sp = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE);
+            SharedPreferences sp = AppStore.prefs(ctx, PREF);
             int s = Integer.parseInt(sp.getString(KEY_POLL, ""));
             long v = s * 1000L;
             long base = pollBaseMs(ctx);
@@ -502,7 +502,7 @@ public class NotifWatchReceiver extends BroadcastReceiver {
     private static List<Item> parseFresh(Context ctx, String body) {
         List<Item> out = new ArrayList<>();
         if (body == null || body.isEmpty()) return out;
-        SharedPreferences sp = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE);
+        SharedPreferences sp = AppStore.prefs(ctx, PREF);
         String seenRaw = sp.getString(KEY_SEEN, "");
         java.util.Set<String> seen = new java.util.HashSet<>();
         for (String s : seenRaw.split(",")) {
@@ -713,7 +713,7 @@ public class NotifWatchReceiver extends BroadcastReceiver {
     public static long lastCheck(Context ctx) {
         if (ctx == null) return 0;
         try {
-            return ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).getLong(KEY_LAST, 0);
+            return AppStore.prefs(ctx, PREF).getLong(KEY_LAST, 0);
         } catch (Throwable ignored) { return 0; }
     }
 
@@ -721,7 +721,7 @@ public class NotifWatchReceiver extends BroadcastReceiver {
     public static void resetSeen(Context ctx) {
         if (ctx == null) return;
         try {
-            ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE)
+            AppStore.prefs(ctx, PREF)
                     .edit().remove(KEY_SEEN).remove(KEY_LAST).apply();
         } catch (Throwable ignored) { }
     }

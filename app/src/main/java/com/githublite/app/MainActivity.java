@@ -88,6 +88,9 @@ public class MainActivity extends Activity {
     /** 真正的启动流程。外层 onCreate 负责兜底，这里专注干活 */
     private void boot(Bundle savedInstanceState) throws Throwable {
         try { Diag.install(this); } catch (Throwable ignored) { }
+        /* 老版本把临时文件写在 A/B 之外（filesDir/apks、外部私有目录下的下载
+           残骸），搬家后那份还占着地方，启动时清一次 */
+        try { AppStore.dropLegacyDirs(this); } catch (Throwable ignored) { }
 
         /* 过了卡点再预热 DNS。
          *

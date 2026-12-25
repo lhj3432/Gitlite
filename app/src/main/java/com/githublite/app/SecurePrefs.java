@@ -58,7 +58,7 @@ public final class SecurePrefs {
     }
 
     public static synchronized String get(Context ctx, String key, String def) {
-        SharedPreferences sp = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE);
+        SharedPreferences sp = AppStore.prefs(ctx, PREF);
         String raw = sp.getString(key, null);
         if (raw == null) return def;
         if (!raw.contains(IV_SEP)) return raw; // 兼容早期明文
@@ -78,7 +78,7 @@ public final class SecurePrefs {
     }
 
     public static synchronized void put(Context ctx, String key, String value) {
-        SharedPreferences sp = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE);
+        SharedPreferences sp = AppStore.prefs(ctx, PREF);
         if (value == null) {
             sp.edit().remove(key).apply();
             return;
@@ -102,6 +102,6 @@ public final class SecurePrefs {
     }
 
     public static void remove(Context ctx, String key) {
-        ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit().remove(key).apply();
+        AppStore.prefs(ctx, PREF).edit().remove(key).apply();
     }
 }

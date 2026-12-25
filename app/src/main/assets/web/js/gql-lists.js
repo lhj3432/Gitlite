@@ -3,7 +3,7 @@
  *
  * 背景：GitHub 官网那个「?tab=stars 左侧的 Lists」是**账号绑定、云端存储**
  * 的——换手机登录同一个号还在。而 GitLite 原来的收藏夹是纯本机的
- * （starlists.js 存 localStorage），清数据就没了。
+ * （starlists.js 存在本地设置文件里，接口拉不回来），清数据就没了。
  *
  * 为什么走 GraphQL 而不是 REST：
  *   Lists **没有 REST 端点**。有人实测 /user/starred_lists 直接 404。

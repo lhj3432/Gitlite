@@ -846,6 +846,17 @@
        界面只有一套，没有「第二种形态」的键：老存档里残留的样式类设置
        读的时候没人认，清缓存会一起清掉。 */
   };
+  /* ---------- 本地键值 ----------
+   * 唯一的落盘位置是原生那份设置文件（A 目录 prefs-<name>.json，见 JsBridge
+   * 的 getPref/setPref）。以前这里是「原生 + localStorage 双写」，代价是
+   * 同一个键存两份、清缓存要两边对齐着删，漏一边旧值就会被读回来。
+   * 现在 localStorage 只在**没有原生桥**时兜底（浏览器里跑无头测试用）。 */
+  function hasNative() {
+    return !!(window.NativeBridge
+      && typeof window.NativeBridge.getPref === 'function'
+      && typeof window.NativeBridge.setPref === 'function');
+  }
+
   var Store = {
     settings: null,
     load: function () {
@@ -853,10 +864,11 @@
       var s = {};
       for (var k in defaults) s[k] = defaults[k];
       var raw = null;
-      if (window.NativeBridge && typeof window.NativeBridge.getPref === 'function') {
+      if (hasNative()) {
         try { raw = window.NativeBridge.getPref(SETTINGS_KEY); } catch (e) {}
+      } else {
+        try { raw = localStorage.getItem(SETTINGS_KEY); } catch (e) {}
       }
-      if (!raw) { try { raw = localStorage.getItem(SETTINGS_KEY); } catch (e) {} }
       if (raw) { try { var o = JSON.parse(raw); for (var j in o) s[j] = o[j]; } catch (e) {} }
       this.settings = s;
       return s;
@@ -865,28 +877,31 @@
     set: function (k, v) {
       var s = this.load(); s[k] = v;
       var raw = JSON.stringify(s);
-      if (window.NativeBridge && typeof window.NativeBridge.setPref === 'function') {
+      if (hasNative()) {
         try { window.NativeBridge.setPref(SETTINGS_KEY, raw); } catch (e) {}
+      } else {
+        try { localStorage.setItem(SETTINGS_KEY, raw); } catch (e) {}
       }
-      try { localStorage.setItem(SETTINGS_KEY, raw); } catch (e) {}
       return v;
     },
-    // 通用缓存（历史记录等）
+    // 通用键值（Star 列表本体、通知记账单、各种镜像）
     getJSON: function (k, def) {
       var raw = null;
-      if (window.NativeBridge && typeof window.NativeBridge.getPref === 'function') {
+      if (hasNative()) {
         try { raw = window.NativeBridge.getPref(k); } catch (e) {}
+      } else {
+        try { raw = localStorage.getItem(k); } catch (e) {}
       }
-      if (!raw) { try { raw = localStorage.getItem(k); } catch (e) {} }
       if (!raw) return def;
       try { return JSON.parse(raw); } catch (e) { return def; }
     },
     setJSON: function (k, v) {
       var raw = JSON.stringify(v);
-      if (window.NativeBridge && typeof window.NativeBridge.setPref === 'function') {
+      if (hasNative()) {
         try { window.NativeBridge.setPref(k, raw); } catch (e) {}
+      } else {
+        try { localStorage.setItem(k, raw); } catch (e) {}
       }
-      try { localStorage.setItem(k, raw); } catch (e) {}
     }
   };
   window.Store = Store;
@@ -1862,7 +1877,7 @@
      * 拿输出的哈希对「设置 → 关于 → 源码指纹」里显示的那串，
      * 一致就说明手上的包确实来自这份源码。
      */
-    SRC_SHA256: '30942db2265c0f93f82758f8d26940a98951107455433359c871585540bbe2a3'
+    SRC_SHA256: '874c8440fbac9243f0a98b999459e0034ec6b6e89a4ed0403df64de0b5d697ae'
   };
 
   window.API = API;
