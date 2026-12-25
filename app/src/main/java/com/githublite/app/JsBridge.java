@@ -518,6 +518,22 @@ public class JsBridge {
         });
     }
 
+    /**
+     * 同上，但**强制走系统文件选择器**（`ACTION_OPEN_DOCUMENT`），不进相册。
+     *
+     * 给「背景图」这类「我知道我要的就是一个文件」的场景用：相册只列媒体库里的
+     * 图片（DCIM / Pictures / 截图），用户把壁纸放在 Download、某个 App 的私有
+     * 目录、或者一张 `.webp` 放在文档里时，相册里根本翻不到；文件浏览器能翻遍
+     * 整个存储，而且 `ACTION_OPEN_DOCUMENT` 是按 URI 授权的 —— 不需要任何
+     * 媒体权限，也就不存在「此应用只能访问您选择的照片」那类空列表。
+     */
+    @JavascriptInterface
+    public void pickFileDoc(String id, String accept) {
+        pendingPickId = id;
+        final String raw = (accept == null || accept.isEmpty()) ? "*/*" : accept.trim();
+        activity.runOnUiThread(() -> launchFileBrowser(raw));
+    }
+
     /** 权限回调未回来前暂存的 accept 参数。 */
     private String pendingPickAccept;
 

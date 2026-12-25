@@ -1068,7 +1068,7 @@
     "默认": "Default",
     "自定义图片": "Custom image",
     "选择本地图片": "Choose an image",
-    "相册": "Gallery",
+    "文件": "Files",
     "恢复默认背景": "Reset to default background",
     "背景图已更换": "Background updated",
     "换背景图失败：": "Couldn't change background: ",

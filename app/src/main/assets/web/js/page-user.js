@@ -3132,7 +3132,7 @@
   /**
    * 设置页的「背景图」面板。
    *
-   * 只有两件事：从相册换一张、恢复默认。图片的处理与存放全在
+   * 只有两件事：从文件选择器挑一张、恢复默认。图片的处理与存放全在
    * App.pickBackground（原生缩图 → IndexedDB），这里只管交互。
    *
    * 为什么换完要 Router.reload()：设置项右侧写的是「默认 / 自定义图片」，
@@ -3144,7 +3144,7 @@
       '<div class="set-group" style="margin-top:6px">' +
         '<button class="set-row" id="bg-pick">' + window.icon('image', 16) +
           '<span class="k">' + window.I18n.t('选择本地图片') + '</span>' +
-          '<span class="v">' + window.I18n.t('相册') + '</span></button>' +
+          '<span class="v">' + window.I18n.t('文件') + '</span></button>' +
         (on ? '<button class="set-row" id="bg-reset">' + window.icon('history', 16) +
           '<span class="k">' + window.I18n.t('恢复默认背景') + '</span></button>' : '') +
         '</div>';
@@ -3159,8 +3159,8 @@
         var pick = root.querySelector('#bg-pick');
         var reset = root.querySelector('#bg-reset');
         if (pick) pick.onclick = function () {
-          if (pick.getAttribute('data-busy') === '1') return;   // 连点两下别开两个相册
-          if (!window.API || !window.API.canPick()) { UI.toast(window.I18n.t('当前环境不支持选择图片')); return; }
+          if (pick.getAttribute('data-busy') === '1') return;   // 连点两下别开两个选择器
+          if (!window.API || !window.API.canPickDoc()) { UI.toast(window.I18n.t('当前环境不支持选择图片')); return; }
           pick.setAttribute('data-busy', '1');
           var kEl = pick.querySelector('.k');
           var old = kEl.textContent;
@@ -3168,7 +3168,7 @@
           window.App.pickBackground().then(function (ok) {
             pick.removeAttribute('data-busy');
             kEl.textContent = old;
-            if (!ok) return;                   // 相册里点了返回，不用报「失败」
+            if (!ok) return;                   // 选择器里点了返回，不用报「失败」
             UI.closeSheet();
             window.Router.reload();
             UI.toast(window.I18n.t('背景图已更换'));

@@ -174,22 +174,33 @@
     _readCbs: Object.create(null),
     _imgCbs: Object.create(null),
 
-    /** 是否有原生文件选择能力 */
+    /** 是否有原生文件选择能力（强制文件浏览器那条另算，见 canPickDoc） */
     canPick: function () {
       return !!(window.NativeBridge && typeof window.NativeBridge.pickFile === 'function');
     },
 
+    /** 是否支持「强制走系统文件选择器」（pickFile 的 doc 模式） */
+    canPickDoc: function () {
+      return !!(window.NativeBridge && typeof window.NativeBridge.pickFileDoc === 'function');
+    },
+
     /**
      * 打开文件选择器。
-     * @param {string} accept MIME 类型，可以是 'image/*' 或 'image/*,video/*'
+     *
+     * @param {string}  accept MIME 类型，可以是 'image/*' 或 'image/*,video/*'
+     * @param {object}  [opt]  { doc: true } = 强制走系统文件选择器，不进相册。
+     *                        相册只列媒体库里的图，壁纸放在 Download / 文档里时
+     *                        根本翻不到；而且要媒体权限，被拒就是一张空列表。
      * @returns {Promise<{name,size,mime,uri}|null>}
      *          用户取消时 resolve(null)。
      *          注意：原生侧现在支持多选，单个文件也会包成数组回来，
      *          这里统一摊平成单个对象，老调用方（如选 APK）不用改。
      */
-    pickFile: function (accept) {
+    pickFile: function (accept, opt) {
       var self = this;
       if (!this.canPick()) return Promise.reject(new Error(window.I18n.t('当前环境不支持选择文件')));
+      var doc = !!(opt && opt.doc);
+      if (doc && !this.canPickDoc()) return Promise.reject(new Error(window.I18n.t('当前环境不支持选择文件')));
       return new Promise(function (resolve, reject) {
         var id = 'p' + (self.seq++);
         var timer = setTimeout(function () {
@@ -203,7 +214,8 @@
           else resolve(meta);
         };
         try {
-          window.NativeBridge.pickFile(id, accept || '*/*');
+          if (doc) window.NativeBridge.pickFileDoc(id, accept || '*/*');
+          else window.NativeBridge.pickFile(id, accept || '*/*');
         } catch (e) {
           clearTimeout(timer);
           delete self._pickCbs[id];
@@ -1850,7 +1862,7 @@
      * 拿输出的哈希对「设置 → 关于 → 源码指纹」里显示的那串，
      * 一致就说明手上的包确实来自这份源码。
      */
-    SRC_SHA256: '4c3276a4420836f3a5be5c397605e9d0b1a9526fe94ffa01dc8ccccb5ec5d668'
+    SRC_SHA256: '54704dacf69198bc6af8b8721d31515eb82436c77e36f3919cab036a28cc1dbb'
   };
 
   window.API = API;

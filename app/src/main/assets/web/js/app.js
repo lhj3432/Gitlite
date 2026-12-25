@@ -224,11 +224,17 @@
     },
 
     /**
-     * 选一张本地图片当背景。
-     * @returns {Promise<boolean>} 换上了 true；用户在相册里取消 false
+     * 选一个本地图片文件当背景。
+     *
+     * 走的是**系统文件选择器**（`pickFile` 的 doc 模式），不是相册：
+     * 相册只列媒体库（DCIM / Pictures / 截图），壁纸存在 Download、文档目录或
+     * 某个 App 的文件夹里时根本翻不到；而且相册要媒体权限，被拒就是一张空列表。
+     * 文件浏览器能翻遍存储，`ACTION_OPEN_DOCUMENT` 按 URI 授权、不需要任何权限。
+     *
+     * @returns {Promise<boolean>} 换上了 true；用户在选择器里取消 false
      */
     pickBackground: function () {
-      return window.API.pickFile('image/*').then(function (f) {
+      return window.API.pickFile('image/*', { doc: true }).then(function (f) {
         if (!f || !f.uri) return false;
         /* 长边 1440：1080p 屏两倍图也够铺满，再大只是白占内存 */
         return window.API.readImageBase64(f.uri, 1440, 82).then(function (b64) {
