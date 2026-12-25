@@ -4,7 +4,7 @@
 界面干净、不装更新器、不做遥测、不塞应用商店那套东西。
 
 - 包名：`com.githublite.app`　应用名：**GitLite**
-- 版本：`1.2.100`（versionCode `1002100`）
+- 版本：`1.2.101`（versionCode `1002101`）
 - 最低支持：Android 7.0（API 24）　编译/目标：API 34
 - 安装包：arm64-v8a（App 内无任何 `.so`，与架构无关，arm64 设备直接可装）
 
@@ -113,6 +113,19 @@
 - 设置：主题（跟随系统 / 亮 / 暗）、语言（中 / 英）、翻译、下载、API 配额查看
 - 「关于」页只有应用名、版本号与仓库地址（检出更新版时才多一块版本提示）
 
+### 9. Gist（代码片段，对齐网页端）
+
+- **列表**：我的 / 已 Star 两档，按 100 个一页往后翻（最多 5 页），可本地筛选；长按出操作菜单
+- **详情**：每个文件一段高亮代码 + 复制；超过 1MB 的文件正文走 `raw_url` 补取（以前是空白块）
+- **多文件编辑**：一个 Gist 里的文件能一起改 —— 新增、改名、**删除**（`files[name] = null`），
+  没动过的文件不进请求；可见性创建后不可改，编辑时显示为只读状态而不是摆设按钮
+- **评论**：可读可写（`POST /gists/:id/comments`），发完立刻刷新计数
+- **操作菜单**：编辑 / 删除、**Fork 到我的 Gist**（`POST /gists/:id/forks`）、
+  **下载 ZIP**（`gist.github.com/:id/download`，没有 REST，走内置下载器）、
+  **复制嵌入代码**（`<script src="…/:user/:id.js">`）、Star / 取消 Star、克隆地址、复制直链、浏览器打开、分享
+- **修订历史**：`/gists/:id/commits` 列版本（SHA、时间、增删行数），点进去用 `/gists/:id/:sha`
+  看那一版全文。GitHub 没有 gist 的 diff 接口，所以这里**只做「列版本 + 看全文」**，不做逐行对比
+
 ---
 
 ## 二、这一版刻意没有的东西
@@ -177,20 +190,20 @@ keytool -genkeypair -keystore keystore/gitlite-release.jks -storetype PKCS12 \
 
 ## 五、校验
 
-本版发布包（`GitLite-1.2.100-arm64-v8a.apk`，1 220 460 字节）：
+本版发布包（`GitLite-1.2.101-arm64-v8a.apk`，1 224 952 字节）：
 
 | 项目 | 值 |
 | --- | --- |
-| APK SHA-256 | `7b1afb431d1d822cd636260e3dc7327eefd27935f753727729794944ec4cef54` |
+| APK SHA-256 | `cdad2d981aca29cde7ce3edb7d4a1fb83178c33b32ca790ebbc2dc5d362b9e79` |
 | 签名证书 SHA-256 | `d824a1d40864aafc7e423cc074de6be584b4ac92b19420996403847d4981dd88` |
 | 签名 Subject | `CN=GitLite, OU=Self Build, O=GitLite, L=Beijing, ST=Beijing, C=CN` |
-| 包内源码指纹 SRC_SHA256 | `2a5f127a8ab6c3504b2c87722338973b1535ad5037fdb0b07e45298323787115` |
+| 包内源码指纹 SRC_SHA256 | `1c5831bb2b53839132e75e38f125089e9375bfd9be50b1bec430b9f35289a17b` |
 
 自检：
 
 ```bash
-shasum -a 256 GitLite-1.2.100-arm64-v8a.apk
-apksigner verify --print-certs GitLite-1.2.100-arm64-v8a.apk
+shasum -a 256 GitLite-1.2.101-arm64-v8a.apk
+apksigner verify --print-certs GitLite-1.2.101-arm64-v8a.apk
 ```
 
 构建后建议顺手核一遍「包里的前端是不是最新的」（增量构建曾经把旧的 `page-user.js` 打进包里）：

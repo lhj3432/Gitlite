@@ -1,3 +1,38 @@
+# GitLite v1.2.101（Gist 对齐网页端：多文件编辑、大文件、评论、Fork / ZIP / 嵌入、修订历史）
+
+> 应用内的 Gist 以前只算「能看单文件」，这版对齐网页端：多文件编辑（含删除）、大文件正文补齐、
+> 列表分页、评论可写、菜单补 Fork / 下载 ZIP / 复制嵌入代码，并新增「修订历史」（只列版本 + 看某版全文，
+> **不做逐行对比** —— GitHub 本来就没有 gist 的 diff 接口）。版本号 1.2.101 / versionCode 1002101。
+
+| 位置 | 改动 |
+| --- | --- |
+| `fillGistFiles(g)` | 新增。>1MB 的文件 Github 只回 `content:""` / `truncated:true` / `raw_url`，以前详情与编辑器直接读 `content`：**大文件永远空白，编辑器里一保存还把服务端内容覆盖成空**。现在按 `raw_url` 用 `API.text` 补取（`buildUrl` 对绝对地址原样放行），只补被截断的那几个 |
+| `gistEditor` | 重写为多文件编辑器：`files` 语义按官方来 —— 新增 `{name:{content}}`、改名 `{new:{filename:old,content}}`、**删除 `{name:null}`**、没改的文件整段省略；可见性只在新建时可选（PATCH 不接受该字段），编辑时显示为只读 chip 而不是摆设段控；每行独立文件名 + 内容框，增删前先把输入框里的字收回内存，重画不丢内容 |
+| `editGist` / `editGistById` | 不再「多文件就弹一句只改第一个」：全部文件一起进编辑器；`hint` 里的文件若还是 truncated 状态则先补齐再开，避免空内容覆盖 |
+| `gistList` | `per_page:100` 单页改 `API.paged` 翻 5 页（500 个），每到手一页先画一页 |
+| Gist 详情 | 大文件补齐后渲染；评论从只读改为可写（「写评论」→ `POST /gists/:id/comments`，发完清缓存重画）；底部新增「修订历史」按钮 |
+| `gistMenu` | 补三项：**Fork 到我的 Gist**（`POST /gists/:id/forks`，成功后跳到新的那份）、**下载 ZIP**（GitHub 无 REST，走 `gist.github.com/:id/download` + 内置下载器）、**复制嵌入代码**（`<script src="…/:user/:id.js">`） |
+| `gistRevisions` / `gistRevisionView` | 新增。`/gists/:id/commits` 列版本（SHA、时间、`+增 −删`），点进去用 `/gists/:id/:sha` 看那一版全文（同样补齐大文件）。**只做这两级，不做 diff** |
+| 详情校验 | `typeof [] === 'object'` 会把空数组放过去，后面字段全是 undefined；补 `!g.id` 判定 |
+| `i18n-strings.js` | 补 31 条新文案的英文；清 8 条死键（旧多文件提示、`内容不能为空`、头像上传整句、fork 片段等） |
+
+**验证**（无头 Chromium + 原生桩，31 个包内前端文件另由 `verify-apk-web.py` 核对）：
+
+| 断言 | 结果 |
+| --- | --- |
+| 列表 | 2 行；请求 `GET /gists?per_page=100&page=1`，无下一页时不再请求 |
+| 大文件 | `big.json`（stub：`truncated:true` + `raw_url`）正文取到 `LARGE-CONTENT-OF-BIG-FILE`，非空 |
+| 新建载荷 | `{"description":"","files":{"one.py":{"content":"A"},"two.js":{"content":"B"}},"public":true}` |
+| 改名载荷 | `{"description":"演示用 Gist","files":{"renamed.py":{"filename":"a.py","content":"print(2)\n"}}}` —— 未改动的 `big.json` 没进请求 |
+| 删除载荷 | `{"description":"演示用 Gist","files":{"a.py":null}}`；只剩一个文件时不再显示删除按钮 |
+| 评论 | 面板输入 → `POST /gists/G1/comments body={"body":"来自 App 的评论"}` |
+| 修订历史 | 2 个版本（`abcdef1 3 天前 · +2 −1` / `1234567 4 天前 · +2 −0`），点进去标题 `版本 abcdef1`、正文为该版全文 |
+| 菜单 | 自己的 Gist：Edit / Delete / Revision history / Star / Download ZIP / Copy embed code / Clone URL / Copy raw link / Open in browser / Share；别人的把 Edit/Delete 换成 **Fork to my gists** |
+| 包内前端 | 核对 31 个文件，0 个有问题 |
+
+包信息：`com.githublite.app` 1.2.101 / 1002101，APK 1 224 952 字节，SHA-256 `cdad2d98…362b9e79`，
+SRC_SHA256 `1c5831bb…5289a17b`，源码包 7 405 676 字节。
+
 # GitLite v1.2.100（资料卡补「收到 Star / 被 Fork」，数据概览整页删除）
 
 > 四件事：面板里那条「我的拉取请求」按用户口径改叫「我的 PR」；资料卡加两项聚合数字并修仓库计数；
