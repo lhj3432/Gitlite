@@ -22,7 +22,7 @@
 | 包 | 包内前端 31 文件 0 问题；CSS 688 条规则 0 语法错误 |
 
 包信息：`com.githublite.app` 1.2.119 / 1002119，APK 1 240 648 字节，SHA-256 `a6ad2f0b…be83de24`，
-SRC_SHA256 `e3065b2e…a36c0ab`，源码包 ZIP_SIZE_PLACEHOLDER 字节。
+SRC_SHA256 `e3065b2e…a36c0ab`，源码包 7 445 731 字节。
 
 # GitLite v1.2.118（文件页横条合并、页底色改成卡片色、Miuix 不再改高度）
 
