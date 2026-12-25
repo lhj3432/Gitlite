@@ -22,7 +22,7 @@
 
 **实测**：`aapt dump badging` 得 `versionCode='1003000' versionName='1.3.0'`；`apksigner` 证书 SHA-256 与前版一致（`d824a1d4…81dd88`），可直接覆盖安装；包内前端 31 文件 0 问题；`SRC_SHA256` 与 1.2.137 相同 —— 只改版本号，前端一个字节没动。
 
-包信息：`com.githublite.app` 1.3.0 / 1003000，APK 1 247 584 字节，SHA-256 `f586b74f…0cdb2`，源码包 ZIP_SIZE_PLACEHOLDER，SRC_SHA256 `685d9754…0d5a5f`。
+包信息：`com.githublite.app` 1.3.0 / 1003000，APK 1 247 584 字节，SHA-256 `f586b74f…0cdb2`，源码包 7 477 216，SRC_SHA256 `685d9754…0d5a5f`。
 
 ---
 
