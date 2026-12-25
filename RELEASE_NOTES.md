@@ -1,3 +1,33 @@
+# GitLite v1.2.98（顶栏菜单收掉一处，资料卡多一个复制主页地址）
+
+> 「我的仓库 / 我的 Star / 我的组织 / 我的粉丝 / 我的关注」右上角那个「⋮」连同它背后的功能整块删除；
+> 用户名右边补一个「复制主页地址」小按钮。版本号 1.2.98 / versionCode 1002098。
+
+| 位置 | 改动 |
+| --- | --- |
+| 我的仓库 / Star / 组织 / 粉丝 / 关注（`P.user` 名下档） | 删掉 `App.setActions([{icon:'kebab-horizontal', …}])` 整段：菜单里的「在浏览器打开 / 分享主页 / 复制主页链接」以及我名下才插的「编辑资料（网页端）」一起消失。原来这两个按钮是「kebab 在左、下载图标在右」，现在只剩下载图标。编辑资料仍有入口（我的页资料卡下的 `#editprofile`），复制链接改由新按钮承担 |
+| 用户 / 组织资料卡（别人主页 `P.user`、我的页 `P.profile`） | 用户名右侧加「复制主页地址」按钮，点一下复制 `u.html_url`（缺省拼 `https://github.com/<login>`） |
+| 死代码清理 | 两处资料卡原来各写一遍「点 ID 复制」的 onclick（`#uid` / `#myuid` 两套 id）—— 合并成 `nameCell( ) / idChip( ) / bindCopyBits( )` 三个小零件，两页共用一份；`i18n-strings.js` 删掉随之变成死键的「分享主页 / 复制主页链接 / 编辑资料（网页端）」三条英文映射，新增「复制主页地址 / 已复制主页地址」 |
+
+样式：`.profile-name` 改 `display:flex; gap:6px`，名字走 `.pn-text`（`min-width:0` + 省略号），
+按钮 `flex:none` 固定 22×22 —— 名字再长也是名字缩、按钮留在行尾，不会被挤到下一行或被裁掉。
+
+**验证**（无头 Chromium + 原生桩，520×900）：
+
+| 断言 | 结果 |
+| --- | --- |
+| 我的页顶栏 | `Downloads{icon-btn dl-action}` —— 只剩下载图标，无 ⋮ |
+| 我的仓库（isMe 档）顶栏 | `Downloads` + `Enable translation`，`[aria-label="操作"]` 不存在 |
+| 别人主页顶栏 | 同上，无 ⋮ |
+| 资料卡结构 | `.profile-name > .pn-text + button.pn-copy[data-copy-url="https://github.com/me"]`，ID 位仍是 `[data-copy-id="987654321"]` |
+| 长名字 | 18 字标题下 `.pn-text` 被压到 356px（原宽 360）出省略号，按钮 22×22 贴在行右缘（right=476=行右缘） |
+| 点按钮 | toast `Profile URL copied` |
+
+包内前端 32 文件 0 问题。
+
+包信息：`com.githublite.app` 1.2.98 / 1002098，APK 1 225 293 字节，SHA-256 `ae7d93d5…5292240e`，
+SRC_SHA256 `972880c3…4aeec2f`，源码包 ZIP_SIZE_PLACEHOLDER 字节。
+
 # GitLite v1.2.97（清缓存：不再误删下载设置，网页缓存真的能清掉）
 
 > 「检查清除缓存功能」查出来的四处问题一次修完。版本号 1.2.97 / versionCode 1002097。

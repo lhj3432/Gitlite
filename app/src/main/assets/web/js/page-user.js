@@ -13,6 +13,49 @@
      return key; }
   }
 
+  /* ---------- 资料卡上那几个「点一下复制」的零件 ----------
+     两处资料卡（看别人的 P.user 公共头、看自己的 P.profile 头）以前各写一遍
+     ID 复制，onclick 也是各挂一次；现在统一由这里出 HTML、统一由 bindCopyBits 挂事件。
+     主页地址（u.html_url）同理：用户名右边一个小复制按钮，省得进菜单翻。 */
+  function homeUrl(u) {
+    var v = (u && u.html_url) || '';
+    if (!v && u && u.login) v = 'https://github.com/' + u.login;
+    return v || '';
+  }
+
+  /** 用户名 + 右边一个「复制主页地址」小按钮 */
+  function nameCell(u, label) {
+    var url = homeUrl(u);
+    return '<div class="profile-name"><span class="pn-text">' + U.esc(label) + '</span>' +
+      (url ? '<button class="pn-copy" data-copy-url="' + U.esc(url) + '"' +
+        ' title="' + U.esc(L('复制主页地址')) + '" aria-label="' + U.esc(L('复制主页地址')) + '">' +
+        window.icon('copy', 12) + '</button>' : '') +
+      '</div>';
+  }
+
+  /** @login 下面那行数字 ID，点一下复制（9 位数手抄太容易错） */
+  function idChip(u) {
+    if (!u || !u.id) return '';
+    return '<div class="profile-id" data-copy-id="' + U.esc(String(u.id)) + '">' +
+      window.icon('copy', 12) + '<span>ID ' + U.esc(String(u.id)) + '</span></div>';
+  }
+
+  /** 给一块刚渲染完的资料卡挂上复制事件（ID / 主页地址） */
+  function bindCopyBits(host) {
+    UI.$$('[data-copy-id]', host).forEach(function (el) {
+      el.onclick = function () {
+        var v = el.getAttribute('data-copy-id') || '';
+        if (v) UI.copy(v, L('已复制 ID'));
+      };
+    });
+    UI.$$('[data-copy-url]', host).forEach(function (el) {
+      el.onclick = function () {
+        var v = el.getAttribute('data-copy-url') || '';
+        if (v) UI.copy(v, L('已复制主页地址'));
+      };
+    });
+  }
+
   var USER_TABS = [
     { key: 'overview', label: window.I18n.t("概览") }, { key: 'repos', label: window.I18n.t('仓库') },
     { key: 'stars', label: 'Star' }, { key: 'gists', label: 'Gist' },
@@ -47,7 +90,7 @@
            信息，自己看自己纯属挡路。资料卡与 tab 条因此拆成两段，由 isMe 决定拼哪几段。 */
         var headHtml = '<div class="profile-head">' +
           '<div class="profile-top">' + UI.avatar(login, u.avatar_url, 80) +
-          '<div class="grow"><div class="profile-name">' + U.esc(u.name || login) + '</div>' +
+          '<div class="grow">' + nameCell(u, u.name || login) +
           '<div class="profile-login">@' + U.esc(login) + (u.type === 'Organization' ? ' · 组织' : '') + '</div>' +
           /*
             账号数字 ID —— 放在 @login 正下方。
@@ -56,8 +99,7 @@
             所以认人认 ID 才稳。
             组织也有 id，一并显示（组织账号同样会改名）。
           */
-          (u.id ? '<div class="profile-id" id="uid" data-uid="' + U.esc(String(u.id)) + '">' +
-            window.icon('copy', 12) + '<span>ID ' + U.esc(String(u.id)) + '</span></div>' : '') +
+          idChip(u) +
           '</div></div>' +
           (u.bio ? '<div class="profile-bio">' + U.esc(u.bio) + '</div>' : '') +
           '<div class="profile-meta">' +
@@ -106,13 +148,7 @@
           if (el) el.textContent = n === null ? '—' : U.num(n);
         });
 
-                /* 点一下复制数字 ID —— 9 位数手抄太容易错 */
-        var uidEl = UI.$('#uid', host);
-        if (uidEl) uidEl.onclick = function () {
-          var v = uidEl.getAttribute('data-uid') || '';
-          if (!v) return;
-          UI.copy(v, window.I18n.t('已复制 ID'));
-        };
+        bindCopyBits(host);
         var fb = UI.$('#follow', host);
         if (fb) {
           if (window.Session.isLogin) {
@@ -133,24 +169,6 @@
           };
         }
         renderUserTab(tab, u, UI.$('#ubody', host));
-        window.App.setActions([{
-          icon: 'kebab-horizontal', onClick: function () {
-            var acts = [
-              { icon: 'link-external', label: window.I18n.t('在浏览器打开'), key: 'web' },
-              { icon: 'share-android', label: window.I18n.t("分享主页"), key: 'share' },
-              { icon: 'copy', label: window.I18n.t("复制主页链接"), key: 'copy' }
-            ];
-            /* 资料卡在自己名下不铺了，「编辑资料」的入口挪到这份菜单里 */
-            if (isMe) acts.unshift({ icon: 'pencil', label: window.I18n.t('编辑资料（网页端）'), key: 'edit' });
-            UI.menu(window.I18n.t('操作'), acts).then(function (k) {
-              if (k === 'edit') return window.openWeb('https://github.com/settings/profile');
-              var url = u.html_url;
-              if (k === 'web') window.openWeb(url);
-              if (k === 'share') NativeBridge.share ? NativeBridge.share(url, login) : UI.copy(url, window.I18n.t('已复制'));
-              if (k === 'copy') UI.copy(url, window.I18n.t('已复制'));
-            });
-          }
-        }]);
       }).catch(function (e) {
         if (epoch !== window.Router.viewEpoch) return;
         host.innerHTML = UI.errorBox(e);
@@ -1497,12 +1515,11 @@
       host.innerHTML =
         '<div class="profile-head">' +
         '<div class="profile-top">' + UI.avatar(u.login, u.avatar_url, 64) +
-        '<div class="grow"><div class="profile-name">' + U.esc(u.name || u.login) + '</div>' +
+        '<div class="grow">' + nameCell(u, u.name || u.login) +
         '<div class="profile-login">@' + U.esc(u.login) + '</div>' +
         /* 账号数字 ID —— 跟个人主页（P.user）同一处，别只改一边。
-           两页用的是两套渲染代码，长得像但不是同一个函数。 */
-        (u.id ? '<div class="profile-id" id="myuid" data-uid="' + U.esc(String(u.id)) + '">' +
-          window.icon('copy', 12) + '<span>ID ' + U.esc(String(u.id)) + '</span></div>' : '') +
+           零件与事件都出自 nameCell/idChip/bindCopyBits，改一边两边都变。 */
+        idChip(u) +
         '</div>' +
         '</div>' +
         (u.bio ? '<div class="profile-bio">' + U.esc(u.bio) + '</div>' : '') +
@@ -1570,12 +1587,7 @@
             if (h.indexOf('#/') === 0) window.Router.go(h.slice(1));
           };
         });
-        var myuid = UI.$('#myuid', host);
-        if (myuid) myuid.onclick = function () {
-          var v = myuid.getAttribute('data-uid') || '';
-          if (!v) return;
-          UI.copy(v, window.I18n.t('已复制 ID'));
-        };
+        bindCopyBits(host);
         var ep = UI.$('#editprofile', host);
         if (ep) ep.onclick = function () { editProfile(u, paint); };
         var nr = UI.$('#newrepo', host);

@@ -1071,7 +1071,29 @@ html[data-theme="dark"] .toast { background: #30363d; }
 /* ============ 用户页 ============ */
 .profile-head { background: var(--bg); padding: 16px 14px; border-bottom: 1px solid var(--border); }
 .profile-top { display: flex; gap: 14px; align-items: center; }
-.profile-name { font-size: calc(20px * var(--ui-scale, 1)); font-weight: 600; line-height: 1.25; }
+/*
+ * 用户名 + 右侧「复制主页地址」小按钮。
+ *
+ * 用 flex 而不是让按钮跟在文字后面：名字长了会自动省略号收缩（.pn-text），
+ * 按钮 flex:none 始终留在行内，不会被挤到下一行、也不会被裁掉。
+ */
+.profile-name { display: flex; align-items: center; gap: 6px; font-size: calc(20px * var(--ui-scale, 1)); font-weight: 600; line-height: 1.25; }
+.profile-name .pn-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/*
+ * 复制主页地址 —— 跟 .profile-id 一个路数（弱化、可点、点一下即复制），
+ * 但它是「动作」不是「信息」，所以不写字只放图标，尺寸按 20px 字号的
+ * 行高对齐（18px 点击区偏小，给到 22px 才好按）。
+ */
+.profile-name .pn-copy {
+  flex: none; display: inline-flex; align-items: center; justify-content: center;
+  width: 22px; height: 22px; padding: 0; margin: 0;
+  border: 0; border-radius: 6px; background: transparent;
+  color: var(--fg-dim, var(--fg-muted)); opacity: .75;
+  -webkit-tap-highlight-color: transparent;
+  transition: opacity .15s, background .15s;
+}
+.profile-name .pn-copy svg { width: 12px; height: 12px; }
+.profile-name .pn-copy:active { opacity: 1; background: var(--bg-muted, rgba(127, 127, 127, .14)); }
 .profile-login { font-size: calc(15px * var(--ui-scale, 1)); color: var(--fg-muted); font-weight: 400; }
 /*
  * 可点的头像。
