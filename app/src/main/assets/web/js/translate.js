@@ -2971,7 +2971,7 @@
       var e = ENGINES[k] || {};
       var off = isOff(k);
       var canUp = i > 0, canDown = i < list.length - 1;
-      html += '<div style="display:flex;align-items:center;gap:6px;padding:10px 4px;border-bottom:1px solid rgba(127,127,127,.16)">' +
+      html += '<div style="display:flex;align-items:center;gap:6px;padding:10px 4px;border-bottom:1px solid var(--border-muted)">' +
         '<span class="muted tiny" style="width:18px;flex:none;text-align:center">' + (i + 1) + '</span>' +
         '<span style="flex:1;min-width:0">' +
           '<span style="display:block;font-size:14px;font-weight:600' + (off ? ';opacity:.5' : '') + '">' +

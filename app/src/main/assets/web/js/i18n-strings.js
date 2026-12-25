@@ -383,7 +383,6 @@
     "取消归档后恢复可写入状态。": "Unarchiving restores write access.",
     "只有 Admin 能改权限": "Only admins can change permissions",
     "已切换，但未能获取账号信息": "Switched, but account info could not be fetched",
-    "开启：底栏是悬浮的磨砂胶囊": "On: the bottom bar is a floating frosted pill",
     "文件已被改动，请刷新后重试": "The file has changed — refresh and try again",
     "界面显示成功、官网其实没改": "The UI shows success but GitHub was not actually changed",
     "登录状态已失效，请重新登录": "Your session has expired, please sign in again",
@@ -1512,7 +1511,7 @@
     "邀请": "Invitations",
     "读取运行详情失败，已打开 Actions 列表": "Could not load the run; opened the Actions list instead",
     "这一档还没有挑过项目": "Nothing picked in this tab yet",
-    "Miuix 界面风格": "Miuix interface style",
+    "切换界面风格": "Switch interface style",
     "已切换到 Miuix 风格": "Switched to the Miuix look",
     "已切回 iOS 风格": "Back to the iOS look"
   };

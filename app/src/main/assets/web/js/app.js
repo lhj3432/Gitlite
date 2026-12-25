@@ -1271,16 +1271,16 @@
       var t = s.theme || 'auto';
       if (t === 'auto') t = App.systemIsDark() ? 'dark' : 'light';
       document.documentElement.setAttribute('data-theme', t);
-      /* miuix 皮肤的底色不是纯白/近黑，主题色得跟着皮肤走 ——
-         meta 写死时，Chrome/PWA 的顶条会和页面差一格。iOS 皮肤保持原值，
-         不动它已经验证过的观感。 */
-      var _cv = '';
-      if (App.uiStyle() === 'miuix') {
-        try { _cv = getComputedStyle(document.documentElement).getPropertyValue('--canvas').trim(); } catch (e) {
-    }
-      }
+      /* 主题色读 --bg-top：画布现在是一条渐变，顶条贴着页面最上沿，
+         取顶端的颜色才接得上（原来取 --canvas 是纯色时代的事）。
+         两套皮肤、明暗都由令牌算好，这里不再写任何 GitHub 旧值兜底。 */
+      var _cs0 = null, _cv = '';
+      try {
+        _cs0 = getComputedStyle(document.documentElement);
+        _cv = _cs0.getPropertyValue('--bg-top').trim();
+      } catch (e) {}
       var meta = document.querySelector('meta[name="theme-color"]');
-      if (meta) meta.setAttribute('content', _cv || (t === 'dark' ? '#010409' : '#ffffff'));
+      if (meta) meta.setAttribute('content', _cv || '#ffffff');
       /* color-scheme 交给实际主题，不再写死 "light dark"。
          写死时浏览器会认为「页面自己做深浅色」，于是滚动条、输入框这类
          原生控件按**系统**着色，而系统可能是浅色、页面却是深色，两者就错位。
@@ -1296,12 +1296,14 @@
              状态栏必须是透明的，理由见 app.css 里「顶栏浮到状态栏底下」那节：
              给它上实色，就等于在页面顶上贴一条不透明的色带，
              玻璃再怎么调也接不上，看着就是「标题被顶下去、上面空一块」。 */
-          var _cs = getComputedStyle(document.documentElement);
+          var _cs = _cs0 || getComputedStyle(document.documentElement);
           /* 底部导航栏区域 WebView 铺不到（无 LAYOUT_HIDE_NAVIGATION），保持透明会漏出
-             白色 windowBackground → 深色主题屏幕底一条白边。底栏是悬浮胶囊，
-             它下面露的是页面底色，所以传 --canvas。 */
-          var _band = _cs.getPropertyValue('--canvas').trim();
-          NativeBridge.setStatusBar(_band || (t === 'dark' ? '#0d1117' : '#ffffff'));
+             白色 windowBackground → 深色主题屏幕底一条白边。
+             传的必须是画布**底端**那一档（--bg-bottom）：画布是渐变的，
+             再传统一的 --canvas，屏幕最下面就会与页面差出一层色阶。 */
+          var _band = _cs.getPropertyValue('--bg-bottom').trim() ||
+                      _cs.getPropertyValue('--canvas').trim();
+          NativeBridge.setStatusBar(_band || '#ffffff');
         }
       } catch (e) {
     }

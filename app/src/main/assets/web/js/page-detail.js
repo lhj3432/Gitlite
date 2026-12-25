@@ -1832,7 +1832,7 @@
     '.lg2-job{font-size:16px;font-weight:600;line-height:1.3}' +
     '.lg2-sub{font-size:12px;color:var(--fg-muted);margin-top:3px}' +
     '.lg2-ann{margin-top:8px;padding:7px 10px;border-radius:8px;font-size:12px;' +
-      'background:rgba(207,34,46,.10);color:var(--danger);cursor:pointer;display:none}' +
+      'background:var(--danger-subtle);color:var(--danger);cursor:pointer;display:none}' +
     '.lg2-annlist{margin-top:6px;font-size:12px;color:var(--fg-muted);' +
       'max-height:150px;overflow:auto;display:none}' +
     '.lg2-annlist div{padding:3px 0;cursor:pointer;word-break:break-word}' +
@@ -1844,13 +1844,13 @@
       'max-height:190px;overflow:auto;display:none}' +
     '.lg2-stepcap{font-size:11px;color:var(--fg-muted);margin-bottom:3px}' +
     '.lg2-step{display:flex;align-items:center;gap:8px;padding:6px 4px;cursor:pointer;font-size:13px}' +
-    '.lg2-step:hover{background:var(--bg-subtle)}' +
+    '.lg2-step:hover{background:var(--btn-bg-hover)}' +
     '.lg2-body{flex:1;overflow:auto;-webkit-overflow-scrolling:touch;padding:0 0 24px}' +
     '.lg2-g{border-bottom:1px solid var(--border)}' +
     '.lg2-gh{display:flex;align-items:center;gap:8px;width:100%;text-align:left;' +
       'padding:9px 12px;background:transparent;border:0;color:var(--fg);font-size:13px;' +
       'font-weight:600;cursor:pointer}' +
-    '.lg2-gh:hover{background:var(--bg-subtle)}' +
+    '.lg2-gh:hover{background:var(--btn-bg-hover)}' +
     '.lg2-caret{width:12px;flex:none;display:inline-block;color:var(--fg-muted);font-size:11px}' +
     '.lg2-ico{flex:none;display:inline-flex;width:15px}' +
     '.lg2-ico.ok{color:var(--success)}.lg2-ico.bad{color:var(--danger)}' +
@@ -1860,8 +1860,8 @@
     '.lg2-lines{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;' +
       'font-size:12px;line-height:1.6;padding:2px 0 8px;overflow-x:auto}' +
     '.lg2-line{display:flex;align-items:flex-start;min-width:max-content}' +
-    '.lg2-line:hover{background:var(--bg-subtle)}' +
-    '.lg2-line.hit{background:rgba(9,105,218,.13)}' +
+    '.lg2-line:hover{background:var(--btn-bg-hover)}' +
+    '.lg2-line.hit{background:var(--accent-subtle)}' +
     '.lg2-no{flex:none;width:48px;padding:0 10px 0 6px;text-align:right;' +
       'color:var(--fg-subtle);user-select:none;border-right:1px solid var(--border);margin-right:10px}' +
     '.lg2-tx{white-space:pre-wrap;word-break:break-word;padding-right:12px;flex:1}' +

@@ -675,7 +675,7 @@
   function syncForkBannerHtml(repo) {
     if (!syncForkInfo(repo)) return '';
     return '<div id="sync-fork-banner" style="margin:10px 12px;padding:10px 12px;' +
-      'border:1px dashed #0969da;border-radius:8px;background:rgba(9,105,218,.06);' +
+      'border:1px dashed var(--accent);border-radius:8px;background:var(--accent-subtle);' +
       'align-items:center;justify-content:space-between;gap:10px;font-size:13px;display:none">' +
       '<span>' + window.icon('sync', 14) +
       '<span id="sync-fork-text">正在比对上游进度…</span></span>' +

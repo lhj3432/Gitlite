@@ -263,8 +263,8 @@
     host.hidden = false;
 
     var card = 'display:block;width:100%;text-align:left;margin:6px 0;padding:10px 12px;' +
-      'border:1px solid var(--border,#30363d);border-radius:10px;background:var(--card,#161b22);' +
-      'color:var(--text,#e6edf3);cursor:pointer';
+      'border:1px solid var(--border-muted);border-radius:10px;background:transparent;' +
+      'color:var(--fg);cursor:pointer';
     var sub = 'display:block;font-size:12px;opacity:.72;margin-top:3px;line-height:1.45';
 
     var inner = '<div class="muted tiny" style="margin-bottom:6px">' +
@@ -295,8 +295,8 @@
     host.innerHTML =
       '<button type="button" class="itpl-toggle btn" aria-expanded="false" style="' +
         'display:flex;align-items:center;gap:8px;width:100%;text-align:left;' +
-        'padding:10px 12px;border:1px solid var(--border,#30363d);border-radius:10px;' +
-        'background:var(--card,#161b22);color:var(--text,#e6edf3);cursor:pointer">' +
+        'padding:10px 12px;border:1px solid var(--border-muted);border-radius:10px;' +
+        'background:transparent;color:var(--fg);cursor:pointer">' +
         '<span style="flex:0 0 auto;font-weight:600">' + window.I18n.t('议题分类') + '</span>' +
         '<span class="itpl-active muted tiny" style="flex:1;min-width:0;overflow:hidden;' +
           'text-overflow:ellipsis;white-space:nowrap;opacity:.72;font-size:12px"></span>' +
@@ -330,7 +330,7 @@
         Array.prototype.forEach.call(host.querySelectorAll('.itpl-card'), function (x) {
           x.style.outline = '';
         });
-        b.style.outline = '2px solid var(--accent,#58a6ff)';
+        b.style.outline = '2px solid var(--accent)';
         if (b.hasAttribute('data-contact')) {
           var u = b.getAttribute('data-contact');
           if (window.openWeb) window.openWeb(u, cName(b));

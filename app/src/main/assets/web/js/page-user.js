@@ -2644,7 +2644,7 @@
         setItem('paintbrush', L('settings.appearance'), themeText, 'theme') +
         /* 皮肤开关紧贴主题外观下面：两者是同一件事的两个轴（明暗 / 观感），
            放一起用户不用在两处之间找。默认关 = 现有的 iOS 观感。 */
-        switchItem('stack', window.I18n.t('Miuix 界面风格'), window.App.uiStyle() === 'miuix', 'uistyle') +
+        switchItem('stack', window.I18n.t('切换界面风格'), window.App.uiStyle() === 'miuix', 'uistyle') +
         setItem('typography', L('settings.codeFont'), (s.codeFont || 13) + 'px', 'font') +
         setItem('download', window.I18n.t('下载保存位置'), dlDirText(), 'dldir') +
         setItem('device-desktop', window.I18n.t('当前形态'), window.App.deviceSummary(), 'device') +

@@ -9,7 +9,6 @@
   --fg-muted: rgba(60, 60, 67, .60);
   --fg-subtle: rgba(60, 60, 67, .35);
   --accent: #007aff;
-  --accent-emphasis: #007aff;
   --accent-subtle: rgba(0, 122, 255, .12);
   --btn-bg: #ffffff;
   --btn-bg-hover: #e5e5ea;
@@ -18,7 +17,6 @@
   --btn-border: rgba(60, 60, 67, .22);
   --btn-primary-bg: #007aff;
   --btn-primary-hover: #0060df;
-  --btn-primary-fg: #ffffff;
   --btn-danger-fg: #ff3b30;
   --success: #34c759;
   --success-emphasis: #34c759;
@@ -28,7 +26,6 @@
   --attention: #ff9500;
   --attention-subtle: rgba(255, 149, 0, .14);
   --done: #af52de;
-  --done-subtle: rgba(175, 82, 222, .14);
   --neutral-subtle: rgba(142, 142, 147, .16);
   --neutral-emphasis: #8e8e93;
   --overlay-shadow: 0 8px 28px rgba(0, 0, 0, .14);
@@ -108,13 +105,10 @@
      原来把重紫铺在指示器上当底色，被误读成「深色模式」。
      挪到字形上之后，底栏整体保持轻的，颜色反而更跳。 */
   --nav-accent: #6a5cae;
-  --nav-sat: 2.1;
   --skeleton: #e5e5ea;
   --code-bg: #f6f8fa;
   --diff-add-bg: #e6ffec;
-  --diff-add-gutter: #ccffd8;
   --diff-del-bg: #ffebe9;
-  --diff-del-gutter: #ffd7d5;
   --diff-hunk-bg: #ddf4ff;
   /* ⚠️ 安全区只在这里用 env() 兜底。运行时 app.js 的 applySafeInsets() 会用
      原生量出来的**真实**状态栏/导航栏高度覆盖这两个变量。
@@ -157,16 +151,44 @@
   --nav-gutter: var(--tabbar-gutter);
   --nav-pad: 4px;
   --nav-ring-inset: 2px;
-  --nav-blur: saturate(var(--nav-sat, 1.8)) blur(22px);
   --ios-noise: url("data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20width%3D'200'%20height%3D'200'%3E%3Cfilter%20id%3D'n'%20x%3D'0'%20y%3D'0'%20width%3D'100%25'%20height%3D'100%25'%3E%3CfeTurbulence%20type%3D'fractalNoise'%20baseFrequency%3D'0.8'%20numOctaves%3D'4'%20stitchTiles%3D'stitch'%2F%3E%3CfeColorMatrix%20type%3D'saturate'%20values%3D'0'%2F%3E%3C%2Ffilter%3E%3Crect%20width%3D'200'%20height%3D'200'%20filter%3D'url(%23n)'%2F%3E%3C%2Fsvg%3E");
   --ios-noise-size: 100px 100px;
   --ios-noise-opacity: .06;
   --material-blur: 20px;
   --material-blur-liquid: 3px;
   --material-sat: 180%;
-  --material-veil: .30;}
+  --material-veil: .30;
+
+  /* ---- 背景图案（#view 那层）：画布上下两端 + 三团色晕 ----
+     图案本身不写颜色，只引用这几条；明暗、iOS / Miuix 各一组。 */
+  --bg-top: #f7f9fd;
+  --bg-bottom: #e4e9f2;
+  --bg-tint-1: rgba(0, 122, 255, .16);
+  --bg-tint-2: rgba(94, 92, 230, .12);
+  --bg-tint-3: rgba(255, 149, 0, .10);
+
+  /* ---- 面上的通用色：所有组件都从这里取，不再各自写死 ----
+     --on-accent    accent 实底上的字（两套皮肤都是白，换色只改这一条）
+     --chip-bg      iOS 那枚浅灰槽：搜索框 / 分段控件 / 芯片共用
+     --sheen-hi/lo  玻璃面的上缘受光与下缘背光
+     --shadow-card  面浮起来的投影 */
+  --on-accent: #ffffff;
+  --chip-bg: rgba(118, 118, 128, .12);
+  --sheen-hi: rgba(255, 255, 255, .70);
+  --sheen-lo: rgba(24, 32, 46, .10);
+  --shadow-card: 0 10px 30px rgba(18, 28, 44, .06);}
 html[data-theme="dark"] {
   --bg: #1c1c1e;
+  --bg-top: #17171b;
+  --bg-bottom: #0a0a0c;
+  --bg-tint-1: rgba(10, 132, 255, .20);
+  --bg-tint-2: rgba(94, 92, 230, .18);
+  --bg-tint-3: rgba(255, 159, 64, .12);
+  --on-accent: #ffffff;
+  --chip-bg: rgba(118, 118, 128, .24);
+  --sheen-hi: rgba(255, 255, 255, .14);
+  --sheen-lo: rgba(0, 0, 0, .30);
+  --shadow-card: 0 10px 30px rgba(0, 0, 0, .34);
   --canvas: var(--bg);
   --canvas-inset: var(--bg);
   --border: rgba(130, 130, 140, .55);
@@ -175,7 +197,6 @@ html[data-theme="dark"] {
   --fg-muted: rgba(235, 235, 245, .60);
   --fg-subtle: rgba(235, 235, 245, .30);
   --accent: #0a84ff;
-  --accent-emphasis: #0a84ff;
   --accent-subtle: rgba(10, 132, 255, .18);
   --btn-bg: #2c2c2e;
   --btn-bg-hover: #3a3a3c;
@@ -183,7 +204,6 @@ html[data-theme="dark"] {
   --btn-border: rgba(130, 130, 140, .50);
   --btn-primary-bg: #0a84ff;
   --btn-primary-hover: #3395ff;
-  --btn-primary-fg: #ffffff;
   --btn-danger-fg: #ff453a;
   --success: #30d158;
   --success-emphasis: #30d158;
@@ -193,7 +213,6 @@ html[data-theme="dark"] {
   --attention: #ff9f0a;
   --attention-subtle: rgba(255, 159, 10, .18);
   --done: #bf5af2;
-  --done-subtle: rgba(191, 90, 242, .18);
   --neutral-subtle: rgba(110,118,129,0.4);
   --neutral-emphasis: #8e8e93;
   --overlay-shadow: 0 8px 28px rgba(0, 0, 0, .5);
@@ -231,13 +250,10 @@ html[data-theme="dark"] {
       inset 0 -2px 3px -1px rgba(255,255,255,.08),
       inset 0 0 0 1px rgba(255,255,255,.14),
       0 2px 6px rgba(0,0,0,.45);
-  --nav-sat: 1.5;
   --skeleton: #2c2c2e;
   --code-bg: #161b22;
   --diff-add-bg: rgba(46,160,67,0.15);
-  --diff-add-gutter: rgba(46,160,67,0.25);
   --diff-del-bg: rgba(248,81,73,0.15);
-  --diff-del-gutter: rgba(248,81,73,0.25);
   --diff-hunk-bg: rgba(56,139,253,0.15);
 }
 
@@ -245,7 +261,9 @@ html[data-theme="dark"] {
 html, body { height: 100%; }
 body {
   margin: 0; font-family: var(--font); font-size: calc(14px * var(--ui-scale, 1)); line-height: 1.5;
-  color: var(--fg); background: var(--canvas);
+  /* 画布是渐变的，body 只在 #view 没铺到的缝里露出来（最底下那一线），
+     所以取底端色 —— 取 --canvas 会在这里差出一层色阶 */
+  color: var(--fg); background: var(--bg-bottom);
   overscroll-behavior-y: none;
 }
 button { font-family: inherit; font-size: inherit; color: inherit; }
@@ -281,7 +299,7 @@ svg { display: block; }
 .notif-action .notif-dot {
   position: absolute; top: 6px; right: 6px;
   width: 7px; height: 7px; border-radius: 50%;
-  background: #f85149; box-shadow: 0 0 0 2px var(--header-bg);
+  background: var(--danger); box-shadow: 0 0 0 2px var(--header-bg);
 }
 .icon-btn {
   /* 40×40：安卓/iOS 双方规范都要求触控区不小于 44dp，这里给 40 是
@@ -340,8 +358,9 @@ svg { display: block; }
   /* 底栏整体接管横向拖动，禁掉浏览器的原生手势（否则横划会被当成滚动/缩放） */
   touch-action: none;
   /*
-    模糊量来自主题块里的 --nav-blur；老 WebView 不支持 backdrop-filter 时
-    由 data-glass-support="0" 那组兜底改成不透明面。
+    模糊与饱和度取自 --material-sat / --material-blur（见下面 #tabbar 那两行）；
+    老 WebView 不支持 backdrop-filter 时，由 data-glass-support="0" 那组
+    兜底改成不透明面。
     ⚠️ 顺序不能换：标准属性必须写在 -webkit- 前缀**前面**。
        倒过来的话，认标准的引擎会把前缀声明重置成 none（上一轮 #appbar 就是
        这么把玻璃写没了），而只认前缀的老 WebView 又会丢掉模糊。
@@ -412,7 +431,7 @@ svg { display: block; }
   /* 贴着底栏上沿，跟 #tabbar 用同一套量 */
   position: fixed; right: 16px; bottom: calc(var(--tabbar-h) + var(--nav-lift) + var(--nav-bottom) + 12px); z-index: 25;
   width: 52px; height: 52px; border-radius: 26px; border: 0; background: var(--btn-primary-bg);
-  color: #fff; display: flex; align-items: center; justify-content: center;
+  color: var(--on-accent); display: flex; align-items: center; justify-content: center;
   box-shadow: 0 4px 12px rgba(31,35,40,.28); cursor: pointer;
 }
 .fab[hidden] { display: none; }
@@ -560,7 +579,7 @@ svg { display: block; }
 /* ============ 状态徽章 ============ */
 .state {
   display: inline-flex; align-items: center; gap: 4px;
-  font-size: calc(12px * var(--ui-scale, 1)); color: #fff;
+  font-size: calc(12px * var(--ui-scale, 1)); color: var(--on-accent);
 }
 .state.open { background: var(--success-emphasis); }
 .state.closed { background: var(--done); }
@@ -590,7 +609,7 @@ svg { display: block; }
 }
 /* 确认类提示（带绿勾的成功反馈）：多个绿勾，其余行为与普通提示一致 */
 .toast-ok { display: inline-flex; align-items: center; gap: 6px; padding-left: 13px; }
-.toast-ok .toast-ico { display: inline-flex; align-items: center; color: #3fb950; flex: 0 0 auto; }
+.toast-ok .toast-ico { display: inline-flex; align-items: center; color: var(--success); flex: 0 0 auto; }
 @keyframes rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 
 /* ============ 底部弹层 ============ */
@@ -687,7 +706,7 @@ svg { display: block; }
   display: flex; align-items: center; justify-content: center;
   border: 1.5px solid var(--border);
 }
-.opt-pk-box.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+.opt-pk-box.on { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 .opt-pk-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .opt-pk-side { margin-left: auto; flex: none; display: inline-flex; align-items: center; gap: 4px; }
 .opt-pk-ico { display: inline-flex; flex: none; }
@@ -834,7 +853,7 @@ svg { display: block; }
   flex: none; padding: 12px 14px; background: none; border: 0; border-bottom: 2px solid transparent;
   color: var(--fg-muted); font-size: calc(14px * var(--ui-scale, 1)); cursor: pointer; display: flex; align-items: center; gap: 6px;
 }
-.tabs button.active { color: var(--fg); font-weight: 600; border-bottom-color: #fd8c73; }
+.tabs button.active { color: var(--fg); font-weight: 600; border-bottom-color: var(--accent); }
 .tabs-pad { padding: 8px 16px 8px; }
 .tabs-pad.sec { padding: 2px 16px 10px; }
 
@@ -900,7 +919,7 @@ svg { display: block; }
 .file-row .fname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .file-row .fmeta { color: var(--fg-muted); font-size: calc(12px * var(--ui-scale, 1)); flex: none; }
 .file-ico { flex: none; color: var(--fg-muted); }
-.file-ico.dir { color: #54aeff; }
+.file-ico.dir { color: var(--accent); }
 .breadcrumb { display: flex; align-items: center; gap: 4px; padding: 10px 14px; background: var(--canvas); font-size: calc(13px * var(--ui-scale, 1)); overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain; -webkit-overflow-scrolling: touch; will-change: scroll-position; }
 .breadcrumb::-webkit-scrollbar { display: none; }
 .breadcrumb button { background: none; border: 0; padding: 0; color: var(--accent); font-size: calc(13px * var(--ui-scale, 1)); cursor: pointer; white-space: nowrap; }
@@ -990,7 +1009,7 @@ svg { display: block; }
 .ok-badge {
   flex: none; display: inline-flex; align-items: center; justify-content: center;
   width: 26px; height: 26px; border-radius: 50%;
-  background: var(--success); color: #fff;
+  background: var(--success); color: var(--on-accent);
 }
 
 .code-wrap { background: var(--bg); overflow-x: auto; }
@@ -1156,12 +1175,12 @@ svg { display: block; }
   flex: none; display: inline-flex; align-items: center; justify-content: center;
   width: 22px; height: 22px; padding: 0; margin: 0;
   border: 0; border-radius: 6px; background: transparent;
-  color: var(--fg-dim, var(--fg-muted)); opacity: .75;
+  color: var(--fg-muted); opacity: .75;
   -webkit-tap-highlight-color: transparent;
   transition: opacity .15s, background .15s;
 }
 .profile-name .pn-copy svg { width: 12px; height: 12px; }
-.profile-name .pn-copy:active { opacity: 1; background: var(--bg-muted, rgba(127, 127, 127, .14)); }
+.profile-name .pn-copy:active { opacity: 1; background: var(--btn-bg-hover); }
 .profile-login { font-size: calc(15px * var(--ui-scale, 1)); color: var(--fg-muted); font-weight: 400; }
 /*
  * 可点的头像。
@@ -1201,7 +1220,7 @@ svg { display: block; }
   align-items: center;
   gap: 4px;
   font-size: calc(12px * var(--ui-scale, 1));
-  color: var(--fg-dim, var(--fg-muted));
+  color: var(--fg-muted);
   font-variant-numeric: tabular-nums;
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   opacity: .85;
@@ -1269,10 +1288,12 @@ svg { display: block; }
    长按改名/改链接，没有可见入口 —— 跟仓库行、议题行一样靠长按，不再多摆一个按钮 */
 .home-shortcut {
   display: flex; align-items: center; gap: 10px; width: 100%; padding: 14px;
-  background: var(--bg); border: 0; border-bottom: 1px solid var(--border-muted);
+  /* 透明面：让外层卡片的玻璃透上来（原先铺 var(--bg)，白压白只剩一条描边） */
+  /* 下边框画出去了：下面 .qgrid 自己有 border-top，两条叠在一起是一条加粗的黑线 */
+  background: transparent; border: 0;
   color: var(--fg); text-align: left; cursor: pointer;
 }
-.home-shortcut:active { background: var(--bg-muted, rgba(127, 127, 127, .1)); }
+.home-shortcut:active { background: var(--btn-bg-hover); }
 .home-shortcut .hs-ico, .home-shortcut .hs-chev { flex: none; color: var(--fg-muted); display: inline-flex; }
 .home-shortcut .hs-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; text-align: center; }
 .home-shortcut .hs-label {
@@ -1420,7 +1441,7 @@ svg { display: block; }
   padding: 1px 5px; border-radius: 4px; font-size: calc(12px * var(--ui-scale, 1));
 }
 /* 校验通过：输入框转绿，给用户明确的正向反馈 */
-.input.ok { border-color: var(--success); box-shadow: 0 0 0 3px rgba(26,127,55,.12); }
+.input.ok { border-color: var(--success); box-shadow: 0 0 0 3px var(--success-subtle); }
 .hint.ok-hint { color: var(--success); font-weight: 600; }
 
 /* 行内操作按钮（构建产物：安装 / 下载 ZIP） */
@@ -1445,7 +1466,7 @@ svg { display: block; }
 .notif.sel .notif-pick { background: var(--accent); border-color: var(--accent); }
 .notif.sel .notif-pick::after {
   content: ""; width: 4px; height: 8px;
-  border: solid #fff; border-width: 0 2px 2px 0;
+  border: solid var(--on-accent); border-width: 0 2px 2px 0;
   transform: rotate(45deg) translateY(-1px);
 }
 .sel-bar {
@@ -1591,9 +1612,9 @@ svg { display: block; }
   /* 双色边框：上缘受光、下缘背光。玻璃几乎不再有「自己的质感」之后，
      撑住它厚度的就剩这两道 —— 少了它们，水面就退化成一块半透明色块。 */
   box-shadow:
-    inset 0 1.5px 1px -0.5px rgba(255, 255, 255, .70),
-    inset 0 -1.5px 1px -0.5px rgba(24, 32, 46, .10),
-    0 10px 30px rgba(18, 28, 44, .06);
+    inset 0 1.5px 1px -0.5px var(--sheen-hi),
+    inset 0 -1.5px 1px -0.5px var(--sheen-lo),
+    var(--shadow-card);
   backdrop-filter: saturate(var(--material-sat)) blur(var(--material-blur));
   -webkit-backdrop-filter: saturate(var(--material-sat)) blur(var(--material-blur));
   backdrop-filter: url(#lens-soft) saturate(var(--material-sat)) blur(var(--material-blur-liquid));
@@ -1604,9 +1625,9 @@ html[data-theme="dark"] .card, html[data-theme="dark"] .set-group, html[data-the
      背后暗就死黑、背后亮就发飘。厚一点，玻璃才有自己的底色。 */
   background: rgba(28, 28, 30, calc(var(--material-veil) + .34));
   box-shadow:
-    inset 0 1.5px 1px -0.5px rgba(255, 255, 255, .14),
-    inset 0 -1.5px 1px -0.5px rgba(0, 0, 0, .30),
-    0 10px 30px rgba(0, 0, 0, .34);
+    inset 0 1.5px 1px -0.5px var(--sheen-hi),
+    inset 0 -1.5px 1px -0.5px var(--sheen-lo),
+    var(--shadow-card);
 }
 /* .flat 是「有意通栏」的（比如代码 diff），别把它也变成卡片 */
 .card.flat {
@@ -1683,13 +1704,13 @@ html[data-theme="dark"] .card, html[data-theme="dark"] .set-group, html[data-the
   backdrop-filter: saturate(var(--material-sat)) blur(10px);
 }
 /* 实心主按钮不留描边：深色边压在 accent 上只会显脏 */
-.btn.primary { background: var(--accent); color: #fff; border-color: transparent; }
+.btn.primary { background: var(--accent); color: var(--on-accent); border-color: transparent; }
 .btn.primary:active { background: var(--btn-primary-hover); }
 .btn.sm { border-radius: 8px; }
 
 /* 分段控件：iOS 那枚是浅灰槽 + 白色滑块，滑块带阴影 */
 .seg {
-  background: rgba(118, 118, 128, .12);
+  background: var(--chip-bg);
   border: 0;
   border-radius: 9px;
   padding: 2px;
@@ -1723,7 +1744,7 @@ html[data-theme="dark"] .card, html[data-theme="dark"] .set-group, html[data-the
 /* 搜索框：iOS 的搜索栏是「没有边框的圆角灰槽」 */
 .search-bar { background: transparent; border-bottom: 0; padding: 8px 16px; }
 .search-input {
-  background: rgba(118, 118, 128, .12);
+  background: var(--chip-bg);
   border: 0;
   border-radius: 12px;
   padding: 0;
@@ -1761,12 +1782,12 @@ html[data-theme="dark"] .card, html[data-theme="dark"] .set-group, html[data-the
 /* 芯片：iOS 没有这种描边胶囊，做成浅灰圆角块更贴 */
 .chip {
   border: 0;
-  background: rgba(118, 118, 128, .12);
+  background: var(--chip-bg);
   border-radius: 10px;
   padding: 5px 10px;
   font-weight: 500;
 }
-.chip.active { background: var(--accent); color: #fff; }
+.chip.active { background: var(--accent); color: var(--on-accent); }
 
 /* ---------- 弹层：iOS 的 Action Sheet ---------- */
 .sheet-mask { background: rgba(0, 0, 0, .4); }
@@ -1950,10 +1971,10 @@ html[data-theme="dark"] #appbar {
    「#view 不重叠，blur 的输入永远是 body 纯色」是同一个坑）。
 
    所以要让卡片的玻璃有东西可透，得先给底下铺一层**有起伏的内容**：
-     ① 三团很淡的色晕 —— 提供大块的明暗变化
-     ② 一层极淡的斜纹 —— 提供**能被看出弯曲**的纹理，
-        这是关键：折射看不看得出来，取决于背后有没有高频图案，
-        光是平滑渐变，扭了多少像素也看不出来。
+   三团色晕（上蓝、右上紫、左下暖）+ 一条从 --bg-top 到 --bg-bottom 的
+   竖向渐变。色晕给大块明暗，渐变保证「卡片一定比底色亮一档」，白压白也
+   分得清面。颜色不写在这条规则里：明暗与两套皮肤各给 --bg-tint-* /
+   --bg-top / --bg-bottom，换主题只换令牌。
 
    ⚠️ background-attachment: fixed 必须留着：它让背景不跟着内容滚动，
       卡片从它上面滚过去时，背后的图案相对卡片是在移动的 ——
@@ -1961,26 +1982,15 @@ html[data-theme="dark"] #appbar {
       图案和卡片相对静止，水面当场变回塑料片。 */
 #view {
   background-image:
-    repeating-linear-gradient(45deg,
-      rgba(9, 106, 218, .030) 0 1.5px,
-      rgba(9, 106, 218, 0) 1.5px 13px),
-    radial-gradient(115% 58% at 10% -12%, rgba(0, 122, 255, .13), transparent 58%),
-    radial-gradient(96% 52% at 94% 6%, rgba(88, 86, 214, .12), transparent 60%),
-    radial-gradient(130% 66% at 46% 108%, rgba(255, 149, 0, .10), transparent 62%),
-    linear-gradient(180deg, var(--canvas), var(--canvas));
+    radial-gradient(118% 74% at 50% -24%, var(--bg-tint-1), transparent 62%),
+    radial-gradient(96% 62% at 106% 10%, var(--bg-tint-2), transparent 62%),
+    radial-gradient(108% 76% at -12% 104%, var(--bg-tint-3), transparent 66%),
+    linear-gradient(180deg, var(--bg-top) 0%, var(--bg-bottom) 100%);
+  /* fixed：图案不随内容滚动，卡片从上面滑过时相对它在动 ——
+     玻璃才有东西可折、可糊。去掉这行，水面立刻变回塑料片。 */
   background-attachment: fixed;
   background-repeat: no-repeat;
-  background-size: cover, cover, cover, cover, cover;
-}
-html[data-theme="dark"] #view {
-  background-image:
-    repeating-linear-gradient(45deg,
-      rgba(255, 255, 255, .028) 0 1.5px,
-      rgba(255, 255, 255, 0) 1.5px 13px),
-    radial-gradient(115% 58% at 10% -12%, rgba(10, 132, 255, .16), transparent 58%),
-    radial-gradient(96% 52% at 94% 6%, rgba(94, 92, 230, .15), transparent 60%),
-    radial-gradient(130% 66% at 46% 108%, rgba(255, 179, 64, .10), transparent 62%),
-    linear-gradient(180deg, var(--canvas), var(--canvas));
+  background-size: cover;
 }
 
 /*
@@ -2013,13 +2023,11 @@ html[data-theme="dark"] #view {
    这里把面罩换成 rgba(255,255,255,.30)，并补一层 saturate 拔饱和度。 */
 #tabbar {
   --nav-surface: rgba(255, 255, 255, .30);
-  /* 这里是**兜底值**：留给不认 url() 滤镜的设备，真正的水在下面那两行。 */
-  --nav-blur: saturate(var(--material-sat)) blur(var(--material-blur));
   /*
-     ⚠️ 为什么折射要单独写在这条规则里，而不是直接改上面
-        `--nav-blur` 的值 —— 因为含 url() 的值一旦包进 var()，被判
-        无效时会把整个 backdrop-filter 打回 initial（等于 none），
-        兜底那行也一起没了。字面写在这里，不认的引擎整条丢掉即可。
+     ⚠️ 折射用 url(#lens) 字面写在这条规则里，不经过任何变量：
+        含 url() 的值一旦包进 var()，被判无效时会把整个 backdrop-filter
+        打回 initial（等于 none）。字面写在这里，不认的引擎只丢这一条声明，
+        底栏退回 data-glass-support="0" 那套实色面。
         底栏是 fixed，内容滚动时从它下面穿过，是全场最适合挂真折射的
         位置 —— 这里的形变量最能被看见。 */
   backdrop-filter: url(#lens) saturate(var(--material-sat)) blur(var(--material-blur-liquid));
@@ -2116,7 +2124,7 @@ html[data-theme="dark"] .sheet {
   position: absolute;
   left: 0; right: 0; bottom: 0;
   height: .5px;
-  background: var(--line, rgba(60, 60, 67, .29));
+  background: var(--border);
   opacity: 0;
   transition: opacity .18s ease;
   pointer-events: none;
@@ -2189,7 +2197,6 @@ html[data-glass-support="0"][data-theme="dark"] #appbar {
 }
 html[data-glass-support="0"] #tabbar {
   --nav-surface: rgba(255, 255, 255, .96);
-  --nav-blur: none;
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
 }
@@ -2349,7 +2356,7 @@ input[type="search"]::-webkit-search-decoration { -webkit-appearance: none; disp
 .fp-table td.fp-val code {
   display: block; font-family: var(--mono, monospace); font-size: calc(11px * var(--ui-scale, 1)); line-height: 1.5;
   word-break: break-all; overflow-wrap: anywhere;
-  background: var(--bg-subtle, var(--bg)); border-radius: 6px; padding: 6px 8px;
+  background: var(--btn-bg-hover); border-radius: 6px; padding: 6px 8px;
   user-select: all; -webkit-user-select: all;
 }
 
@@ -2406,9 +2413,9 @@ input[type="search"]::-webkit-search-decoration { -webkit-appearance: none; disp
 .ds-unit { color: var(--fg-muted); font-size: calc(12px * var(--ui-scale, 1)); min-width: 24px; }
 /* 靶标取不到时的提示条：说清「不是你的通道坏了」，别再让用户去逐个改通道 */
 .ch-warn { margin: 0 0 10px; padding: 9px 11px; border-radius: 10px;
-  background: var(--attention-subtle, rgba(212,167,44,.12));
-  border: 1px solid var(--attention, #d4a72c);
-  color: var(--fg-default); font-size: calc(12px * var(--ui-scale, 1)); line-height: 1.5; }
+  background: var(--attention-subtle);
+  border: 1px solid var(--attention);
+  color: var(--fg); font-size: calc(12px * var(--ui-scale, 1)); line-height: 1.5; }
 .ch-warn[hidden] { display: none; }
 .ch-row { align-items: center; gap: 8px; cursor: pointer; }
 .ch-row.on { border-color: var(--accent); background: var(--accent-subtle); }
@@ -2467,7 +2474,6 @@ html[data-style="miuix"] {
   --fg-muted: rgba(0, 0, 0, .56);
   --fg-subtle: rgba(0, 0, 0, .32);
   --accent: #3482ff;
-  --accent-emphasis: #3482ff;
   --accent-subtle: rgba(52, 130, 255, .12);
   --btn-bg: #f3f3f4;
   --btn-bg-hover: #e8e8ea;
@@ -2475,7 +2481,6 @@ html[data-style="miuix"] {
   --btn-border: rgba(0, 0, 0, .13);
   --btn-primary-bg: #3482ff;
   --btn-primary-hover: #2a72e6;
-  --btn-primary-fg: #ffffff;
   --btn-danger-fg: #e94634;
   --success: #12b76a;
   --success-emphasis: #12b76a;
@@ -2485,7 +2490,6 @@ html[data-style="miuix"] {
   --attention: #ff8f1f;
   --attention-subtle: rgba(255, 143, 31, .14);
   --done: #7c6cf5;
-  --done-subtle: rgba(124, 108, 245, .14);
   --neutral-subtle: rgba(0, 0, 0, .06);
   --neutral-emphasis: rgba(0, 0, 0, .45);
   --overlay-shadow: 0 10px 32px rgba(0, 0, 0, .16);
@@ -2494,6 +2498,17 @@ html[data-style="miuix"] {
 
   /* ---- 形状与节奏 ---- */
   --radius: 18px;          /* 卡片 / 分组：HyperOS 的大圆角 */
+
+  /* 背景与面：HyperOS 的壁纸是「一层很淡的雾」，不是 iOS 那种极光 */
+  --bg-top: #f7f7fa;
+  --bg-bottom: #e8e8ee;
+  --bg-tint-1: rgba(52, 130, 255, .12);
+  --bg-tint-2: rgba(124, 108, 245, .10);
+  --bg-tint-3: rgba(255, 143, 31, .08);
+  --chip-bg: rgba(0, 0, 0, .05);
+  --sheen-hi: rgba(255, 255, 255, .60);
+  --sheen-lo: rgba(0, 0, 0, .05);
+  --shadow-card: 0 2px 12px rgba(24, 28, 36, .06);
 
   /* ---- 材质：磨砂，不是液态玻璃 ---- */
   --material-blur: 24px;
@@ -2521,15 +2536,22 @@ html[data-style="miuix"][data-theme="dark"] {
   --fg-muted: rgba(255, 255, 255, .60);
   --fg-subtle: rgba(255, 255, 255, .34);
   --accent: #277af7;
-  --accent-emphasis: #277af7;
   --accent-subtle: rgba(39, 122, 247, .18);
   --btn-bg: #2a2a2a;
   --btn-bg-hover: #353535;
   --glass-btn: rgba(255, 255, 255, .09);
+  --bg-top: #141416;
+  --bg-bottom: #0a0a0b;
+  --bg-tint-1: rgba(39, 122, 247, .18);
+  --bg-tint-2: rgba(124, 108, 245, .14);
+  --bg-tint-3: rgba(255, 160, 46, .10);
+  --chip-bg: rgba(255, 255, 255, .07);
+  --sheen-hi: rgba(255, 255, 255, .10);
+  --sheen-lo: rgba(0, 0, 0, .28);
+  --shadow-card: 0 2px 12px rgba(0, 0, 0, .38);
   --btn-border: rgba(255, 255, 255, .14);
   --btn-primary-bg: #277af7;
   --btn-primary-hover: #3c88f8;
-  --btn-primary-fg: #ffffff;
   --btn-danger-fg: #f12522;
   --success: #2ed47a;
   --success-emphasis: #2ed47a;
@@ -2539,7 +2561,6 @@ html[data-style="miuix"][data-theme="dark"] {
   --attention: #ffa02e;
   --attention-subtle: rgba(255, 160, 46, .18);
   --done: #9a8cf8;
-  --done-subtle: rgba(154, 140, 248, .18);
   --neutral-subtle: rgba(255, 255, 255, .08);
   --neutral-emphasis: rgba(255, 255, 255, .45);
   --overlay-shadow: 0 10px 32px rgba(0, 0, 0, .55);
@@ -2567,14 +2588,6 @@ html[data-style="miuix"] .list-row::after,
 html[data-style="miuix"] .set-row::after,
 html[data-style="miuix"] .hist-row::after { left: 20px; right: 20px; }
 
-/* 画布：HyperOS 是平的。iOS 皮肤底下那层色晕 + 斜纹是为「液态玻璃折射」
-   铺的原料（卡片是纱，必须有东西可透）；这一套卡片改成实色面以后，
-   原料就没人用了，留着只是给整套配色染上一层蓝橙，和 Miuix 的色板打架。 */
-html[data-style="miuix"] #view,
-html[data-style="miuix"][data-theme="dark"] #view {
-  background-image: linear-gradient(180deg, var(--canvas), var(--canvas));
-}
-
 /* 分组的面：HyperOS 是实色面（不是 iOS 那种纱），浮起来靠一层薄影。
    顺带把 backdrop-filter 关掉 —— 实色面底下再算一遍模糊是纯浪费。 */
 html[data-style="miuix"] .card,
@@ -2582,7 +2595,7 @@ html[data-style="miuix"] .set-group,
 html[data-style="miuix"] .list,
 html[data-style="miuix"] .profile-head {
   background: var(--bg);
-  box-shadow: 0 2px 12px rgba(24, 28, 36, .06);
+  box-shadow: var(--shadow-card);
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
 }
@@ -2590,7 +2603,7 @@ html[data-style="miuix"][data-theme="dark"] .card,
 html[data-style="miuix"][data-theme="dark"] .set-group,
 html[data-style="miuix"][data-theme="dark"] .list,
 html[data-style="miuix"][data-theme="dark"] .profile-head {
-  box-shadow: 0 2px 12px rgba(0, 0, 0, .38);
+  box-shadow: var(--shadow-card);
 }
 
 /* ---------- 控件：胶囊与 12~14px 圆角并存 ---------- */

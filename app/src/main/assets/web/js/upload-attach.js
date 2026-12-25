@@ -580,9 +580,9 @@
           ' <span class="muted tiny">(' + k + (r.size ? ' · ' + fmtSize(r.size) : '') + ')</span></div>';
       }).join('');
       box.innerHTML =
-        '<div style="margin-top:8px;padding:10px 12px;border:1px solid var(--border,#30363d);' +
-        'border-radius:10px;background:var(--card,#161b22)">' +
-        '<div style="font-size:12px;font-weight:600;color:var(--accent,#58a6ff);margin-bottom:4px">' +
+        '<div style="margin-top:8px;padding:10px 12px;border:1px solid var(--border-muted);' +
+        'border-radius:10px;background:var(--chip-bg)">' +
+        '<div style="font-size:12px;font-weight:600;color:var(--accent);margin-bottom:4px">' +
         window.I18n.t('✓ 已上传到 GitHub') + '</div>' +
         '<div class="muted tiny" style="margin-bottom:6px;line-height:1.5">' +
         window.I18n.t('正文里那串 ![]() 就是图片链接，不是失败提示；点「预览」能看到图') + '</div>' +

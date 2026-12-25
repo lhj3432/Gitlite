@@ -3223,7 +3223,7 @@
           EXPLORE_CATS.map(function (c) {
             var on = !!cats[c.key];
             var box = '<span class="opt-ico" style="width:20px;height:20px;border-radius:4px;display:flex;align-items:center;justify-content:center;' +
-              (on ? 'background:var(--accent);color:#fff' : 'border:1.5px solid var(--border)') + '">' +
+              (on ? 'background:var(--accent);color:var(--on-accent)' : 'border:1.5px solid var(--border)') + '">' +
               (on ? window.icon('check', 14) : '') + '</span>';
             return '<button class="opt" data-cat="' + c.key + '">' + box +
               '<span>' + window.I18n.t(c.label) + '</span></button>';

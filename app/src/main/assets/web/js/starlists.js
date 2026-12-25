@@ -505,7 +505,7 @@
         var on = !!inSet[l.id];
         return '<button class="opt" data-lid="' + U.esc(l.id) + '">' +
           '<span class="opt-ico" data-box="1" style="width:20px;height:20px;border-radius:4px;display:flex;align-items:center;justify-content:center;' +
-          (on ? 'background:var(--accent);color:#fff' : 'border:1.5px solid var(--border)') + '">' +
+          (on ? 'background:var(--accent);color:var(--on-accent)' : 'border:1.5px solid var(--border)') + '">' +
           (on ? window.icon('check', 14) : '') + '</span>' +
           '<span>' + U.esc(l.name) + '</span>' +
           '<span class="muted tiny" style="margin-left:auto">' + (l.repos ? Object.keys(l.repos).length : 0) + '</span>' +
