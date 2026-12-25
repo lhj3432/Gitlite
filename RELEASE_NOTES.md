@@ -24,7 +24,7 @@
 | 原生侧 | `grep getSharedPreferences` 只剩 `PrefsFile` 里迁移老 XML 那一处；Java 编译 0 error |
 | 包内前端 | `verify-apk-web.py`：31 个文件，0 个有问题 |
 
-包信息：`GitLite-1.2.129-arm64-v8a.apk`，1 243 368 字节，SHA-256 `0424de57cc99909bb131056cf94a4699c48ce74db4a4d6030af13f1c1571eea1`，SRC `874c8440fbac9243f0a98b999459e0034ec6b6e89a4ed0403df64de0b5d697ae`，源码包 ZIP_SIZE_PLACEHOLDER。
+包信息：`GitLite-1.2.129-arm64-v8a.apk`，1 243 368 字节，SHA-256 `0424de57cc99909bb131056cf94a4699c48ce74db4a4d6030af13f1c1571eea1`，SRC `874c8440fbac9243f0a98b999459e0034ec6b6e89a4ed0403df64de0b5d697ae`，源码包 7 465 141。
 
 ---
 
