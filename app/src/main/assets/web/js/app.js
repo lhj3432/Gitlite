@@ -1795,6 +1795,18 @@
     }, 30);
   }
 
+  /**
+   * 页面真正的滚动容器。
+   *
+   * 普通页面滚的是 #view 自己；但「头顶固定」的列表面板（UI.listPanel 的
+   * pin:true，结构见 .lp-page）把 #view 撑成定高、自己内部滚 —— 这时候
+   * #view.scrollTop 恒为 0，滚动位置全在 .lp-scroll 里。记位置和还原位置都得
+   * 问它，否则 Gist 那种页面返回时永远落回顶部。
+   */
+  function scrollerOf(host) {
+    return (host && host.querySelector && host.querySelector('.lp-scroll')) || host;
+  }
+
   var Router = {
     current: null,
     /* 每个路由的滚动位置。返回时按路由还原，避免「点进详情再返回回到顶部」*/
@@ -1905,7 +1917,7 @@
       // 离开上一页前记下滚动位置，回退时要还原（议题 #2）
       var prev = document.getElementById('view');
       if (prev && Router.current && Router.current !== hash) {
-        Router.scrollMemo[Router.current] = prev.scrollTop;
+        Router.scrollMemo[Router.current] = scrollerOf(prev).scrollTop;
       }
       Router.current = hash;
       var r = parseHash(hash);
@@ -1917,7 +1929,7 @@
       var host = document.getElementById('view');
       var restore = Router.backNav ? (Router.scrollMemo[hash] || 0) : 0;
       host.innerHTML = '';
-      host.scrollTop = 0;
+      host.scrollTop = 0;   /* 换页一律回到顶部；pin 页面另有自己的滚动区，是新建的，天然在顶 */
       App.setActions([]);
       /* 换页作废上一页的返回钩子（见 handleBack 3.5） */
       App.onPageBack = null;
@@ -1946,14 +1958,26 @@
       UI.loading(true);
       var done = function () {
         UI.loading(false);
-        if (restore) requestAnimationFrame(applyRestore);
+        /* 数据落地之后再还原一次：骨架那几行撑不到原位置，等真内容上来才够得着 */
+        if (restore) setTimeout(applyRestore, 0);
       };
       /*
-        还原滚动位置：页面内容可能是异步画出来的，所以先同步来一次
-        （搜索结果这类有缓存、同步出内容的页面立刻就位），
-        内容撑开后再来一次，避免高度不够被夹回 0。
+        还原滚动位置：页面内容几乎都是异步画出来的 —— 骨架只有几行时，
+        把 scrollTop 设成 400 会被夹回 0，等真正的列表落地早就忘了要还原。
+        所以不是「来两次」，而是**连着几帧重试**：内容一撑开就够得着，
+        到位就停；页面已经换人（返回键比数据快）也停。
       */
-      function applyRestore() { host.scrollTop = restore; }
+      function applyRestore() {
+        var sc = scrollerOf(host);
+        var tries = 0;
+        (function tick() {
+          if (!sc || Router.current !== hash) return;
+          if (sc.scrollTop !== restore) sc.scrollTop = restore;
+          if (sc.scrollTop >= restore - 1) return;      // 到位
+          if (tries++ > 12) return;                      // 撑不开就算了，别一直跑
+          setTimeout(tick, 60);
+        })();
+      }
       try {
         var ret = page.render(r.ctx, host);
         if (restore) applyRestore();

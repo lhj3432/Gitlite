@@ -1,3 +1,34 @@
+# GitLite v1.2.130（Gist 行标题改成描述、筛选框钉在顶上）
+
+> 两件事：「我的 Gist」列表原来拿第一个文件名当标题、描述降级成第二行灰字，
+> 一眼扫过去全是重名文件；现在标题就是描述、不再有副文字，没写描述的才退回文件名。
+> 另外这一页的分段条与筛选框钉死在顶上，只有列表自己滚，从详情页返回还落在原处。
+> 版本号 1.2.130 / versionCode 1002130。
+
+| 位置 | 改动 |
+| --- | --- |
+| `gistRow` | 标题 = `description`（去掉 `mono tiny`），删掉 `.row-desc` 那一行；没描述时退回第一个文件名，再没有才显示「无描述」。行尾元信息（评论数 / 公开或私密 / 更新时间）不变。`data-q` 仍是「描述 + 全部文件名」，按文件名找 Gist 照样筛得到。三处调用（我的 Gist / 我 Star 的 Gist / 首页快捷列表）一起变 |
+| `UI.listPanel` | 新增 `pin` 选项：给了就把「分段 + 筛选」装进 `.lp-head`、列表装进 `.lp-scroll`，外面套 `.lp-page`（竖向 flex、`height:100%`、自己 `overflow:hidden`）。滚动只发生在 `.lp-scroll` 里，头不参与伸缩 |
+| 样式 | `.lp-page` / `.lp-head` / `.lp-scroll` 三条规则。刻意不用 `position: sticky`——安卓 WebView 里父级带 `-webkit-overflow-scrolling: touch` 时 sticky 常常不动（首页选择面板踩过一次）。类挂在页面自己画的 div 上，不挂 `#view`：`#view` 的类名换页时只清 `no-tabbar`，挂上去会漏到下一页（那页就变成不可滚） |
+| 滚动记忆 | 新增 `Router` 内的 `scrollerOf(host)`：页面内有 `.lp-scroll` 就记它的 `scrollTop`，否则记 `#view`。离开页面记位置、返回还原都走它，否则 pin 页面（`#view.scrollTop` 恒 0）返回时永远落回顶部 |
+| 还原时机 | `applyRestore` 从「同步一次 + rAF 一次」改成**每 60ms 重试、连试 12 次直到到位**：内容大多是异步画的，骨架撑不到原位置就会被夹回 0，等真列表落地才够得着。页面已换人（返回键比数据快）立刻停 |
+| 我的 Gist 页 | `UI.listPanel(..., { pin: true })` |
+
+**验证**（无头 Chromium + 原生桩，500×1084，列表桩喂 30 条 Gist）：
+
+| 断言 | 结果 |
+| --- | --- |
+| 标题与副文字 | `title="演示用 Gist 0"`、`hasDesc=false`、`titleCls=row-title`（不再是 `mono tiny`） |
+| 筛选框钉住 | 滚动区 709 高 / 内容 3434，滚到 2725 后输入框 `top` 前后都是 131、分段条都是 76；`#view.scrollTop` 始终 0 |
+| 不被底栏压住 | 最后一行 `bottom=894`，底栏 `top=903` |
+| 返回还原 | 滚到 400 → 换到设置页（`scrollMemo['#/gists']=400`）→ `history.back()` 后 `.lp-scroll.scrollTop=400` |
+| 加载冒烟：六路由 | 首页 / 我的 / 设置 / 通知 / 我的议题 / 我的 Gist，全部 `ERRS[0]`，0 个 JS 错误 |
+| 包内前端 | `verify-apk-web.py`：31 个文件，0 个有问题 |
+
+包信息：`GitLite-1.2.130-arm64-v8a.apk`，1 244 788 字节，SHA-256 `d56ffa9e38def71ca6126a1825f68dbd42185aa867ee6555c3956f6b0d856855`，SRC `5eb209e44181bd260f2cecfa7e8ceee7a12d79543488d36137f48d1878a08cd1`，源码包 ZIP_SIZE_PLACEHOLDER。
+
+---
+
 # GitLite v1.2.129（存储拆成 A / B 两棵树，清缓存只清 B）
 
 > 把「删了会出事」和「删了没事」的文件彻底分开住：`files/a` 放设置与令牌（每种设置一个

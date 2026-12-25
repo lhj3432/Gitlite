@@ -4,7 +4,7 @@
 界面干净、不装更新器、不做遥测、不塞应用商店那套东西。
 
 - 包名：`com.githublite.app`　应用名：**GitLite**
-- 版本：`1.2.129`（versionCode `1002129`）
+- 版本：`1.2.130`（versionCode `1002130`）
 - 最低支持：Android 7.0（API 24）　编译/目标：API 34
 - 安装包：arm64-v8a（App 内无任何 `.so`，与架构无关，arm64 设备直接可装）
 - 界面：一套观感（Miuix / HyperOS），明暗跟随系统或手选
@@ -48,6 +48,11 @@
   （分段 + 搜索 + 列表 + 骨架 / 空态 / 零命中提示，见 `UI.listPanel` / `UI.listState` /
   `UI.filterRows`）。切档一律 `Router.replace`，不压历史；看自己时不再铺头像、简介、
   关注按钮那整块资料卡，「编辑资料」入口收进右上角菜单
+- **Gist 行**：标题就是**描述**（Gist 本来没有名字），没有第二行灰字；没写描述的退回第一个文件名。
+  行尾只留评论数 / 公开或私密 / 更新时间，一眼扫的是「这段代码是干什么的」而不是一堆重名的 `main.py`
+- **「我的 Gist」筛选框钉住**：面板开了 `pin`（`listPanel` 的两段式，见 `.lp-page`）——
+  分段条与筛选框固定在顶上，只有列表自己滚；滚动位置按内部滚动区记与还原，
+  从详情页返回仍落在原处
 - **我的仓库 / 我的 Star / 我的组织 / 我的粉丝 / 我的关注**：从「我的」页并列点进来的
   五份列表，进去不再顶一排八个 tab（两层入口叠着），标题就是档名；返回一步回「我的」。
   「我的 Star」自己是两档：**仓库 / Gist**（`/users/x/starred` 与 `/gists/starred`），
@@ -258,20 +263,20 @@ keytool -genkeypair -keystore keystore/gitlite-release.jks -storetype PKCS12 \
 
 ## 五、校验
 
-本版发布包（`GitLite-1.2.129-arm64-v8a.apk`，1 243 368 字节）：
+本版发布包（`GitLite-1.2.130-arm64-v8a.apk`，1 244 788 字节）：
 
 | 项目 | 值 |
 | --- | --- |
-| APK SHA-256 | `0424de57cc99909bb131056cf94a4699c48ce74db4a4d6030af13f1c1571eea1` |
+| APK SHA-256 | `d56ffa9e38def71ca6126a1825f68dbd42185aa867ee6555c3956f6b0d856855` |
 | 签名证书 SHA-256 | `d824a1d40864aafc7e423cc074de6be584b4ac92b19420996403847d4981dd88` |
 | 签名 Subject | `CN=GitLite, OU=Self Build, O=GitLite, L=Beijing, ST=Beijing, C=CN` |
-| 包内源码指纹 SRC_SHA256 | `874c8440fbac9243f0a98b999459e0034ec6b6e89a4ed0403df64de0b5d697ae` |
+| 包内源码指纹 SRC_SHA256 | `5eb209e44181bd260f2cecfa7e8ceee7a12d79543488d36137f48d1878a08cd1` |
 
 自检：
 
 ```bash
-shasum -a 256 GitLite-1.2.129-arm64-v8a.apk
-apksigner verify --print-certs GitLite-1.2.129-arm64-v8a.apk
+shasum -a 256 GitLite-1.2.130-arm64-v8a.apk
+apksigner verify --print-certs GitLite-1.2.130-arm64-v8a.apk
 ```
 
 构建后建议顺手核一遍「包里的前端是不是最新的」（增量构建曾经把旧的 `page-user.js` 打进包里）：

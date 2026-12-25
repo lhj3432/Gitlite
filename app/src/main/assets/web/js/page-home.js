@@ -468,7 +468,7 @@
   }
 
   function snapGist(g) {
-    /* files 只留文件名：gistRow 只读 key（第一个当标题、个数当「N 个文件」），
+    /* files 只留文件名：gistRow 只读 key（没写描述时拿第一个当标题、筛选时当关键词），
        正文存下来既没用又把本地存储撑大 */
     var files = {};
     Object.keys(g.files || {}).forEach(function (n) { files[n] = 1; });

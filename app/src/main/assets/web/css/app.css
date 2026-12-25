@@ -736,6 +736,28 @@ svg { display: block; }
 .pk-head-hint { margin: 0; }
 .opt.on { font-weight: 600; }
 
+/* ============ 列表面板的「头顶固定」 ============
+   #view 是唯一的滚动容器，页面内容一长，顶上的分段 / 筛选框就跟着滚走。
+   开启 pin 的面板把内容拆成「头 + 滚动区」两段：.lp-page 占满 #view 的高度
+   （height:100% 相对 #view 的内容高，正好把底栏那道 padding 让出来），
+   头不参与伸缩，滚动只发生在 .lp-scroll 里 —— 与滚动实现无关，必然钉住。
+
+   为什么不用 position: sticky：安卓 WebView 里父级带
+   -webkit-overflow-scrolling: touch 时 sticky 常常不动（首页选择面板踩过一次）。
+
+   ⚠️ 这个类挂在页面自己画的 .lp-page 上，不挂在 #view 上 —— #view 的类名在换页
+   时只清 no-tabbar，挂上去会漏到下一个页面（那页就变成不可滚的了）。 */
+.lp-page {
+  display: flex; flex-direction: column;
+  height: 100%; min-height: 0;
+  overflow: hidden;                 /* 滚动交给 .lp-scroll，这里只负责分高度 */
+}
+.lp-head { flex: none; }
+.lp-scroll {
+  flex: 1 1 auto; min-height: 0;    /* min-height:0 才允许它比内容矮，否则撑破 .lp-page */
+  overflow-y: auto; -webkit-overflow-scrolling: touch;
+}
+
 /* ============ 图片查看 ============ */
 #viewer-root { position: fixed; inset: 0; z-index: 300; background: rgba(0,0,0,.92); display: none; }
 #viewer-root.show { display: flex; align-items: center; justify-content: center; }

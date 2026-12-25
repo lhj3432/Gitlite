@@ -748,7 +748,8 @@
      *     seg: { items: [...], value: 'mine' },            // 可选：分段控件
      *     search: '按描述或文件名筛选',                     // 可选：搜索框 placeholder
      *     tip: '没有匹配的 Gist',                          // 可选：零命中时的提示
-     *     skeleton: 4                                      // 可选：骨架行数
+     *     skeleton: 4,                                     // 可选：骨架行数
+     *     pin: true                                        // 可选：筛选区钉在顶上，列表自己滚
      *   });
      *   p.onSeg = function (key) { … };                    // 分段点击
      *   p.body.innerHTML = …;                              // 列表画进来
@@ -762,17 +763,22 @@
       var id = cfg.id || 'lp';
       var hasSeg = !!(cfg.seg && cfg.seg.items && cfg.seg.items.length);
       var hasSearch = !!cfg.search;
-      var html = '';
+      var head = '';
       if (hasSeg) {
-        html += '<div class="seg-wrap" style="padding:10px 12px">' +
+        head += '<div class="seg-wrap" style="padding:10px 12px">' +
           UI.seg(id + 'seg', cfg.seg.items, cfg.seg.value) + '</div>';
       }
       if (hasSearch) {
-        html += '<div style="padding:' + (hasSeg ? '0' : '10px') + ' 12px 10px">' +
+        head += '<div style="padding:' + (hasSeg ? '0' : '10px') + ' 12px 10px">' +
           UI.searchBox({ id: id + 'q', placeholder: cfg.search }) + '</div>';
       }
-      html += '<div id="' + id + 'list">' + UI.skeleton(cfg.skeleton || 4) + '</div>';
-      host.innerHTML = html;
+      var list = '<div id="' + id + 'list">' + UI.skeleton(cfg.skeleton || 4) + '</div>';
+      /* pin：分段 / 筛选框钉在顶部，滚动只发生在下面那段（见 .lp-page）。
+         以前整页一起滚（滚动条长在 #view 上），列表一长，顶上的筛选框就滚没了，
+         用户只能滑回最上面看自己筛的是什么。 */
+      host.innerHTML = cfg.pin
+        ? '<div class="lp-page"><div class="lp-head">' + head + '</div><div class="lp-scroll">' + list + '</div></div>'
+        : head + list;
 
       var api = {
         body: UI.$('#' + id + 'list', host),

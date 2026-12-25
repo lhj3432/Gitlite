@@ -1286,7 +1286,9 @@
         },
         search: window.I18n.t('按描述或文件名筛选'),
         tip: window.I18n.t('没有匹配的 Gist'),
-        skeleton: 4
+        skeleton: 4,
+        /* 分段 + 筛选框钉在顶上：Gist 一多，滚到下面就看不见自己在筛什么了 */
+        pin: true
       });
       /* 我的 / 已 Star 是同一页的两档：replace，别每切一次压一条历史 */
       p.onSeg = function (v) { window.Router.replace('/gists?type=' + v); };
@@ -1852,20 +1854,27 @@
    * 一个 Gist 一行。**全 App 只有这一份** —— 我的 Gist / 我 Star 的 Gist /
    * 首页快捷列表里的 Gist 都调它，三处长得一样、改一处三处一起变。
    *
+   * 标题就是**描述**：Gist 本来没有名字，用户给它起名靠的就是那句说明；
+   * 以前把第一个文件名当标题、描述降级成第二行灰字，一眼扫过去全是
+   * `main.py` 之类的重名文件，想找哪个得逐行读小字。现在反过来，标题只有一行，
+   * 不再有副文字（描述已经上去了，第二行再复述一遍是废话）。
+   * 没写描述的才退回第一个文件名 —— 总得有个能认的东西。
+   *
    * opt.gi：行在源数组里的下标，只给「长按出 gistMenu」那条路用（回调要拿回对象）。
    * 首页快照里没有 owner.avatar_url 也能画（avatar 自己会兜底）。
    */
   function gistRow(g, opt) {
     opt = opt || {};
     var files = Object.keys(g.files || {});
-    /* data-q：这一行能被搜到的全部文字（描述 + 每个文件名），筛选时只比对它 */
+    /* data-q：这一行能被搜到的全部文字（描述 + 每个文件名），筛选时只比对它。
+       标题只显示描述，但按文件名找 Gist 的习惯得留住。 */
     var hay = ((g.description || '') + ' ' + files.join(' ')).toLowerCase();
+    var title = String(g.description || '').trim() || files[0] || window.I18n.t('无描述');
     return '<button class="list-row" data-go="/gist/' + U.esc(g.id) + '"' +
       (typeof opt.gi === 'number' ? ' data-gi="' + opt.gi + '"' : '') +
       ' data-q="' + U.esc(hay) + '">' +
       UI.avatar(g.owner ? g.owner.login : 'ghost', g.owner ? g.owner.avatar_url : '', 32) +
-      '<span class="row-main"><span class="row-title mono tiny">' + U.esc(files[0] || '(空)') + '</span>' +
-      '<span class="row-desc">' + U.esc(g.description || (files.length > 1 ? files.length + window.I18n.t(' 个文件') : window.I18n.t('无描述'))) + '</span>' +
+      '<span class="row-main"><span class="row-title">' + U.esc(title) + '</span>' +
       '<span class="row-meta"><span>' + window.icon('comment', 12) + (g.comments || 0) + '</span>' +
       (g.public ? '<span class="chip">' + window.I18n.t('公开') + '</span>' : '<span class="chip">' + window.I18n.t('私密') + '</span>') +
       '<span>' + U.timeAgo(g.updated_at) + '</span></span></span></button>';
