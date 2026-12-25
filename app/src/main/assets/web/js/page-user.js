@@ -42,8 +42,10 @@
         var isMe = window.Session.user && window.Session.user.login === login;
         window.App.title(login, u.type === 'Organization' ? window.I18n.t('组织') : (u.name || window.I18n.t('用户')));
 
-        host.innerHTML =
-          '<div class="profile-head">' +
+        /* 看自己（登录账号）时只摆「这一档要看的东西」：不铺头像、简介、公司/地点、
+           加入时间、关注按钮、Star 计数这一整块资料卡 —— 那是看别人主页时才需要的
+           信息，自己看自己纯属挡路。资料卡与 tab 条因此拆成两段，由 isMe 决定拼哪几段。 */
+        var headHtml = '<div class="profile-head">' +
           '<div class="profile-top">' + UI.avatar(login, u.avatar_url, 80) +
           '<div class="grow"><div class="profile-name">' + U.esc(u.name || login) + '</div>' +
           '<div class="profile-login">@' + U.esc(login) + (u.type === 'Organization' ? ' · 组织' : '') + '</div>' +
@@ -74,18 +76,21 @@
           '<a href="#/' + U.esc(login) + '?tab=stars"><b id="starcount">—</b>Star</a>' +
           '<a href="#/' + U.esc(login) + '?tab=gists"><b>' + U.num(u.public_gists || 0) + '</b>Gist</a>' +
           '</div>' +
-          (isMe ? '<button class="btn block mt12" id="edit">' + window.icon('pencil', 14) + ' 编辑资料（网页端）</button>'
-            : u.type !== 'Organization' ? '<button class="btn block mt12" id="follow">' + window.icon('person', 14) + '<span id="ftxt">关注</span></button>' : '') +
-          '</div>' +
-          '<div class="tabs" id="utabs">' + USER_TABS.filter(function (t) {
+          /* 这段（资料卡）只在看别人时才拼出来；「编辑资料」入口在自己名下移到右上角菜单 */
+          (u.type !== 'Organization' ? '<button class="btn block mt12" id="follow">' + window.icon('person', 14) + '<span id="ftxt">' + window.I18n.t('关注') + '</span></button>' : '') +
+          '</div>';
+        var tabsHtml = '<div class="tabs" id="utabs">' + USER_TABS.filter(function (t) {
             return !(u.type === 'Organization' && (t.key === 'stars' || t.key === 'following' || t.key === 'gists'));
           }).map(function (t) {
             return '<button data-t="' + t.key + '" class="' + (t.key === tab ? 'active' : '') + '">' + t.label + '</button>';
           }).join('') + '</div>' +
           '<div id="ubody">' + UI.skeleton(4) + '</div>';
+        host.innerHTML = (isMe ? '' : headHtml) + tabsHtml;
 
         UI.$$('#utabs button', host).forEach(function (b) {
-          b.onclick = function () { window.Router.go('/' + login + '?tab=' + b.getAttribute('data-t')); };
+          /* 八个 tab 是同一页的切档，不是往里走一层：replace 掉当前这条历史，
+             否则切几次再按返回就得把几档倒着走一遍（与我的议题/我的 Gist 一致）。 */
+          b.onclick = function () { window.Router.replace('/' + login + '?tab=' + b.getAttribute('data-t')); };
         });
 
         // Star 总数：/users/{login} 不返回，需异步统计（取第一页的 Link 尾页，最多 4 页兜底）
@@ -100,11 +105,6 @@
           var v = uidEl.getAttribute('data-uid') || '';
           if (!v) return;
           UI.copy(v, window.I18n.t('已复制 ID'));
-        };
-var ed = UI.$('#edit', host);
-        if (ed) ed.onclick = function () {
-          var url = 'https://github.com/settings/profile';
-          window.openWeb(url);
         };
         var fb = UI.$('#follow', host);
         if (fb) {
@@ -128,11 +128,15 @@ var ed = UI.$('#edit', host);
         renderUserTab(tab, u, UI.$('#ubody', host));
         window.App.setActions([{
           icon: 'kebab-horizontal', onClick: function () {
-            UI.menu(window.I18n.t('操作'), [
+            var acts = [
               { icon: 'link-external', label: window.I18n.t('在浏览器打开'), key: 'web' },
               { icon: 'share-android', label: window.I18n.t("分享主页"), key: 'share' },
               { icon: 'copy', label: window.I18n.t("复制主页链接"), key: 'copy' }
-            ]).then(function (k) {
+            ];
+            /* 资料卡在自己名下不铺了，「编辑资料」的入口挪到这份菜单里 */
+            if (isMe) acts.unshift({ icon: 'pencil', label: window.I18n.t('编辑资料（网页端）'), key: 'edit' });
+            UI.menu(window.I18n.t('操作'), acts).then(function (k) {
+              if (k === 'edit') return window.openWeb('https://github.com/settings/profile');
               var url = u.html_url;
               if (k === 'web') window.openWeb(url);
               if (k === 'share') NativeBridge.share ? NativeBridge.share(url, login) : UI.copy(url, window.I18n.t('已复制'));
@@ -150,6 +154,23 @@ var ed = UI.$('#edit', host);
   function renderUserTab(tab, u, box) {
     var login = u.login;
     var isOrg = u.type === 'Organization';
+    var isMe = !!(window.Session.user && login === window.Session.user.login);
+    /* 自己名下：每一档都套同一个列表面板（UI.listPanel）—— 搜索框、骨架、空态
+       由框架统一出，各列表只负责把行画回来。
+       仓库与 Star 两档自带排序/搜索（含服务端筛选），不再叠一个搜索框；
+       概览是两段摘要，没有行可筛，也不给。 */
+    var panel = null;
+    if (isMe) {
+      var canFilter = tab === 'gists' || tab === 'followers' || tab === 'following' ||
+        tab === 'orgs' || tab === 'activity';
+      panel = UI.listPanel(box, {
+        id: 'ut-' + tab,
+        search: canFilter ? window.I18n.t('筛选列表') : null,
+        tip: window.I18n.t('没有匹配的条目'),
+        skeleton: 4
+      });
+      box = panel.body;
+    }
     switch (tab) {
       /* ⚠️ 这两个接口不是一回事，混用就会「我的仓库列表里看不到私有仓库」：
        *   /users/:login/repos  —— 只看得到**公开**仓库，哪怕这个人就是你自己、
@@ -163,12 +184,12 @@ var ed = UI.$('#edit', host);
           { sort: 'pushed', direction: 'desc', per_page: 100, visibility: mine ? 'all' : undefined },
           box, login, true);
       }
-      case 'stars': return isOrg ? memberList(login, box) : starList(login, box);
-      case 'gists': return gistList('/users/' + login + '/gists', box);
-      case 'activity': return activity(login, box);
-      case 'followers': return isOrg ? memberList(login, box) : peopleList('/users/' + login + '/followers', box);
-      case 'following': return peopleList('/users/' + login + '/following', box);
-      case 'orgs': return isOrg ? memberList(login, box) : orgList(login, box);
+      case 'stars': return isOrg ? memberList(login, box, panel) : starList(login, box);
+      case 'gists': return gistList('/users/' + login + '/gists', box, panel);
+      case 'activity': return activity(login, box, panel);
+      case 'followers': return isOrg ? memberList(login, box, panel) : peopleList('/users/' + login + '/followers', box, panel);
+      case 'following': return peopleList('/users/' + login + '/following', box, panel);
+      case 'orgs': return isOrg ? memberList(login, box, panel) : orgList(login, box, panel);
       default: return overview(u, box);
     }
   }
@@ -998,56 +1019,61 @@ var ed = UI.$('#edit', host);
     });
   }
 
-  function peopleList(ep, box) {
-    box.innerHTML = '<div id="pl">' + UI.skeleton(4) + '</div>';
+  function peopleList(ep, box, panel) {
+    var st = UI.listState(box);
+    st.loading(4);
     return window.API.get(ep, { per_page: 100 }, { cache: 60000 }).then(function (r) {
-      var list = r.data || [];
-      var b = UI.$('#pl', box); if (!b) return;
-      b.innerHTML = list.length ? '<div class="list">' + list.map(function (u) {
+      if (!document.body.contains(box)) return;
+      var ok = st.list((r.data || []).map(function (u) {
         return '<button class="list-row" data-go="/' + U.esc(u.login) + '">' + UI.avatar(u.login, u.avatar_url, 40) +
           '<span class="row-main"><span class="row-title">' + U.esc(u.login) + '</span>' +
           (u.name ? '<span class="row-desc">' + U.esc(u.name) + '</span>' : '') + '</span></button>';
-      }).join('') + '</div>' : UI.empty('people', window.I18n.t("暂无用户"), '');
-      window.bindRepoCards(b);
-    }).catch(function (e) { UI.$('#pl', box).innerHTML = UI.errorBox(e); });
+      }));
+      if (!ok) st.empty('people', window.I18n.t("暂无用户"));
+      if (panel) panel.filter();
+    }).catch(function (e) { st.error(e); });
   }
 
-  function orgList(login, box) {
-    box.innerHTML = '<div id="ol">' + UI.skeleton(3) + '</div>';
+  function orgList(login, box, panel) {
+    var st = UI.listState(box);
+    st.loading(3);
     return window.API.get('/users/' + login + '/orgs', { per_page: 100 }, { cache: 60000 }).then(function (r) {
-      var list = r.data || [];
-      var b = UI.$('#ol', box); if (!b) return;
-      b.innerHTML = list.length ? '<div class="list">' + list.map(function (o) {
+      if (!document.body.contains(box)) return;
+      var ok = st.list((r.data || []).map(function (o) {
         return '<button class="list-row" data-go="/' + U.esc(o.login) + '">' + UI.avatar(o.login, o.avatar_url, 40, true) +
           '<span class="row-main"><span class="row-title">' + U.esc(o.login) + '</span>' +
           (o.description ? '<span class="row-desc">' + U.esc(o.description) + '</span>' : '') + '</span></button>';
-      }).join('') + '</div>' : UI.empty('organization', window.I18n.t("没有加入的组织"), '');
-      window.bindRepoCards(b);
-    }).catch(function (e) { UI.$('#ol', box).innerHTML = UI.errorBox(e); });
+      }));
+      if (!ok) st.empty('organization', window.I18n.t("没有加入的组织"));
+      if (panel) panel.filter();
+    }).catch(function (e) { st.error(e); });
   }
 
-  function memberList(org, box) {
-    box.innerHTML = '<div id="ml">' + UI.skeleton(3) + '</div>';
+  function memberList(org, box, panel) {
+    var st = UI.listState(box);
+    st.loading(3);
     return window.API.get('/orgs/' + org + '/members', { per_page: 100 }, { cache: 60000 }).then(function (r) {
-      var list = r.data || [];
-      var b = UI.$('#ml', box); if (!b) return;
-      b.innerHTML = list.length ? '<div class="list">' + list.map(function (u) {
+      if (!document.body.contains(box)) return;
+      var ok = st.list((r.data || []).map(function (u) {
         return '<button class="list-row" data-go="/' + U.esc(u.login) + '">' + UI.avatar(u.login, u.avatar_url, 40) +
           '<span class="row-main"><span class="row-title">' + U.esc(u.login) + '</span>' +
           '<span class="row-desc">' + (u.type === 'User' ? window.I18n.t('成员') : '机器人') + '</span></span></button>';
-      }).join('') + '</div>' : UI.empty('people', window.I18n.t("没有公开成员"), '');
-      window.bindRepoCards(b);
-    }).catch(function (e) { UI.$('#ml', box).innerHTML = UI.errorBox(e); });
+      }));
+      if (!ok) st.empty('people', window.I18n.t("没有公开成员"));
+      if (panel) panel.filter();
+    }).catch(function (e) { st.error(e); });
   }
 
-  function activity(login, box) {
-    box.innerHTML = '<div id="al">' + UI.skeleton(4) + '</div>';
+  function activity(login, box, panel) {
+    var st = UI.listState(box);
+    st.loading(4);
     return window.API.get('/users/' + login + '/events/public', { per_page: 50 }, { cache: 30000 }).then(function (r) {
-      var list = r.data || [];
-      var b = UI.$('#al', box); if (!b) return;
-      b.innerHTML = list.length ? '<div class="list">' + list.map(window.renderEvent).join('') + '</div>' : UI.empty('rss', '暂无公开动态', '');
-      window.bindHashLinks(b);
-    }).catch(function (e) { UI.$('#al', box).innerHTML = UI.errorBox(e); });
+      if (!document.body.contains(box)) return;
+      var ok = st.list((r.data || []).map(window.renderEvent));
+      if (!ok) st.empty('rss', '暂无公开动态');
+      window.bindHashLinks(box);
+      if (panel) panel.filter();
+    }).catch(function (e) { st.error(e); });
   }
 
   /* ============ Gist ============ */
@@ -1055,57 +1081,31 @@ var ed = UI.$('#edit', host);
     title: window.I18n.t('我的 Gist'),
     render: function (ctx, host) {
       if (!window.Session.isLogin) return window.needLogin(host);
-      host.innerHTML = '<div style="padding:10px 12px 0">' +
-        UI.seg('gseg', [{ key: 'mine', label: window.I18n.t('我的') }, { key: 'starred', label: window.I18n.t('已 Star') }], ctx.query.type || 'mine') +
-        '</div>' +
-        /* 顶部筛选框：本地筛，不发请求，输入即生效（列表最多 100 条，逐行比对足够）
-           匹配范围 = 描述 + 每个文件名，见 gistList 里每行的 data-q */
-        '<div style="padding:8px 12px 10px"><div class="search-input">' + window.icon('search', 18) +
-        '<input id="gq" placeholder="' + window.I18n.t('按描述或文件名筛选') + '" autocomplete="off" spellcheck="false">' +
-        '<button class="clear" id="gqc" hidden>' + window.icon('x-circle-fill', 17) + '</button></div></div>' +
-        '<div id="gl">' + UI.skeleton(4) + '</div>';
-      UI.$$('#gseg button', host).forEach(function (b) {
-        b.onclick = function () { window.Router.go('/gists?type=' + b.getAttribute('data-v')); };
+      var type = ctx.query.type === 'starred' ? 'starred' : 'mine';
+      /* 与「我的议题」同一副骨架：分段 + 搜索 + 列表，全交给 UI.listPanel。
+         以前这里的筛行、清除按钮、零命中提示都是手写的另一份，跟议题页两套。 */
+      var p = UI.listPanel(host, {
+        id: 'gi',
+        seg: {
+          items: [{ key: 'mine', label: window.I18n.t('我的') }, { key: 'starred', label: window.I18n.t('已 Star') }],
+          value: type
+        },
+        search: window.I18n.t('按描述或文件名筛选'),
+        tip: window.I18n.t('没有匹配的 Gist'),
+        skeleton: 4
       });
+      /* 我的 / 已 Star 是同一页的两档：replace，别每切一次压一条历史 */
+      p.onSeg = function (v) { window.Router.replace('/gists?type=' + v); };
+
       /* 切走 / 切回来都要先把 Fab 收起来：路由只在进页面那一刻清一次，
          从带 Fab 的页面切到「已 Star」列表时没人管它，会残留成可点的新建按钮 */
       document.getElementById('fab').hidden = true;
-      var ep = ctx.query.type === 'starred' ? '/gists/starred' : '/gists';
-      var listBox = UI.$('#gl', host);
-      var qEl = UI.$('#gq', host);
-      var clrEl = UI.$('#gqc', host);
-      var applyFilter = function () {
-        var q = String(qEl.value || '').trim().toLowerCase();
-        var rows = UI.$$('.list .list-row', listBox);
-        var hit = 0;
-        rows.forEach(function (el) {
-          var on = !q || (el.getAttribute('data-q') || '').indexOf(q) >= 0;
-          /* 用行内 display 而不是 hidden 属性：.list-row 自己有 display:flex，
-             会盖掉 [hidden] 的 display:none，写 hidden 等于没藏 */
-          el.style.display = on ? '' : 'none';
-          if (on) hit++;
-        });
-        clrEl.hidden = !q;
-        /* 一条都没命中时才插这行提示；有命中就撤掉，别留个空壳（同一个节点复用） */
-        var tip = listBox.querySelector('.gq-empty');
-        if (q && rows.length && !hit) {
-          if (!tip) {
-            tip = document.createElement('div');
-            tip.className = 'row-desc gq-empty';
-            tip.style.cssText = 'padding:18px 14px;text-align:center';
-            tip.textContent = window.I18n.t('没有匹配的 Gist');
-            listBox.appendChild(tip);
-          }
-        } else if (tip) tip.remove();
-      };
-      qEl.addEventListener('input', applyFilter);
-      clrEl.onclick = function () { qEl.value = ''; applyFilter(); qEl.focus(); };
-      var pending = gistList(ep, listBox);
-      /* 列表是异步画的：画完把当前关键词再筛一遍，免得切页/重载后筛选「自动失效」 */
-      if (pending && pending.then) pending.then(applyFilter, function () { });
+      var pending = gistList(type === 'starred' ? '/gists/starred' : '/gists', p.body, p);
+      /* 列表是异步画的：画完把当前关键词再筛一遍，免得切档/重载后筛选「自动失效」 */
+      if (pending && pending.then) pending.then(function () { p.filter(); }, function () { });
 
       // 新建按钮只长在「我的」列表上；收藏列表里放它是给别人新建
-      if (ctx.query.type !== 'starred') {
+      if (type === 'mine') {
         var fab = document.getElementById('fab');
         fab.hidden = false;
         fab.innerHTML = window.icon('plus', 24);
@@ -1348,8 +1348,8 @@ var ed = UI.$('#edit', host);
     });
   }
 
-  function gistList(ep, box) {
-    box.innerHTML = UI.skeleton(4);
+  function gistList(ep, box, panel) {
+    UI.listState(box).loading(4);
     var cached = [];
     return window.API.get(ep, { per_page: 100 }, { cache: 30000 }).then(function (r) {
       var list = r.data || [];
@@ -1378,7 +1378,8 @@ var ed = UI.$('#edit', host);
           });
         });
       }
-    }).catch(function (e) { box.innerHTML = UI.errorBox(e); });
+      if (panel) panel.filter();
+    }).catch(function (e) { if (document.body.contains(box)) UI.listState(box).error(e); });
   }
 
   P.gist = {

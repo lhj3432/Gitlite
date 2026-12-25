@@ -472,6 +472,139 @@
       }).join('') + '</div>';
     },
 
+    /* ---------- 统一的「列表面板」 ---------- */
+    /**
+     * 「我名下」那些页长得是同一件事：上面一排筛选（分段 / 搜索），下面一列条目，
+     * 外加骨架屏、空态、流式尾行。以前「我的议题」「我的 PR」「我的 Gist」各写了一套，
+     * 连「筛不到时那句提示」都是三份差不多的代码；改个内边距要找三处。
+     *
+     * 现在收成一个框架，调用方只管三件：把行画进 p.body、行上带 data-q、关键词变了调 p.filter()。
+     *
+     *   var p = UI.listPanel(host, {
+     *     id: 'mg',                                        // 元素 id 前缀
+     *     seg: { items: [...], value: 'mine' },            // 可选：分段控件
+     *     search: '按描述或文件名筛选',                     // 可选：搜索框 placeholder
+     *     tip: '没有匹配的 Gist',                          // 可选：零命中时的提示
+     *     skeleton: 4                                      // 可选：骨架行数
+     *   });
+     *   p.onSeg = function (key) { … };                    // 分段点击
+     *   p.body.innerHTML = …;                              // 列表画进来
+     *   p.filter();                                        // 关键词变了就调一次
+     *
+     * 约定：能被筛的行必须带 `data-q="要比对的文字"`（小写）。行是 DOM，筛就是
+     * 切换 display —— 这样「先到先上屏」的流式列表和「一次画完」的列表共用一套。
+     */
+    listPanel: function (host, cfg) {
+      cfg = cfg || {};
+      var id = cfg.id || 'lp';
+      var hasSeg = !!(cfg.seg && cfg.seg.items && cfg.seg.items.length);
+      var hasSearch = !!cfg.search;
+      var html = '';
+      if (hasSeg) {
+        html += '<div class="seg-wrap" style="padding:10px 12px">' +
+          UI.seg(id + 'seg', cfg.seg.items, cfg.seg.value) + '</div>';
+      }
+      if (hasSearch) {
+        html += '<div style="padding:' + (hasSeg ? '0' : '10px') + ' 12px 10px">' +
+          '<div class="search-input">' + window.icon('search', 17) +
+          '<input id="' + id + 'q" placeholder="' + U.esc(cfg.search) + '" autocomplete="off" spellcheck="false">' +
+          '<button class="clear" id="' + id + 'qc" hidden>' + window.icon('x-circle-fill', 17) + '</button>' +
+          '</div></div>';
+      }
+      html += '<div id="' + id + 'list">' + UI.skeleton(cfg.skeleton || 4) + '</div>';
+      host.innerHTML = html;
+
+      var api = {
+        body: UI.$('#' + id + 'list', host),
+        segEl: hasSeg ? UI.$('#' + id + 'seg', host) : null,
+        state: null,
+        queryEl: hasSearch ? UI.$('#' + id + 'q', host) : null,
+        onSeg: null,
+        /** 当前关键词（小写、去空白） */
+        keyword: function () { return api.queryEl ? String(api.queryEl.value || '').trim().toLowerCase() : ''; },
+        /** 按当前关键词筛一遍（行是 DOM，切 display 即可） */
+        filter: function () {
+          if (!hasSearch) return;
+          UI.filterRows(api.body, api.keyword(), cfg.tip || window.I18n.t("没有匹配的条目"));
+          var clr = UI.$('#' + id + 'qc', host);
+          if (clr) clr.hidden = !api.keyword();
+        }
+      };
+
+      api.state = UI.listState(api.body);
+      if (hasSeg) {
+        UI.$$('#' + id + 'seg button', host).forEach(function (b) {
+          b.onclick = function () {
+            UI.$$('#' + id + 'seg button', host).forEach(function (x) { x.classList.remove('active'); });
+            b.classList.add('active');
+            if (api.onSeg) api.onSeg(b.getAttribute('data-v'));
+          };
+        });
+      }
+      if (hasSearch) {
+        api.queryEl.addEventListener('input', api.filter);
+        var clr = UI.$('#' + id + 'qc', host);
+        clr.onclick = function () { api.queryEl.value = ''; api.filter(); api.queryEl.focus(); };
+      }
+      return api;
+    },
+
+    /**
+     * 按关键词筛「已经画出来的行」：`display` 而不是 `hidden` ——
+     * `.list-row` 自己带 `display:flex`，会把 `[hidden]` 的 `display:none` 盖掉。
+     * 要比对的文字优先取 `data-q`（渲染时就知道的干净文本），没有就退回这一行的
+     * `textContent` —— 这样任何列表都能被筛，不必每条渲染器都补 data-q。
+     * 零命中时在末尾补一句提示（复用同一个节点，不留空壳）。
+     */
+    filterRows: function (box, kw, tipText) {
+      if (!box) return 0;
+      var rows = UI.$$('.list .list-row', box);
+      var hit = 0;
+      rows.forEach(function (el) {
+        var q = el.getAttribute('data-q');
+        if (q === null) q = (el.textContent || '').toLowerCase();
+        var on = !kw || q.indexOf(kw) >= 0;
+        el.style.display = on ? '' : 'none';
+        if (on) hit++;
+      });
+      var tip = box.querySelector('.lp-empty');
+      if (kw && rows.length && !hit) {
+        if (!tip) {
+          tip = document.createElement('div');
+          tip.className = 'row-desc lp-empty';
+          tip.style.cssText = 'padding:18px 14px;text-align:center';
+          box.appendChild(tip);
+        }
+        tip.textContent = tipText;
+      } else if (tip) {
+        tip.remove();
+      }
+      return hit;
+    },
+
+    /**
+     * 列表的四种「状态」：骨架、空态、错误、上屏 —— 以前每个列表渲染器各写一遍
+     * （`innerHTML = skeleton` / `UI.empty(...)` / `catch → errorBox`），
+     * 空态的图标和文案口径也就各写各的。这里收在一处，渲染器只管出行 HTML。
+     *
+     *   var st = UI.listState(box);
+     *   st.loading(4); st.empty('people', '暂无用户'); st.error(e); st.list(rows);
+     */
+    listState: function (box) {
+      return {
+        loading: function (n) { box.innerHTML = UI.skeleton(n || 4); },
+        empty: function (icon, title, desc) { box.innerHTML = UI.empty(icon, title, desc || ''); },
+        error: function (e) { box.innerHTML = UI.errorBox(e); },
+        /** 出一列行；零行时返回 false，交给调用方决定空态文案 */
+        list: function (rows) {
+          if (!rows || !rows.length) { box.innerHTML = ''; return false; }
+          box.innerHTML = '<div class="list">' + rows.join('') + '</div>';
+          if (window.bindRepoCards) window.bindRepoCards(box);
+          return true;
+        }
+      };
+    },
+
     /* ---------- 图片查看 ---------- */
     viewImage: function (src) {
       var root = document.getElementById('viewer-root');

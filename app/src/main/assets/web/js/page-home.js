@@ -3023,99 +3023,78 @@
       render: function (ctx, host) {
         if (!window.Session.isLogin) return needLogin(host);
         var state = ctx.query.state || 'open';
-        /* 筛选框放在最上面（分段控件之下、列表之上）：这一页动辄上百条，
-           找一条得先把范围缩小 —— 本地筛，不发请求，边打边出。 */
-        host.innerHTML = '<div class="seg-wrap" style="padding:10px 12px">' +
-          UI.seg('mseg', [{ key: 'open', label: window.I18n.t('待处理') }, { key: 'closed', label: window.I18n.t('已完成') }, { key: 'all', label: window.I18n.t('全部') }], state) +
-          '</div>' +
-          '<div style="padding:0 12px 10px"><input class="input" id="mq" autocomplete="off" spellcheck="false" ' +
-          'placeholder="' + U.esc(window.I18n.t("筛选标题、仓库名或编号")) + '"></div>' +
-          '<div id="mlist">' + UI.skeleton(4) + '</div>';
-        UI.$$('#mseg button', host).forEach(function (b) {
-          /* 待处理 / 已完成 / 全部是**同一页的筛选档**，不是往里走一层：
-             用 replace 换掉当前这条历史，别每切一次压一条。
-             以前用 go()，切三次再按返回就得把三档倒着走一遍才出得来；
-             而「进议题详情 → 返回」仍然是一次正常的 push/pop，回到的正是
-             这里被替换过的那条（带着最后选的档）。 */
-          b.onclick = function () {
-            window.Router.replace((kind === 'pr' ? '/pulls/mine' : '/issues/mine') + '?state=' + b.getAttribute('data-v'));
-          };
+        var pagePath = kind === 'pr' ? '/pulls/mine' : '/issues/mine';
+        /* 共用列表面板（UI.listPanel）：「我的议题」「我的 PR」「我的 Gist」和
+           账号名下各 tab 都是同一副骨架 —— 分段 + 搜索 + 列表 + 骨架/空态/尾行。
+           这里只管把行画进 p.body，并在每批到达后让面板按关键词再筛一遍。 */
+        var p = UI.listPanel(host, {
+          id: 'mi',
+          seg: {
+            items: [{ key: 'open', label: window.I18n.t('待处理') },
+                    { key: 'closed', label: window.I18n.t('已完成') },
+                    { key: 'all', label: window.I18n.t('全部') }],
+            value: state
+          },
+          search: window.I18n.t('筛选标题、仓库名或编号'),
+          tip: window.I18n.t('没有匹配的条目'),
+          skeleton: 4
         });
-        var q = 'is:' + (kind === 'pr' ? 'pr' : 'issue') + ' involves:@me' + (state !== 'all' ? ' is:' + state : '') + ' archived:false';
-        /*
-          流式上屏：一页 50 条、最多两页。以前是「一次 50 条、等齐再画」，
-          第 51 条起永远看不到，首屏还要等整包。
-        */
-        var box = UI.$('#mlist', host);
+        /* 三档是同一页的筛选档，不是往里走一层：replace 换掉当前这条历史。
+           用 go() 会每切一次压一条，切三次再按返回得把三档倒着走一遍。 */
+        p.onSeg = function (v) { window.Router.replace(pagePath + '?state=' + v); };
+
+        var q = 'is:' + (kind === 'pr' ? 'pr' : 'issue') + ' involves:@me' +
+          (state !== 'all' ? ' is:' + state : '') + ' archived:false';
+
+        /* 流式上屏：一页 50 条、最多两页 —— 第 51 条起以前永远看不到 */
+        var box = p.body;
+        var seen = {}, rows = [], painted = false, doneAll = false;
         if (!box) return;
-        /* data：流式累加的全部条目；kw：筛选框里的关键词（小写）。
-           筛选只在**已经拿到的**条目上做 —— 分页照旧往下取，筛选不会缩窄请求，
-           否则「后端只返回匹配项」和「本地已取 100 条里挑」会是两个不同口径。 */
-        var data = [], seen = {}, painted = false, doneAll = false, kw = '';
 
         function repoOf(i) { return (i.repository_url || '').replace('https://api.github.com/repos/', ''); }
 
-        /** 命中：标题 / 仓库名 / #编号 三处任一包含关键词即可 */
-        function hit(i) {
-          if (!kw) return true;
-          return ((i.title || '') + ' ' + repoOf(i) + ' #' + i.number).toLowerCase().indexOf(kw) >= 0;
-        }
-
         function rowHtml(i) {
-          var repo = (i.repository_url || '').replace('https://api.github.com/repos/', '');
+          var repo = repoOf(i);
           var isPR = !!i.pull_request;
-          return '<button class="list-row" data-go="/' + U.esc(repo) + '/' + (isPR ? 'pull/' : 'issues/') + i.number + '">' +
+          /* data-q：这一行能被搜到的全部文字（标题 + 仓库 + 编号），面板按它筛 */
+          var hay = ((i.title || '') + ' ' + repo + ' #' + i.number).toLowerCase();
+          return '<button class="list-row" data-q="' + U.esc(hay) + '" data-go="/' + U.esc(repo) + '/' +
+            (isPR ? 'pull/' : 'issues/') + i.number + '">' +
             '<span style="margin-top:2px;color:' + (i.state === 'open' ? 'var(--success)' : 'var(--done)') + '">' +
             window.icon(isPR ? 'git-pull-request' : (i.state === 'open' ? 'issue-opened' : 'issue-closed'), 16) + '</span>' +
             '<span class="row-main"><span class="row-title tr-body">' + U.esc(i.title) + '</span>' +
             '<span class="row-desc">' + U.esc(repo) + ' #' + i.number + ' · ' + U.timeAgo(i.updated_at) + '</span>' +
-            (i.comments ? '<span class="row-meta"><span>' + window.icon('comment', 12) + i.comments + '</span></span>' : '') + '</span></button>';
+            (i.comments ? '<span class="row-meta"><span>' + window.icon('comment', 12) + i.comments + '</span></span>' : '') +
+            '</span></button>';
         }
 
-        /* 整段重画而不是追加：筛选一改就得把已上屏的行换掉，
-           而且这一页最多 100 条，重画比「记住哪几行该藏」简单可靠。 */
-        function paint(items, done) {
+        function paint(all, done) {
           if (!document.body.contains(box)) return;
-          if (typeof items !== 'undefined') {
-            (items || []).forEach(function (i) {
-              if (!i || seen[i.id]) return;
-              seen[i.id] = 1;
-              data.push(i);
-            });
-          }
+          (all || []).forEach(function (i) {
+            if (!i || seen[i.id]) return;
+            seen[i.id] = 1;
+            rows.push(rowHtml(i));
+          });
           if (done) doneAll = true;
-          var list = kw ? data.filter(hit) : data;
-          if (!list.length) {
-            /* 一条数据都还没到、也还没取完 —— 骨架留着，别先摆一句「没有相关内容」。
-               已经取到过条目却零命中就照常出空态：否则筛了「zzz」列表还挂着上一批
-               不匹配的行，看着像筛选没生效。 */
-            if (!data.length && !doneAll) return;
-            box.innerHTML = kw
-              ? UI.empty('search', window.I18n.t("没有匹配的条目"), window.I18n.t("换个关键词：标题、仓库名或 #编号"))
-              : UI.empty('check', window.I18n.t("没有相关内容"), '');
+          if (!rows.length) {
+            /* 一条都还没到、也还没取完 —— 骨架留着，别先摆「没有相关内容」 */
+            if (!doneAll) return;
+            box.innerHTML = UI.empty('check', window.I18n.t("没有相关内容"), '');
             return;
           }
           painted = true;
-          box.innerHTML = '<div class="list" id="mrows">' + list.map(rowHtml).join('') + '</div>' +
+          box.innerHTML = '<div class="list">' + rows.join('') + '</div>' +
             (doneAll ? '' : '<div class="stream-foot">' + window.I18n.t('正在读取…') + '</div>');
           bindRepoCards(box);
           touchTran(box);
+          p.filter();          /* 关键词没变也要跑：新到的行同样得按它筛 */
         }
-
-        /* 筛选框：本地筛，边打边出，不发请求 */
-        var qIn = UI.$('#mq', host);
-        if (qIn) qIn.oninput = function () {
-          kw = String(qIn.value || '').trim().toLowerCase();
-          paint();
-        };
 
         return window.API.paged('/search/issues', { q: q, per_page: 50, sort: 'updated' }, 2, null,
           function (all, done) {
-            if (!document.body.contains(box)) return;
-            /* paged 交上来的是**累计**列表：本地按 id 去重后再整段重画 */
             paint(all, done);
           }).catch(function (e) {
-            if (!painted) box.innerHTML = UI.errorBox(e);
+            if (!painted && document.body.contains(box)) box.innerHTML = UI.errorBox(e);
             else UI.toast(window.I18n.t('读取失败：') + e.message);
           });
       }

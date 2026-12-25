@@ -4,7 +4,7 @@
 界面干净、不装更新器、不做遥测、不塞应用商店那套东西。
 
 - 包名：`com.githublite.app`　应用名：**GitLite**
-- 版本：`1.2.89`（versionCode `1002089`）
+- 版本：`1.2.90`（versionCode `1002090`）
 - 最低支持：Android 7.0（API 24）　编译/目标：API 34
 - 安装包：arm64-v8a（App 内无任何 `.so`，与架构无关，arm64 设备直接可装）
 
@@ -31,6 +31,11 @@
 - 议题 / 合并请求：列表与筛选、详情、评论、表情回应（Reactions）、标签、里程碑、指派人
 - **「我的议题 / 我的 PR」**：待处理 / 已完成 / 全部三档（切档只换当前这一条历史，
   返回键不会倒着走一遍），顶部一个输入框按标题 / `owner/repo` / `#编号` 本地筛
+- **统一的列表面板**：「我的议题 / 我的 PR」「我的 Gist（我的 / 已 Star）」「账号名下
+  概览 / 仓库 / Star / Gist / 动态 / 粉丝 / 关注 / 组织」各档共用同一副骨架
+  （分段 + 搜索 + 列表 + 骨架 / 空态 / 零命中提示，见 `UI.listPanel` / `UI.listState` /
+  `UI.filterRows`）。切档一律 `Router.replace`，不压历史；看自己时不再铺头像、简介、
+  关注按钮那整块资料卡，「编辑资料」入口收进右上角菜单
 - 合并请求：文件级 diff、提交列表、评审、Checks（检查项逐条 + 外部链接）、合并 / 关闭
 - 其他子页：Actions、Releases、贡献者、分支、标签、Stargazers、Watchers、Forks、里程碑、协作者、仓库设置
 
@@ -166,20 +171,20 @@ keytool -genkeypair -keystore keystore/gitlite-release.jks -storetype PKCS12 \
 
 ## 五、校验
 
-本版发布包（`GitLite-1.2.89-arm64-v8a.apk`，1 216 305 字节）：
+本版发布包（`GitLite-1.2.90-arm64-v8a.apk`，1 218 197 字节）：
 
 | 项目 | 值 |
 | --- | --- |
-| APK SHA-256 | `df3ac654a461409001e7f65fb134ea89bd0d375882af7d0bbeb1b0bf1172479c` |
+| APK SHA-256 | `9a0adb4c06d958ca673feebbaaeeb69ec4e5486c0930c74b51e88a8e6b2f264c` |
 | 签名证书 SHA-256 | `d824a1d40864aafc7e423cc074de6be584b4ac92b19420996403847d4981dd88` |
 | 签名 Subject | `CN=GitLite, OU=Self Build, O=GitLite, L=Beijing, ST=Beijing, C=CN` |
-| 包内源码指纹 SRC_SHA256 | `b468a533bb95ac622dd2d348922c17e509593ace7474a32d5bbbd2fba32ac690` |
+| 包内源码指纹 SRC_SHA256 | `3fbf46848863a0e6471d98fb42451dada5a06ecc6a37fd5974c32a0a7e7a4537` |
 
 自检：
 
 ```bash
-shasum -a 256 GitLite-1.2.89-arm64-v8a.apk
-apksigner verify --print-certs GitLite-1.2.89-arm64-v8a.apk
+shasum -a 256 GitLite-1.2.90-arm64-v8a.apk
+apksigner verify --print-certs GitLite-1.2.90-arm64-v8a.apk
 ```
 
 构建后建议顺手核一遍「包里的前端是不是最新的」（增量构建曾经把旧的 `page-user.js` 打进包里）：
