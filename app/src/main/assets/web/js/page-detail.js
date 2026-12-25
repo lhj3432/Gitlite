@@ -1366,6 +1366,21 @@
             '</span></span></button></div>' : '');
         window.MD.mount(UI.$('#rbody', host), rel.body || '', { repo: full });
         if (window.UI) UI.noticeRefresh(UI.$('#rbody', host));
+        /* 右上角 ⋮：菜单本体和仓库页长按条目是同一份（window.ReleaseMenu），
+           这里只补一个详情页入口。
+           菜单要判断写权限和「目标分支」默认值，得有个 repo 对象 —— 走缓存
+           取一次；取不到就退化成只有 full_name，那时管理项按无权限收敛掉，
+           查看 / 复制三项照常能点。 */
+        window.App.setActions([{
+          icon: 'kebab-horizontal',
+          onClick: function () {
+            window.API.get('/repos/' + full, null, { cache: 120000 }).then(function (rr) {
+              window.ReleaseMenu.open(rr.data, rel);
+            }).catch(function () {
+              window.ReleaseMenu.open({ full_name: full }, rel);
+            });
+          }
+        }]);
         /* 指纹由发布者写进说明正文（Markdown 表格），这里原样渲染即可 ——
            不再额外插一张 App 猜出来的「校验信息」卡片。 */
         /* 附件不再逐个绑 onclick：按钮上带 data-*，点击由 document 上的

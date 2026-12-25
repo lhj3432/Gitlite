@@ -3306,6 +3306,417 @@
     return { inputs: obj };
   }
 
+  /**
+   * 发布条目的菜单 —— 仓库页长按条目、发布详情页右上角 ⋮ 共用这一份。
+   *
+   * 头三项是「看和拿」：查看仓库 / 查看最新发布页 / 复制最新发布页地址，
+   * 跟写权限无关，谁都能点；管理项只在有写权限时出现。
+   * 以前整张菜单在没有写权限时只弹一句「需要仓库写权限才能管理发布」，
+   * 新加的这几个查看入口也就等于点不到。
+   *
+   * repo 只用到 full_name / html_url（管理项还要 default_branch），
+   * rel 是 release 对象，el 是列表里的那一行 —— 详情页没有行，传 null。
+   */
+  function relMenu(repo, rel, el) {
+    var full = repo.full_name;
+    var can = canPush(repo);
+    var hasAssets = rel.assets && rel.assets.length > 0;
+    var web = repo.html_url || ('https://github.com/' + full);
+
+    var items = [
+      { icon: 'repo', label: window.I18n.t("查看仓库"), key: 'repo' },
+      { icon: 'rocket', label: window.I18n.t("查看最新发布页"), key: 'last' },
+      { icon: 'copy', label: window.I18n.t("复制最新发布页地址"), key: 'copylast' }
+    ];
+
+    if (can) {
+      items.push('-');
+      /* 网页版 Releases 的铅笔（Edit release）：标签 / 标题 / 说明 / 预发布 /
+         最新版 / 草稿发布，一屏全改。 */
+      items.push({ icon: 'pencil', label: window.I18n.t("编辑发布详情"), key: 'edit' });
+      /*
+        预发布 ↔ 正式版 互转。
+        草稿（draft）不给这一项：草稿压根没发布出去，改「是否预发布」没有
+        意义，得先发布。本 App 的创建表单里那个「保存为草稿」管的是这一步。
+      */
+      if (!rel.draft) {
+        items.push(rel.prerelease
+          ? { icon: 'check-circle-fill', label: window.I18n.t('转为正式版'), key: 'unpre' }
+          : { icon: 'alert', label: window.I18n.t('标记为预览版'), key: 'pre' });
+      }
+      items.push({ icon: 'upload', label: window.I18n.t("上传 APK 附件"), key: 'apk' });
+      items.push({ icon: 'x', label: window.I18n.t('删除附件') + (hasAssets ? '（' + rel.assets.length + window.I18n.t(" 个）") : window.I18n.t("（暂无附件）")), key: 'delasset', disabled: !hasAssets });
+      items.push('-');
+      items.push({ icon: 'trash', label: window.I18n.t("删除此发布"), key: 'del' });
+    }
+
+    UI.menu(rel.name || rel.tag_name, items).then(function (k) {
+      if (!k) return;
+      if (k === 'repo') return window.Router.go('/' + full);
+      /* latest 不是标签名，是「最新版」这个端点：P.release 对 tag === 'latest'
+         有专门分支（改查 /releases/latest），站内能直接打开这一页 */
+      if (k === 'last') return window.Router.go('/' + full + '/releases/latest');
+      if (k === 'copylast') return UI.copy(web + '/releases/latest', window.I18n.t("已复制最新发布页地址"));
+      if (k === 'edit') return editRelease(repo, rel);
+      if (k === 'unpre') return setPrerelease(repo, rel, false);
+      if (k === 'pre') return setPrerelease(repo, rel, true);
+      if (k === 'apk') return upApkRel(repo, rel);
+      if (k === 'delasset') return delAssetRel(repo, rel, el);
+      if (k === 'del') return delRelease(repo, rel, el);
+    });
+  }
+
+  /**
+   * 预发布 ↔ 正式版 互转。
+   *
+   * 为什么要有它：GitHub 网页上一直能改，但本 App 的长按菜单里只有「删除」——
+   * 想把预发布转正，只能回网页去点。而这事儿在手机上尤其要紧：
+   * 预发布不会出现在仓库的「正式版」里，别处引用 latest 的地方也都拿不到它，
+   * 不转正的话，这个版本等于只能手动翻标签才能找到。
+   *
+   * 只发 prerelease 一个字段：PATCH release 是局部更新，不传的字段保持原样。
+   * 别手贱多传 name / tag_name —— 会把用户改过的标题冲掉，且不可逆。
+   */
+  function setPrerelease(repo, rel, pre) {
+    UI.confirm(pre ? window.I18n.t('标记为预览版') : window.I18n.t('转为正式版'),
+      pre
+        ? window.I18n.t('将把 ') + rel.tag_name + window.I18n.t(" 标记为预览版。预览版不会出现在「正式版」里，需要时可再转正。")
+        : window.I18n.t('将把 ') + rel.tag_name + window.I18n.t(" 转为正式版。转正后它会出现在「正式版」里，也可以作为 latest 被引用。"),
+      pre ? window.I18n.t('标记') : window.I18n.t("转正")).then(function (ok) {
+      if (!ok) return;
+      UI.loading(true);
+      window.API.patch('/repos/' + repo.full_name + '/releases/' + rel.id, { prerelease: pre })
+        .then(function () {
+          UI.loading(false);
+          UI.toast((pre ? window.I18n.t("已标记为预览版：") : window.I18n.t("已转为正式版：")) + rel.tag_name);
+          /* 先改本地对象，整页重绘前界面就是对的 */
+          rel.prerelease = pre;
+          try { window.App.invalidate('/repos/' + repo.full_name + '/releases'); } catch (e) {
+  }
+          /* latest 那条也要失效：转正后「正式版」区块读的就是它 */
+          try { window.App.invalidate('/repos/' + repo.full_name + '/releases/latest'); } catch (e) {
+  }
+          window.Router.reload();
+        })
+        .catch(function (e) {
+          UI.loading(false);
+          UI.toast(window.I18n.t('操作失败：') + (e.status === 403 ? window.I18n.t('需要仓库写权限') : (e.message || e)));
+        });
+    });
+  }
+
+  /**
+   * 编辑发布详情 —— 对标网页版 Releases 页的「编辑发布」。
+   *
+   * 网页能改的这里都给：标签、目标分支、发布标题、说明（带 Markdown 预览）、
+   * 预发布、设为最新版、草稿是否现在发布。全部走 PATCH release 一个接口。
+   *
+   * 附件不在这张表里 —— 长按菜单另给了「上传 APK 附件 / 删除附件」，
+   * 走的是 uploads.github.com 的二进制通道，是另一件事，混进来只会让
+   * 一个「保存」按钮同时干两种慢操作。
+   */
+  function editRelease(repo, rel) {
+    if (!window.Session.isLogin) return UI.toast(window.I18n.t('请先登录'));
+
+    var isDraft = !!rel.draft;
+    /* 草稿和预发布都不参与 latest 判定（GitHub 也不允许），
+       给它们显示这个勾只会让人白勾一次 */
+    var canLatest = !isDraft && !rel.prerelease;
+    var latestInit = false, latestBox = null;
+
+    var body =
+      '<div class="field"><label>' + window.I18n.t('标签版本') + ' <span style="color:var(--danger)">*</span></label>' +
+      UI.input({ id: 'er-tag', mono: 1, value: rel.tag_name || '', autocomplete: 'off' }) +
+      '<div class="hint">' + window.I18n.t("可以直接改成别的标签；填一个不存在的标签，会基于下面的目标分支现建一个。") + '</div>' +
+      '<div id="er-tagsel"></div></div>' +
+      '<div class="field"><label>' + window.I18n.t('目标分支') + '</label>' +
+      UI.input({ id: 'er-branch', mono: 1, value: rel.target_commitish || repo.default_branch || 'main',
+        autocomplete: 'off' }) +
+      '<div class="hint">' + window.I18n.t("只在标签还不存在、需要新建标签时起作用。") + '</div></div>' +
+      '<div class="field"><label>' + window.I18n.t('发布标题') + '</label>' +
+      UI.input({ id: 'er-name', value: rel.name || '', placeholder: rel.tag_name || '' }) + '</div>' +
+      '<div class="field"><label class="rowflex" style="justify-content:space-between">' +
+      '<span>' + window.I18n.t('说明') + '</span>' +
+      '<button class="btn sm" id="er-prev" type="button">' + window.I18n.t('预览') + '</button></label>' +
+      '<textarea class="textarea mono" id="er-body" rows="10" placeholder="' + window.I18n.t('本次更新内容…支持 Markdown') + '">' + U.esc(rel.body || '') + '</textarea>' +
+      '<div id="er-prevbox" class="md" style="display:none;border:1px solid var(--border-muted);border-radius:8px;padding:10px"></div></div>' +
+      '<div class="field"><label>' + window.I18n.t('选项') + '</label>' +
+      '<label class="rowflex" style="gap:8px;padding:8px 0"><input type="checkbox" id="er-pre" style="width:16px;height:16px"' + (rel.prerelease ? ' checked' : '') + '>' +
+      window.I18n.t("<span>标记为预发布版本</span></label>") +
+      (canLatest
+        ? '<label class="rowflex" style="gap:8px;padding:8px 0"><input type="checkbox" id="er-latest" style="width:16px;height:16px" disabled>' +
+          window.I18n.t("<span>设为最新版本（latest）</span></label>")
+        : '') +
+      (isDraft
+        ? '<label class="rowflex" style="gap:8px;padding:8px 0"><input type="checkbox" id="er-draft" style="width:16px;height:16px" checked>' +
+          window.I18n.t("<span>保持草稿（取消勾选＝立即发布）</span></label>")
+        : '') +
+      '</div>';
+
+    UI.sheet({
+      title: window.I18n.t('编辑发布详情'),
+      icon: 'pencil',
+      full: true,
+      body: body,
+      foot: UI.sheetFoot({ ok: window.I18n.t('保存') }),
+      onMount: function () {
+        var root = document.getElementById('sheet-root');
+        var q = function (sel) { return root.querySelector(sel); };
+        var tagEl = q('#er-tag'), branchEl = q('#er-branch'), nameEl = q('#er-name');
+        var bodyTa = q('#er-body'), preEl = q('#er-pre'), draftEl = q('#er-draft');
+        latestBox = q('#er-latest');
+
+        /* 已有标签下拉：改标签最常见的是「发错了 tag，挪到正确的那条」，
+           手打容易打错，能挑就让人挑。拉不到就不显示，不影响手填。 */
+        window.API.get('/repos/' + repo.full_name + '/tags', { per_page: 100 }, { cache: 60000 })
+          .then(function (r) {
+            var tags = (r.data || []).map(function (t) { return t.name; });
+            var holder = q('#er-tagsel');
+            if (!holder || !tags.length) return;
+            holder.innerHTML = '<select class="input mono" id="er-tagexist" style="margin-top:6px">' +
+              '<option value="">' + window.I18n.t('或从已有标签中选择') + '</option>' +
+              tags.map(function (t) { return '<option value="' + U.esc(t) + '">' + U.esc(t) + '</option>'; }).join('') +
+              '</select>';
+            q('#er-tagexist').onchange = function () { if (this.value) tagEl.value = this.value; };
+          }).catch(function () { });
+
+        /* 当前 latest 是谁：勾选框的初始状态要跟事实一致，
+           否则「保存」会把别处刚设的最新版顶掉 */
+        if (latestBox) {
+          window.API.get('/repos/' + repo.full_name + '/releases/latest', null, { cache: 60000 })
+            .then(function (r) { latestInit = !!(r && r.data && r.data.id === rel.id); })
+            .catch(function () { latestInit = false; })
+            .then(function () {
+              var box = q('#er-latest');
+              if (!box) return;
+              box.disabled = false;
+              box.checked = latestInit;
+            });
+        }
+
+        /* 勾了预发布就不能再当 latest —— 与 GitHub 的规则保持一致，
+           先禁用，别让人勾完再吃一个 422 */
+        if (preEl && latestBox) {
+          preEl.onchange = function () {
+            if (preEl.checked) { latestBox.checked = false; latestBox.disabled = true; }
+            else latestBox.disabled = false;
+          };
+        }
+
+        var prevOn = false;
+        var prevBtn = q('#er-prev');
+        if (prevBtn) prevBtn.onclick = function () {
+          var pv = q('#er-prevbox');
+          prevOn = !prevOn;
+          if (prevOn) {
+            var html = '';
+            try {
+              html = (window.MD && window.MD.render)
+                ? window.MD.render(bodyTa.value || '', { repo: repo.full_name, ref: (tagEl.value || rel.tag_name) })
+                : U.esc(bodyTa.value || '');
+            } catch (e) { html = U.esc(bodyTa.value || ''); }
+            pv.innerHTML = html || '<span class="muted">' + window.I18n.t('（空）') + '</span>';
+            pv.style.display = '';
+            bodyTa.style.display = 'none';
+            prevBtn.textContent = window.I18n.t('编辑');
+          } else {
+            pv.style.display = 'none';
+            bodyTa.style.display = '';
+            prevBtn.textContent = window.I18n.t('预览');
+          }
+        };
+
+        q('[data-no]').onclick = function () { UI.closeSheet(); };
+
+        q('[data-yes]').onclick = function () {
+          var tag = (tagEl.value || '').trim();
+          if (!tag) return UI.toast(window.I18n.t("请填写标签版本"));
+          var pre = !!(preEl && preEl.checked);
+          var draft = isDraft && draftEl ? !!draftEl.checked : false;
+
+          /* 表单语义是「保存我看到的样子」：看得见的字段显式送一遍。
+             draft 只在原本就是草稿时才送 —— 已发布的版本不送这个字段，
+             免得把「发布」翻回「草稿」。 */
+          var patch = {
+            tag_name: tag,
+            target_commitish: (branchEl.value || '').trim() || repo.default_branch || 'main',
+            name: (nameEl.value || '').trim() || tag,
+            body: bodyTa.value || '',
+            prerelease: pre
+          };
+          if (isDraft) patch.draft = draft;
+          /* make_latest 只在用户真的动过这个勾时才送：
+             随手送 'false' 会把别处刚设的最新版打掉 */
+          if (latestBox && !latestBox.disabled && !pre && (!isDraft || !draft) &&
+              latestBox.checked !== latestInit) {
+            patch.make_latest = latestBox.checked ? 'true' : 'false';
+          }
+
+          UI.loading(true);
+          window.API.patch('/repos/' + repo.full_name + '/releases/' + rel.id, patch)
+            .then(function (r) {
+              UI.loading(false);
+              var d = (r && r.data) || {};
+              /* 先就地改本地对象，整页重绘前界面就是对的 */
+              rel.tag_name = d.tag_name || tag;
+              rel.name = d.name || '';
+              rel.body = d.body !== undefined ? d.body : patch.body;
+              rel.prerelease = !!d.prerelease;
+              rel.draft = !!d.draft;
+              rel.target_commitish = d.target_commitish || patch.target_commitish;
+              if (d.published_at) rel.published_at = d.published_at;
+              UI.closeSheet();
+              UI.toast(rel.draft ? window.I18n.t("已保存为草稿") : window.I18n.t("发布详情已更新"));
+              /* releases 列表、latest、tags 三处都吃缓存，全清掉再重画 */
+              try { window.API.clearCache('/repos/' + repo.full_name + '/releases'); } catch (e) { }
+              try { window.API.clearCache('/repos/' + repo.full_name + '/tags'); } catch (e) { }
+              try { window.App.invalidate('/' + repo.full_name); } catch (e) { }
+              window.Router.reload();
+            })
+            .catch(function (e) {
+              UI.loading(false);
+              UI.toast(window.I18n.t('保存失败：') + (e.status === 422
+                ? window.I18n.t("标签已被占用或字段无效")
+                : (e.status === 404 || e.status === 403)
+                  ? window.I18n.t("需要仓库写权限")
+                  : (e.message || e)));
+            });
+        };
+      }
+    });
+  }
+
+  /** 删除发布的某个附件：列出所有附件供选择 → 确认 → DELETE asset。
+   *  误删了附件不影响发布本身，重新上传即可，所以不需要二次确认之外的保护。 */
+  function delAssetRel(repo, rel, el) {
+    if (!rel.assets || !rel.assets.length) return UI.toast(window.I18n.t("该发布暂无附件"));
+    var items = rel.assets.map(function (a) {
+      return { icon: 'package', label: a.name + '（' + U.bytes(a.size) + '）', key: String(a.id) };
+    });
+    UI.menu(window.I18n.t('删除附件'), items).then(function (id) {
+      if (!id) return;
+      var asset = rel.assets.filter(function (a) { return String(a.id) === id; })[0];
+      if (!asset) return;
+      UI.confirm(window.I18n.t('删除附件'),
+        window.I18n.t("将从 ") + rel.tag_name + window.I18n.t(" 中删除附件「") + asset.name + '」。' +
+        window.I18n.t("发布本身不会被删除，附件删除后可重新上传。"),
+        window.I18n.t('删除'), true).then(function (ok) {
+          if (!ok) return;
+          UI.loading(true);
+          window.API.del('/repos/' + repo.full_name + '/releases/assets/' + asset.id)
+            .then(function () {
+              UI.loading(false);
+              UI.toast(window.I18n.t("已删除附件 ") + asset.name);
+              /* 从本地列表里移除这个附件，不用整页刷新 */
+              rel.assets = rel.assets.filter(function (a) { return a.id !== asset.id; });
+              window.Router.reload();
+            })
+            .catch(function (e) {
+              UI.loading(false);
+              UI.toast(window.I18n.t('删除失败：') + (e.message || e));
+            });
+        });
+    });
+  }
+
+  /** 给某条发布补传附件（漏传的 APK 就靠这个）：选文件 → 同名旧附件先删 → 原生直传。
+   *  与「创建发布」的附件上传走同一条原生二进制通道，复用同款 200MB 上限。 */
+  function upApkRel(repo, rel) {
+    if (!window.Native.canPick()) {
+      return UI.confirm(window.I18n.t('需要应用内支持'), window.I18n.t("当前环境无法选择本地文件。请安装最新版应用后重试。"), window.I18n.t('知道了')).then(function () {});
+    }
+    window.Native.pickFile('*/*').then(function (meta) {
+      if (!meta) return;
+      if (meta.size > 200 * 1024 * 1024) return UI.toast(window.I18n.t("文件过大，单个附件不超过 200MB"));
+      var olds = (rel.assets || []).filter(function (a) { return a.name === meta.name; });
+      UI.confirm(window.I18n.t("上传附件到 ") + rel.tag_name,
+        window.I18n.t("将上传「") + meta.name + '」（' + U.bytes(meta.size) + '）' +
+        (olds.length ? window.I18n.t("，并替换同名旧附件（") + U.bytes(olds[0].size) + '）' : window.I18n.t("，支持 APK / AAB / ZIP 等任意文件")) + '。',
+        window.I18n.t("上传")).then(function (go) {
+          if (!go) return;
+          UI.loading(true);
+          /* GitHub 不允许同名附件并存 —— 传之前把同名的旧附件删掉，失败才算失败 */
+          var pre = Promise.resolve();
+          olds.forEach(function (a) {
+            pre = pre.then(function () {
+              return window.API.del('/repos/' + repo.full_name + '/releases/assets/' + a.id);
+            });
+          });
+          pre.then(function () {
+            var url = 'https://uploads.github.com/repos/' + repo.full_name +
+              '/releases/' + rel.id + '/assets?name=' + encodeURIComponent(meta.name) +
+              '&label=' + encodeURIComponent(meta.name);
+            return window.Native.uploadBinary(url, meta.uri, {
+              'Authorization': 'Bearer ' + window.Session.token,
+              'Accept': 'application/vnd.github+json',
+              'X-GitHub-Api-Version': '2022-11-28',
+              'Content-Type': meta.mime || 'application/octet-stream'
+            }).then(function (res) {
+              /* 原生回执是 {status, body}：status=0 是本地异常（内存/网络），
+                 >=400 是 GitHub 拒绝 —— 都要转成失败，不然这里会把
+                 「上传失败」当成「上传完成」报喜。 */
+              if (res && (res.status === 0 || res.status >= 400)) {
+                var m = '';
+                try { m = (JSON.parse(res.body) || {}).error
+                      || (JSON.parse(res.body) || {}).message || ''; } catch (e) {
+  }
+                throw new Error(m || ('HTTP ' + res.status));
+              }
+              return res;
+            });
+          }).then(function () {
+            UI.loading(false);
+            UI.toast(window.I18n.t("附件已上传到 ") + rel.tag_name);
+            try { window.App.invalidate('/repos/' + repo.full_name + '/releases'); } catch (e) {
+  }
+            window.Router.reload();
+          }).catch(function (e) {
+            UI.loading(false);
+            UI.toast(window.I18n.t('上传失败：') + (e.status === 422 ? window.I18n.t("同名附件冲突或无权限") : e.message));
+          });
+        });
+    }).catch(function (e) {
+      if (e.message !== window.I18n.t('选择文件超时')) UI.toast(window.I18n.t("选择失败：") + e.message);
+    });
+  }
+
+  /** 删除发布： danger 确认 → DELETE → 行从列表里消失（删光了自动重画空态） */
+  function delRelease(repo, rel, el) {
+    var n = rel.assets ? rel.assets.length : 0;
+    UI.confirm(window.I18n.t("删除发布 ") + rel.tag_name,
+      window.I18n.t("将删除发布「") + (rel.name || rel.tag_name) + '」' +
+      (n ? window.I18n.t("及其 ") + n + window.I18n.t(" 个附件") : '') +
+      window.I18n.t("。git 标签会保留，但这个版本会从 Release 列表里消失，操作不可撤销。"),
+      window.I18n.t('删除'), true).then(function (ok) {
+        if (!ok) return;
+        UI.loading(true);
+        window.API.del('/repos/' + repo.full_name + '/releases/' + rel.id)
+          .then(function () {
+            UI.loading(false);
+            UI.toast(window.I18n.t('已删除 ') + rel.tag_name);
+            /* 列表里删掉这一行就够；这个 .list 空了才整页重画（画空态）。
+               详情页没有行可摘（el 为 null）—— 删完得离开，留在原地会继续
+               显示一个已经不存在的版本 */
+            if (el && el.parentNode) {
+              var list = el.parentNode;
+              list.removeChild(el);
+              if (!UI.$$('.list-row', list).length) window.Router.reload();
+            } else {
+              window.Router.go('/' + repo.full_name + '/releases');
+            }
+          })
+          .catch(function (e) {
+            UI.loading(false);
+            UI.toast(window.I18n.t('删除失败：') + (e.status === 403 ? window.I18n.t('需要仓库写权限') : e.message));
+          });
+      });
+  }
+
+  /* 发布详情页（page-detail.js）要挂同一份菜单：入口在那边顶栏，内容不另写一份 */
+  window.ReleaseMenu = {
+    open: function (repo, rel) { return relMenu(repo, rel, null); }
+  };
+
   /* ============ 发布 ============ */
   function tabReleases(repo, ctx, box) {
     var canRelease = canPush(repo);
@@ -3325,7 +3736,7 @@
       UI.$$('.list .list-row', b2root()).forEach(function (el) {
         var rel = list[Number(el.getAttribute('data-i'))];
         if (!rel) return;
-        var wasLong = UI.bindLongPress(el, function () { relMenu(rel, el); }, 550);
+        var wasLong = UI.bindLongPress(el, function () { relMenu(repo, rel, el); }, 550);
         /* 长按松手会带出一次合成 click —— 在这里吞掉，
            不然全局 data-go 委托会把「菜单背后的页面」跳走 */
         el.addEventListener('click', function (e) {
@@ -3333,384 +3744,6 @@
         });
       });
       function b2root() { return UI.$('#rlist', box) || box; }
-    }
-
-    /** 长按某个发布：查看详情 / 转正或转预览 / 上传附件 / 删除附件 / 删除发布 */
-    function relMenu(rel, el) {
-      if (!canRelease) return UI.toast(window.I18n.t("需要仓库写权限才能管理发布"));
-      var hasAssets = rel.assets && rel.assets.length > 0;
-
-      var items = [{ icon: 'eye', label: window.I18n.t("查看发布详情"), key: 'open' }];
-      /* 网页版 Releases 的铅笔（Edit release）：标签 / 标题 / 说明 / 预发布 /
-         最新版 / 草稿发布，一屏全改。长按菜单原来只有「转正」和「删除」，
-         想改说明或标题只能回网页。 */
-      items.push({ icon: 'pencil', label: window.I18n.t("编辑发布详情"), key: 'edit' });
-
-      /*
-        预发布 ↔ 正式版 互转。
-        草稿（draft）不给这一项：草稿压根没发布出去，改「是否预发布」没有
-        意义，得先发布。本 App 的创建表单里那个「保存为草稿」管的是这一步。
-      */
-      if (!rel.draft) {
-        items.push(rel.prerelease
-          ? { icon: 'check-circle-fill', label: window.I18n.t('转为正式版'), key: 'unpre' }
-          : { icon: 'alert', label: window.I18n.t('标记为预览版'), key: 'pre' });
-      }
-
-      items.push({ icon: 'upload', label: window.I18n.t("上传 APK 附件"), key: 'apk' });
-      items.push({ icon: 'x', label: window.I18n.t('删除附件') + (hasAssets ? '（' + rel.assets.length + window.I18n.t(" 个）") : window.I18n.t("（暂无附件）")), key: 'delasset', disabled: !hasAssets });
-      items.push('-');
-      items.push({ icon: 'trash', label: window.I18n.t("删除此发布"), key: 'del' });
-
-      UI.menu(rel.name || rel.tag_name, items).then(function (k) {
-        if (!k) return;
-        if (k === 'open') return window.Router.go('/' + repo.full_name + '/releases/' + rel.tag_name);
-        if (k === 'edit') return editRelease(rel);
-        if (k === 'unpre') return setPrerelease(rel, false);
-        if (k === 'pre') return setPrerelease(rel, true);
-        if (k === 'apk') return upApkRel(rel);
-        if (k === 'delasset') return delAssetRel(rel, el);
-        if (k === 'del') return delRelease(rel, el);
-      });
-    }
-
-    /**
-     * 预发布 ↔ 正式版 互转。
-     *
-     * 为什么要有它：GitHub 网页上一直能改，但本 App 的长按菜单里只有「删除」——
-     * 想把预发布转正，只能回网页去点。而这事儿在手机上尤其要紧：
-     * 预发布不会出现在仓库的「正式版」里，别处引用 latest 的地方也都拿不到它，
-     * 不转正的话，这个版本等于只能手动翻标签才能找到。
-     *
-     * 只发 prerelease 一个字段：PATCH release 是局部更新，不传的字段保持原样。
-     * 别手贱多传 name / tag_name —— 会把用户改过的标题冲掉，且不可逆。
-     */
-    function setPrerelease(rel, pre) {
-      UI.confirm(pre ? window.I18n.t('标记为预览版') : window.I18n.t('转为正式版'),
-        pre
-          ? window.I18n.t('将把 ') + rel.tag_name + window.I18n.t(" 标记为预览版。预览版不会出现在「正式版」里，需要时可再转正。")
-          : window.I18n.t('将把 ') + rel.tag_name + window.I18n.t(" 转为正式版。转正后它会出现在「正式版」里，也可以作为 latest 被引用。"),
-        pre ? window.I18n.t('标记') : window.I18n.t("转正")).then(function (ok) {
-        if (!ok) return;
-        UI.loading(true);
-        window.API.patch('/repos/' + repo.full_name + '/releases/' + rel.id, { prerelease: pre })
-          .then(function () {
-            UI.loading(false);
-            UI.toast((pre ? window.I18n.t("已标记为预览版：") : window.I18n.t("已转为正式版：")) + rel.tag_name);
-            /* 先改本地对象，整页重绘前界面就是对的 */
-            rel.prerelease = pre;
-            try { window.App.invalidate('/repos/' + repo.full_name + '/releases'); } catch (e) {
-    }
-            /* latest 那条也要失效：转正后「正式版」区块读的就是它 */
-            try { window.App.invalidate('/repos/' + repo.full_name + '/releases/latest'); } catch (e) {
-    }
-            window.Router.reload();
-          })
-          .catch(function (e) {
-            UI.loading(false);
-            UI.toast(window.I18n.t('操作失败：') + (e.status === 403 ? window.I18n.t('需要仓库写权限') : (e.message || e)));
-          });
-      });
-    }
-
-    /**
-     * 编辑发布详情 —— 对标网页版 Releases 页的「编辑发布」。
-     *
-     * 网页能改的这里都给：标签、目标分支、发布标题、说明（带 Markdown 预览）、
-     * 预发布、设为最新版、草稿是否现在发布。全部走 PATCH release 一个接口。
-     *
-     * 附件不在这张表里 —— 长按菜单另给了「上传 APK 附件 / 删除附件」，
-     * 走的是 uploads.github.com 的二进制通道，是另一件事，混进来只会让
-     * 一个「保存」按钮同时干两种慢操作。
-     */
-    function editRelease(rel) {
-      if (!window.Session.isLogin) return UI.toast(window.I18n.t('请先登录'));
-
-      var isDraft = !!rel.draft;
-      /* 草稿和预发布都不参与 latest 判定（GitHub 也不允许），
-         给它们显示这个勾只会让人白勾一次 */
-      var canLatest = !isDraft && !rel.prerelease;
-      var latestInit = false, latestBox = null;
-
-      var body =
-        '<div class="field"><label>' + window.I18n.t('标签版本') + ' <span style="color:var(--danger)">*</span></label>' +
-        UI.input({ id: 'er-tag', mono: 1, value: rel.tag_name || '', autocomplete: 'off' }) +
-        '<div class="hint">' + window.I18n.t("可以直接改成别的标签；填一个不存在的标签，会基于下面的目标分支现建一个。") + '</div>' +
-        '<div id="er-tagsel"></div></div>' +
-        '<div class="field"><label>' + window.I18n.t('目标分支') + '</label>' +
-        UI.input({ id: 'er-branch', mono: 1, value: rel.target_commitish || repo.default_branch || 'main',
-          autocomplete: 'off' }) +
-        '<div class="hint">' + window.I18n.t("只在标签还不存在、需要新建标签时起作用。") + '</div></div>' +
-        '<div class="field"><label>' + window.I18n.t('发布标题') + '</label>' +
-        UI.input({ id: 'er-name', value: rel.name || '', placeholder: rel.tag_name || '' }) + '</div>' +
-        '<div class="field"><label class="rowflex" style="justify-content:space-between">' +
-        '<span>' + window.I18n.t('说明') + '</span>' +
-        '<button class="btn sm" id="er-prev" type="button">' + window.I18n.t('预览') + '</button></label>' +
-        '<textarea class="textarea mono" id="er-body" rows="10" placeholder="' + window.I18n.t('本次更新内容…支持 Markdown') + '">' + U.esc(rel.body || '') + '</textarea>' +
-        '<div id="er-prevbox" class="md" style="display:none;border:1px solid var(--border-muted);border-radius:8px;padding:10px"></div></div>' +
-        '<div class="field"><label>' + window.I18n.t('选项') + '</label>' +
-        '<label class="rowflex" style="gap:8px;padding:8px 0"><input type="checkbox" id="er-pre" style="width:16px;height:16px"' + (rel.prerelease ? ' checked' : '') + '>' +
-        window.I18n.t("<span>标记为预发布版本</span></label>") +
-        (canLatest
-          ? '<label class="rowflex" style="gap:8px;padding:8px 0"><input type="checkbox" id="er-latest" style="width:16px;height:16px" disabled>' +
-            window.I18n.t("<span>设为最新版本（latest）</span></label>")
-          : '') +
-        (isDraft
-          ? '<label class="rowflex" style="gap:8px;padding:8px 0"><input type="checkbox" id="er-draft" style="width:16px;height:16px" checked>' +
-            window.I18n.t("<span>保持草稿（取消勾选＝立即发布）</span></label>")
-          : '') +
-        '</div>';
-
-      UI.sheet({
-        title: window.I18n.t('编辑发布详情'),
-        icon: 'pencil',
-        full: true,
-        body: body,
-        foot: UI.sheetFoot({ ok: window.I18n.t('保存') }),
-        onMount: function () {
-          var root = document.getElementById('sheet-root');
-          var q = function (sel) { return root.querySelector(sel); };
-          var tagEl = q('#er-tag'), branchEl = q('#er-branch'), nameEl = q('#er-name');
-          var bodyTa = q('#er-body'), preEl = q('#er-pre'), draftEl = q('#er-draft');
-          latestBox = q('#er-latest');
-
-          /* 已有标签下拉：改标签最常见的是「发错了 tag，挪到正确的那条」，
-             手打容易打错，能挑就让人挑。拉不到就不显示，不影响手填。 */
-          window.API.get('/repos/' + repo.full_name + '/tags', { per_page: 100 }, { cache: 60000 })
-            .then(function (r) {
-              var tags = (r.data || []).map(function (t) { return t.name; });
-              var holder = q('#er-tagsel');
-              if (!holder || !tags.length) return;
-              holder.innerHTML = '<select class="input mono" id="er-tagexist" style="margin-top:6px">' +
-                '<option value="">' + window.I18n.t('或从已有标签中选择') + '</option>' +
-                tags.map(function (t) { return '<option value="' + U.esc(t) + '">' + U.esc(t) + '</option>'; }).join('') +
-                '</select>';
-              q('#er-tagexist').onchange = function () { if (this.value) tagEl.value = this.value; };
-            }).catch(function () { });
-
-          /* 当前 latest 是谁：勾选框的初始状态要跟事实一致，
-             否则「保存」会把别处刚设的最新版顶掉 */
-          if (latestBox) {
-            window.API.get('/repos/' + repo.full_name + '/releases/latest', null, { cache: 60000 })
-              .then(function (r) { latestInit = !!(r && r.data && r.data.id === rel.id); })
-              .catch(function () { latestInit = false; })
-              .then(function () {
-                var box = q('#er-latest');
-                if (!box) return;
-                box.disabled = false;
-                box.checked = latestInit;
-              });
-          }
-
-          /* 勾了预发布就不能再当 latest —— 与 GitHub 的规则保持一致，
-             先禁用，别让人勾完再吃一个 422 */
-          if (preEl && latestBox) {
-            preEl.onchange = function () {
-              if (preEl.checked) { latestBox.checked = false; latestBox.disabled = true; }
-              else latestBox.disabled = false;
-            };
-          }
-
-          var prevOn = false;
-          var prevBtn = q('#er-prev');
-          if (prevBtn) prevBtn.onclick = function () {
-            var pv = q('#er-prevbox');
-            prevOn = !prevOn;
-            if (prevOn) {
-              var html = '';
-              try {
-                html = (window.MD && window.MD.render)
-                  ? window.MD.render(bodyTa.value || '', { repo: repo.full_name, ref: (tagEl.value || rel.tag_name) })
-                  : U.esc(bodyTa.value || '');
-              } catch (e) { html = U.esc(bodyTa.value || ''); }
-              pv.innerHTML = html || '<span class="muted">' + window.I18n.t('（空）') + '</span>';
-              pv.style.display = '';
-              bodyTa.style.display = 'none';
-              prevBtn.textContent = window.I18n.t('编辑');
-            } else {
-              pv.style.display = 'none';
-              bodyTa.style.display = '';
-              prevBtn.textContent = window.I18n.t('预览');
-            }
-          };
-
-          q('[data-no]').onclick = function () { UI.closeSheet(); };
-
-          q('[data-yes]').onclick = function () {
-            var tag = (tagEl.value || '').trim();
-            if (!tag) return UI.toast(window.I18n.t("请填写标签版本"));
-            var pre = !!(preEl && preEl.checked);
-            var draft = isDraft && draftEl ? !!draftEl.checked : false;
-
-            /* 表单语义是「保存我看到的样子」：看得见的字段显式送一遍。
-               draft 只在原本就是草稿时才送 —— 已发布的版本不送这个字段，
-               免得把「发布」翻回「草稿」。 */
-            var patch = {
-              tag_name: tag,
-              target_commitish: (branchEl.value || '').trim() || repo.default_branch || 'main',
-              name: (nameEl.value || '').trim() || tag,
-              body: bodyTa.value || '',
-              prerelease: pre
-            };
-            if (isDraft) patch.draft = draft;
-            /* make_latest 只在用户真的动过这个勾时才送：
-               随手送 'false' 会把别处刚设的最新版打掉 */
-            if (latestBox && !latestBox.disabled && !pre && (!isDraft || !draft) &&
-                latestBox.checked !== latestInit) {
-              patch.make_latest = latestBox.checked ? 'true' : 'false';
-            }
-
-            UI.loading(true);
-            window.API.patch('/repos/' + repo.full_name + '/releases/' + rel.id, patch)
-              .then(function (r) {
-                UI.loading(false);
-                var d = (r && r.data) || {};
-                /* 先就地改本地对象，整页重绘前界面就是对的 */
-                rel.tag_name = d.tag_name || tag;
-                rel.name = d.name || '';
-                rel.body = d.body !== undefined ? d.body : patch.body;
-                rel.prerelease = !!d.prerelease;
-                rel.draft = !!d.draft;
-                rel.target_commitish = d.target_commitish || patch.target_commitish;
-                if (d.published_at) rel.published_at = d.published_at;
-                UI.closeSheet();
-                UI.toast(rel.draft ? window.I18n.t("已保存为草稿") : window.I18n.t("发布详情已更新"));
-                /* releases 列表、latest、tags 三处都吃缓存，全清掉再重画 */
-                try { window.API.clearCache('/repos/' + repo.full_name + '/releases'); } catch (e) { }
-                try { window.API.clearCache('/repos/' + repo.full_name + '/tags'); } catch (e) { }
-                try { window.App.invalidate('/' + repo.full_name); } catch (e) { }
-                window.Router.reload();
-              })
-              .catch(function (e) {
-                UI.loading(false);
-                UI.toast(window.I18n.t('保存失败：') + (e.status === 422
-                  ? window.I18n.t("标签已被占用或字段无效")
-                  : (e.status === 404 || e.status === 403)
-                    ? window.I18n.t("需要仓库写权限")
-                    : (e.message || e)));
-              });
-          };
-        }
-      });
-    }
-
-    /** 删除发布的某个附件：列出所有附件供选择 → 确认 → DELETE asset。
-     *  误删了附件不影响发布本身，重新上传即可，所以不需要二次确认之外的保护。 */
-    function delAssetRel(rel, el) {
-      if (!rel.assets || !rel.assets.length) return UI.toast(window.I18n.t("该发布暂无附件"));
-      var items = rel.assets.map(function (a) {
-        return { icon: 'package', label: a.name + '（' + U.bytes(a.size) + '）', key: String(a.id) };
-      });
-      UI.menu(window.I18n.t('删除附件'), items).then(function (id) {
-        if (!id) return;
-        var asset = rel.assets.filter(function (a) { return String(a.id) === id; })[0];
-        if (!asset) return;
-        UI.confirm(window.I18n.t('删除附件'),
-          window.I18n.t("将从 ") + rel.tag_name + window.I18n.t(" 中删除附件「") + asset.name + '」。' +
-          window.I18n.t("发布本身不会被删除，附件删除后可重新上传。"),
-          window.I18n.t('删除'), true).then(function (ok) {
-            if (!ok) return;
-            UI.loading(true);
-            window.API.del('/repos/' + repo.full_name + '/releases/assets/' + asset.id)
-              .then(function () {
-                UI.loading(false);
-                UI.toast(window.I18n.t("已删除附件 ") + asset.name);
-                /* 从本地列表里移除这个附件，不用整页刷新 */
-                rel.assets = rel.assets.filter(function (a) { return a.id !== asset.id; });
-                window.Router.reload();
-              })
-              .catch(function (e) {
-                UI.loading(false);
-                UI.toast(window.I18n.t('删除失败：') + (e.message || e));
-              });
-          });
-      });
-    }
-
-    /** 给某条发布补传附件（漏传的 APK 就靠这个）：选文件 → 同名旧附件先删 → 原生直传。
-     *  与「创建发布」的附件上传走同一条原生二进制通道，复用同款 200MB 上限。 */
-    function upApkRel(rel) {
-      if (!window.Native.canPick()) {
-        return UI.confirm(window.I18n.t('需要应用内支持'), window.I18n.t("当前环境无法选择本地文件。请安装最新版应用后重试。"), window.I18n.t('知道了')).then(function () {});
-      }
-      window.Native.pickFile('*/*').then(function (meta) {
-        if (!meta) return;
-        if (meta.size > 200 * 1024 * 1024) return UI.toast(window.I18n.t("文件过大，单个附件不超过 200MB"));
-        var olds = (rel.assets || []).filter(function (a) { return a.name === meta.name; });
-        UI.confirm(window.I18n.t("上传附件到 ") + rel.tag_name,
-          window.I18n.t("将上传「") + meta.name + '」（' + U.bytes(meta.size) + '）' +
-          (olds.length ? window.I18n.t("，并替换同名旧附件（") + U.bytes(olds[0].size) + '）' : window.I18n.t("，支持 APK / AAB / ZIP 等任意文件")) + '。',
-          window.I18n.t("上传")).then(function (go) {
-            if (!go) return;
-            UI.loading(true);
-            /* GitHub 不允许同名附件并存 —— 传之前把同名的旧附件删掉，失败才算失败 */
-            var pre = Promise.resolve();
-            olds.forEach(function (a) {
-              pre = pre.then(function () {
-                return window.API.del('/repos/' + repo.full_name + '/releases/assets/' + a.id);
-              });
-            });
-            pre.then(function () {
-              var url = 'https://uploads.github.com/repos/' + repo.full_name +
-                '/releases/' + rel.id + '/assets?name=' + encodeURIComponent(meta.name) +
-                '&label=' + encodeURIComponent(meta.name);
-              return window.Native.uploadBinary(url, meta.uri, {
-                'Authorization': 'Bearer ' + window.Session.token,
-                'Accept': 'application/vnd.github+json',
-                'X-GitHub-Api-Version': '2022-11-28',
-                'Content-Type': meta.mime || 'application/octet-stream'
-              }).then(function (res) {
-                /* 原生回执是 {status, body}：status=0 是本地异常（内存/网络），
-                   >=400 是 GitHub 拒绝 —— 都要转成失败，不然这里会把
-                   「上传失败」当成「上传完成」报喜。 */
-                if (res && (res.status === 0 || res.status >= 400)) {
-                  var m = '';
-                  try { m = (JSON.parse(res.body) || {}).error
-                        || (JSON.parse(res.body) || {}).message || ''; } catch (e) {
-    }
-                  throw new Error(m || ('HTTP ' + res.status));
-                }
-                return res;
-              });
-            }).then(function () {
-              UI.loading(false);
-              UI.toast(window.I18n.t("附件已上传到 ") + rel.tag_name);
-              try { window.App.invalidate('/repos/' + repo.full_name + '/releases'); } catch (e) {
-    }
-              window.Router.reload();
-            }).catch(function (e) {
-              UI.loading(false);
-              UI.toast(window.I18n.t('上传失败：') + (e.status === 422 ? window.I18n.t("同名附件冲突或无权限") : e.message));
-            });
-          });
-      }).catch(function (e) {
-        if (e.message !== window.I18n.t('选择文件超时')) UI.toast(window.I18n.t("选择失败：") + e.message);
-      });
-    }
-
-    /** 删除发布： danger 确认 → DELETE → 行从列表里消失（删光了自动重画空态） */
-    function delRelease(rel, el) {
-      var n = rel.assets ? rel.assets.length : 0;
-      UI.confirm(window.I18n.t("删除发布 ") + rel.tag_name,
-        window.I18n.t("将删除发布「") + (rel.name || rel.tag_name) + '」' +
-        (n ? window.I18n.t("及其 ") + n + window.I18n.t(" 个附件") : '') +
-        window.I18n.t("。git 标签会保留，但这个版本会从 Release 列表里消失，操作不可撤销。"),
-        window.I18n.t('删除'), true).then(function (ok) {
-          if (!ok) return;
-          UI.loading(true);
-          window.API.del('/repos/' + repo.full_name + '/releases/' + rel.id)
-            .then(function () {
-              UI.loading(false);
-              UI.toast(window.I18n.t('已删除 ') + rel.tag_name);
-              el.remove();
-              var rl = UI.$('#rlist', box);
-              if (rl && !UI.$$('.list .list-row', rl).length) window.Router.reload();
-            })
-            .catch(function (e) {
-              UI.loading(false);
-              UI.toast(window.I18n.t('删除失败：') + (e.status === 403 ? window.I18n.t('需要仓库写权限') : e.message));
-            });
-        });
     }
 
     return window.API.get('/repos/' + repo.full_name + '/releases', { per_page: 50 }, { cache: 60000 }).then(function (r) {
