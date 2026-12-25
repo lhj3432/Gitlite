@@ -1182,7 +1182,7 @@ html[data-theme="dark"] .toast { background: #30363d; }
  */
 .stat-grid {
   display: grid; grid-template-columns: auto auto auto auto;
-  column-gap: 5px; row-gap: 1px; align-items: baseline;
+  column-gap: 5px; row-gap: 4px; align-items: baseline;
   flex: none; margin-left: auto; align-content: center;
 }
 .stat-grid > a, .stat-grid > span { display: contents; }
@@ -1196,6 +1196,10 @@ html[data-theme="dark"] .toast { background: #30363d; }
   color: var(--fg); font-size: calc(13px * var(--ui-scale, 1)); font-weight: 600;
   white-space: nowrap; text-align: left;
 }
+/* 每格上下各留 6px：11px 的字配 1.5 行高，一行只有 16px 高，手指点上去容易点空。
+   加上内边距后一行约 32px（数字 13px 略高一点，网格按最高那格算），
+   行高跟着字号走而不是写死 —— 换字号/换语言时不用再调。 */
+.stat-grid > a > span, .stat-grid > span > span, .stat-grid b { padding: 6px 0; }
 /* 第二对整体右移一点：4 列等距的话两组会粘成一片（每对 2 个网格项，第 3 项起是第二对） */
 .stat-grid > :nth-child(4n+3) { padding-left: 14px; }
 /* 格子没有自己的盒子了，按下反馈得落在子元素上 */
