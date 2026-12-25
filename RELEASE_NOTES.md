@@ -16,7 +16,7 @@
 
 **实测**（500×1084 无头，深浅两色）：面板 `cls="sheet menu"`、`484x161`，两行，第二行带 `danger`，无脚部按钮，✕ `36x36 @444,842`（面板顶 828）、标题仍居中；点第 1 行发 `{"action":"delete",…,"purgeFile":false}`、点第 2 行发 `"purgeFile":true`、点遮罩 `acts=[]`；八条路由冒烟全 `ERRS[0]`；包内前端 31 文件 0 问题。
 
-包信息：`com.githublite.app` 1.2.136 / 1002136，APK 1 247 184 字节，SHA-256 `61567688…c6fd66`，源码包 ZIP_SIZE_PLACEHOLDER，SRC_SHA256 `d4e5e565…028e04eb`。
+包信息：`com.githublite.app` 1.2.136 / 1002136，APK 1 247 184 字节，SHA-256 `61567688…c6fd66`，源码包 7 475 165，SRC_SHA256 `d4e5e565…028e04eb`。
 
 ---
 
