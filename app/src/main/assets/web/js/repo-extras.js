@@ -548,9 +548,10 @@
     sheet(isTag ? T('新建标签') : T('新建分支'), '', function (body) {
       body.innerHTML =
         '<div class="field"><label>' + (isTag ? T('标签名') : T('分支名')) + '</label>' +
-        '<input class="input mono" id="nr-name" placeholder="' + (isTag ? 'v1.0.0' : 'feature/login') + '" autocomplete="off"></div>' +
+        UI.input({ id: 'nr-name', mono: 1, autocomplete: 'off',
+          placeholder: isTag ? 'v1.0.0' : 'feature/login' }) + '</div>' +
         '<div class="field"><label>' + T('从哪个引用开始') + '</label>' +
-        '<input class="input mono" id="nr-from" value="' + esc(repo.default_branch || 'main') + '" autocomplete="off">' +
+        UI.input({ id: 'nr-from', mono: 1, value: repo.default_branch || 'main', autocomplete: 'off' }) +
         '<div class="hint">' + T('可以是分支名、标签名或提交 SHA；留空表示默认分支。') + '</div></div>' +
         '<button class="btn primary block mt12" id="nr-go">' + T('创建') + '</button>';
 

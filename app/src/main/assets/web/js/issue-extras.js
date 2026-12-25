@@ -110,7 +110,7 @@
     UI.sheet({
       title: t('编辑议题'), full: true,
       body: '<div class="field"><label>' + t('标题') + '</label>' +
-        '<input class="input" id="ie-t" value="' + U.esc(it.title) + '"></div>' +
+        UI.input({ id: 'ie-t', value: it.title }) + '</div>' +
         '<div class="field"><label>' + t('正文（Markdown）') + '</label>' +
         '<textarea class="textarea" id="ie-b" style="min-height:220px">' + U.esc(it.body || '') + '</textarea></div>',
       foot: '<button class="btn" data-no>取消</button><button class="btn primary" data-yes>保存</button>',
@@ -334,7 +334,7 @@
     UI.sheet({
       title: t('转移议题'),
       body: '<div class="field"><label>' + t('目标仓库（owner/repo）') + '</label>' +
-        '<input class="input" id="ie-tr" placeholder="owner/repo"></div>' +
+        UI.input({ id: 'ie-tr', placeholder: 'owner/repo' }) + '</div>' +
         '<div class="muted tiny">' + t('转移后原议题会留下一条指向新位置的记录，评论与标签一并过去。需要目标仓库的写权限。') + '</div>',
       foot: '<button class="btn" data-no>取消</button><button class="btn primary" data-yes>转移</button>',
       onMount: function () {
@@ -394,7 +394,7 @@
     var root = document.getElementById('sheet-root');
     UI.sheet({
       title: t('从评论新建议题'), full: true,
-      body: '<div class="field"><label>' + t('标题') + '</label><input class="input" id="ie-ft" value="' + U.esc(title) + '"></div>' +
+      body: '<div class="field"><label>' + t('标题') + '</label>' + UI.input({ id: 'ie-ft', value: title }) + '</div>' +
         '<div class="field"><label>' + t('正文') + '</label><textarea class="textarea" id="ie-fb" style="min-height:200px">' +
         U.esc(quote + '\n\n' + t('来自') + ' ' + (who ? '@' + who + ' ' : '') + t('在') + ' #' + n + t(' 的评论：') + ' https://github.com/' + full + '/issues/' + n) +
         '</textarea></div>',
@@ -498,7 +498,7 @@
       UI.sheet({
         title: title,
         body: '<div class="field"><label>' + t('议题编号（纯数字，或 #12）') + '</label>' +
-          '<input class="input" id="ie-num" inputmode="numeric" placeholder="12"></div>',
+          UI.input({ id: 'ie-num', inputmode: 'numeric', placeholder: '12' }) + '</div>',
         foot: '<button class="btn" data-no>取消</button><button class="btn primary" data-yes>确定</button>',
         onMount: function () {
           root.querySelector('[data-no]').onclick = function () { UI.closeSheet(); resolve(null); };

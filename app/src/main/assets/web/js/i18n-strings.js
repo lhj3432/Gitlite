@@ -182,6 +182,7 @@
     "我的组织": "My Organizations",
     "我的通知": "My Notifications",
     "我的粉丝": "Followers",
+    "搜索仓库、用户、代码…": "Search repositories, users, code…",
     "我的关注": "Following",
     "编辑资料（网页端）": "Edit profile (web)",
     "通道测速缓存": "Speed-test cache",

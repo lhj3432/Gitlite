@@ -342,7 +342,9 @@
         var decided = false;
         var body =
           (opt.desc ? '<p class="muted tiny" style="margin:0 0 10px">' + U.esc(opt.desc) + '</p>' : '') +
-          '<div class="field"><input class="input" id="pv" type="' + (opt.type || 'text') + '" value="' + U.esc(opt.value || '') + '" placeholder="' + U.esc(opt.placeholder || '') + '"' + (opt.multiline ? '' : '') + '></div>';
+          '<div class="field">' + UI.input({
+            id: 'pv', type: opt.type || 'text', value: opt.value || '', placeholder: opt.placeholder || ''
+          }) + '</div>';
         UI.sheet({
           title: title, body: body,
           foot: '<button class="btn" data-no>取消</button><button class="btn primary" data-yes>' + U.esc(opt.ok || window.I18n.t('确定')) + '</button>',
@@ -472,6 +474,100 @@
       }).join('') + '</div>';
     },
 
+    /* ---------- 输入框 / 搜索框：全 App 唯一出口 ---------- */
+    /**
+     * 单行输入框。
+     *
+     * 这个 App 里「一行文字」的输入以前是各页面手写 markup：`<input class="input"
+     * id="…" value="' + U.esc(…) + '" …>`，属性顺序、要不要 autocomplete、
+     * 有没有 spellcheck 全靠写的人记得 —— 同一件事在 60 多个地方抄。
+     * 现在统一从这里出，调用方只描述「要什么」，属性拼装和转义都在一处。
+     *
+     *   UI.input({ id:'ef-msg', value: msg, placeholder: 'Describe', attrs:'readonly' })
+     *   UI.input({ id:'er-tag', mono:1, value: rel.tag_name, autocomplete:'off' })
+     *
+     * 说明：
+     *   · value / placeholder 一律走 U.esc —— 调用方不要再自己 esc 一遍
+     *   · 没传 autocomplete 就**不输出**该属性（保持各表单原有行为）
+     *   · 少见的属性（readonly / disabled / spellcheck / style…）走 attrs 原样拼
+     */
+    input: function (o) {
+      o = o || {};
+      var a = ['class="input' + (o.mono ? ' mono' : '') + '"'];
+      if (o.id !== undefined && o.id !== null && o.id !== '') a.push('id="' + U.esc(String(o.id)) + '"');
+      if (o.type) a.push('type="' + U.esc(String(o.type)) + '"');
+      if (o.value !== undefined && o.value !== null) a.push('value="' + U.esc(String(o.value)) + '"');
+      if (o.placeholder !== undefined && o.placeholder !== null) a.push('placeholder="' + U.esc(String(o.placeholder)) + '"');
+      if (o.maxlength) a.push('maxlength="' + o.maxlength + '"');
+      if (o.inputmode) a.push('inputmode="' + U.esc(String(o.inputmode)) + '"');
+      if (o.autocapitalize) a.push('autocapitalize="' + U.esc(String(o.autocapitalize)) + '"');
+      if (o.autocorrect) a.push('autocorrect="' + U.esc(String(o.autocorrect)) + '"');
+      if (o.autocomplete) a.push('autocomplete="' + U.esc(String(o.autocomplete)) + '"');
+      if (o.readonly) a.push('readonly');
+      if (o.disabled) a.push('disabled');
+      if (o.attrs) a.push(o.attrs);
+      return '<input ' + a.join(' ') + '>';
+    },
+
+    /**
+     * 搜索 / 筛选框：放大镜 + 输入 + 清除按钮，一整块。
+     *
+     * 五个页面（搜索、仓库列表、Star 列表、分支选择、面板内置）以前各写一遍
+     * 同样的三段 markup，连图标的字号都要各调一次。现在只有这一份：
+     *
+     *   UI.searchBox({ id:'rf', placeholder:'筛选仓库…', value: q })
+     *   …插进页面后：UI.onSearch(host, 'rf', { input: fn, clear: fn })
+     *
+     * 清除按钮的 id 默认是 `<id>c`，要沿用老 id 就传 clearId。
+     * 输入框不带 class="input" —— `.search-input input` 那组样式是另一套（无边框、
+     * 无内边距），叠上 .input 会被撑成一圈框。
+     */
+    searchBox: function (o) {
+      o = o || {};
+      var id = o.id || 'q';
+      var cid = o.clearId || (id + 'c');
+      return '<div class="search-input">' + window.icon(o.icon || 'search', o.size || 17) +
+        UI.input({ id: id, value: o.value, placeholder: o.placeholder, type: o.type,
+          autocomplete: 'off', attrs: o.inputAttrs }) +
+        (o.clear === false ? '' :
+          '<button class="clear" id="' + cid + '"' + (o.value ? '' : ' hidden') + '>' +
+          window.icon('x-circle-fill', 17) + '</button>') + '</div>';
+    },
+
+    /**
+     * 给 UI.searchBox 出来的那块接线：输入 → input 回调，回车 → enter，
+     * 点清除 → 清空后回调 clear（没给 clear 就当成「清空再按输入处理」）。
+     * 同时负责清除按钮的显隐 —— 这条以前每个调用点都自己写。
+     *
+     * 返回 { el, value(), sync() }。
+     */
+    onSearch: function (scope, id, cfg) {
+      cfg = cfg || {};
+      var el = UI.$('#' + id, scope);
+      if (!el) return null;
+      var cid = cfg.clearId || (id + 'c');
+      var clr = UI.$('#' + cid, scope);
+      var api = {
+        el: el,
+        value: function () { return String(el.value || '').trim(); },
+        sync: function () { if (clr) clr.hidden = !String(el.value || '').length; }
+      };
+      el.addEventListener('input', function () {
+        api.sync();
+        if (cfg.input) cfg.input(api.value());
+      });
+      if (cfg.enter) el.addEventListener('keydown', function (e) { if (e.key === 'Enter') cfg.enter(api.value()); });
+      if (clr) clr.onclick = function () {
+        el.value = '';
+        api.sync();
+        if (cfg.clear) cfg.clear(el);
+        else if (cfg.input) cfg.input('');
+        try { el.focus(); } catch (e) { }
+      };
+      api.sync();
+      return api;
+    },
+
     /* ---------- 统一的「列表面板」 ---------- */
     /**
      * 「我名下」那些页长得是同一件事：上面一排筛选（分段 / 搜索），下面一列条目，
@@ -506,10 +602,7 @@
       }
       if (hasSearch) {
         html += '<div style="padding:' + (hasSeg ? '0' : '10px') + ' 12px 10px">' +
-          '<div class="search-input">' + window.icon('search', 17) +
-          '<input id="' + id + 'q" placeholder="' + U.esc(cfg.search) + '" autocomplete="off" spellcheck="false">' +
-          '<button class="clear" id="' + id + 'qc" hidden>' + window.icon('x-circle-fill', 17) + '</button>' +
-          '</div></div>';
+          UI.searchBox({ id: id + 'q', placeholder: cfg.search }) + '</div>';
       }
       html += '<div id="' + id + 'list">' + UI.skeleton(cfg.skeleton || 4) + '</div>';
       host.innerHTML = html;
@@ -519,6 +612,7 @@
         segEl: hasSeg ? UI.$('#' + id + 'seg', host) : null,
         state: null,
         queryEl: hasSearch ? UI.$('#' + id + 'q', host) : null,
+        search: null,
         onSeg: null,
         /** 当前关键词（小写、去空白） */
         keyword: function () { return api.queryEl ? String(api.queryEl.value || '').trim().toLowerCase() : ''; },
@@ -526,8 +620,7 @@
         filter: function () {
           if (!hasSearch) return;
           UI.filterRows(api.body, api.keyword(), cfg.tip || window.I18n.t("没有匹配的条目"));
-          var clr = UI.$('#' + id + 'qc', host);
-          if (clr) clr.hidden = !api.keyword();
+          if (api.search) api.search.sync();
         }
       };
 
@@ -542,9 +635,7 @@
         });
       }
       if (hasSearch) {
-        api.queryEl.addEventListener('input', api.filter);
-        var clr = UI.$('#' + id + 'qc', host);
-        clr.onclick = function () { api.queryEl.value = ''; api.filter(); api.queryEl.focus(); };
+        api.search = UI.onSearch(host, id + 'q', { input: function () { api.filter(); } });
       }
       return api;
     },

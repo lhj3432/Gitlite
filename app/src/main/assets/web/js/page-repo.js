@@ -1433,17 +1433,19 @@
 
     var body = (isMove
       ? '<div class="field"><label>' + window.I18n.t('新路径') + ' <span style="color:var(--danger)">*</span></label>' +
-        '<input class="input mono" id="mv-path" value="' + U.esc(fpath) + '" autocomplete="off">' +
+        UI.input({ id: 'mv-path', mono: 1, value: fpath, autocomplete: 'off' }) +
         '<div class="hint">' + window.I18n.t("相对仓库根目录的完整路径，如 docs/img/logo.png；中间不存在的目录会一并建出来。") + '</div></div>'
       : '<div class="field"><label>' + window.I18n.t('新名称') + ' <span style="color:var(--danger)">*</span></label>' +
-        '<input class="input mono" id="mv-name" value="' + U.esc(base) + '" autocomplete="off">' +
+        UI.input({ id: 'mv-name', mono: 1, value: base, autocomplete: 'off' }) +
         '<div class="hint">' + (isDir
           ? window.I18n.t("只改名称，文件夹里的内容整体搬过去；不能含斜杠。")
           : window.I18n.t("只改名称，不改所在目录；改扩展名会让文件按另一种类型打开，请留意。")) + '</div></div>')
       + (isDir ? '<div class="hint" style="padding:0 12px 8px;color:var(--fg-muted)">' +
           window.I18n.t("内容较多时会一次提交全部文件，可能等几秒。") + '</div>' : '')
       + '<div class="field"><label>' + window.I18n.t('提交说明') + '</label>' +
-        '<input class="input" id="mv-msg" value="' + U.esc((isMove ? window.I18n.t('移动 ') : window.I18n.t('重命名 ')) + base + (isMove ? window.I18n.t(' 到 ') + fpath : '')) + '"></div>';
+        UI.input({ id: 'mv-msg',
+          value: (isMove ? window.I18n.t('移动 ') : window.I18n.t('重命名 ')) + base +
+            (isMove ? window.I18n.t(' 到 ') + fpath : '') }) + '</div>';
 
     UI.sheet({
       title: title, icon: isMove ? 'file-directory-fill' : 'pencil', body: body,
@@ -1615,7 +1617,7 @@
       '<button data-k="zip">下载 ZIP</button>' +
       '</div>' +
       '<div class="clone-row">' +
-      '<input class="input" id="clone-input" type="text" readonly spellcheck="false" autocomplete="off">' +
+      UI.input({ id: 'clone-input', type: 'text', autocomplete: 'off', attrs: 'readonly spellcheck="false"' }) +
       '</div>' +
       '<div class="clone-tip" id="clone-tip">点击输入框可全选地址，长按可复制。</div>' +
       '</div></div>';
@@ -1771,8 +1773,7 @@
           [{ key: 'branches', label: segLabel('branches', window.I18n.t('分支')) },
            { key: 'tags', label: segLabel('tags', window.I18n.t('标签 / 版本')) }], 'branches') + '</div>' +
         '<div class="search-bar" style="position:static;border:0;padding:8px 0">' +
-        '<div class="search-input">' + window.icon('search', 15) +
-        '<input id="refq" type="search" placeholder="' + window.I18n.t("搜索分支名") + '" autocomplete="off" style="flex:1;min-width:0;border:0;background:none;outline:none;font-size:15px;color:var(--fg);font-family:inherit"></div></div>' +
+        UI.searchBox({ id: 'refq', type: 'search', size: 15, placeholder: window.I18n.t("搜索分支名") }) + '</div>' +
         '<div id="reflist">' + '<div class="ref-loading"><div class="spinner"></div><span>正在加载…</span></div>' + '</div>' +
         '<button class="btn block mt8" id="refmanual">手动输入分支名 / 标签名 / 提交号</button>' +
         '</div>',
@@ -1824,7 +1825,9 @@
 
         /* 输入即过滤（本地过滤已加载的）。不加防抖：这里最多几百条，
            每次按键重画一遍列表的开销肉眼看不见，加了反而有输入延迟感。 */
-        input.oninput = function () { st.q = input.value; paint(); };
+        /* 输入 / 回车 / 清除都交给 UI.onSearch —— 搜索框里那个 ✕ 以前没有，
+           这一段 markup 手写时压根没做清除（其它四处都有，就这里缺）。 */
+        UI.onSearch(body, 'refq', { input: function () { st.q = input.value; paint(); } });
 
         UI.$('#refmanual', body).onclick = function () {
           UI.prompt(window.I18n.t("查看指定的分支 / 标签 / 提交"), {
@@ -2392,7 +2395,7 @@
     UI.sheet({
       title: I.t('搜索议题'), full: true,
       body: '<div class="field"><label>' + I.t('关键词 / GitHub 搜索语法') + '</label>' +
-        '<input class="input" id="isq" value="' + U.esc(preset || '') + '" placeholder="crash label:bug in:title"></div>' +
+        UI.input({ id: 'isq', value: preset || '', placeholder: 'crash label:bug in:title' }) + '</div>' +
         '<div class="chips" style="padding:4px 0 10px">' + quick.map(function (o) {
           return '<span class="chip" data-q="' + U.esc(o.k) + '">' + U.esc(o.n) + '</span>';
         }).join('') + '</div>' +
@@ -3262,9 +3265,12 @@
           '<option value="true"' + (dflt === 'true' ? ' selected' : '') + '>是</option>' +
           '<option value="false"' + (dflt === 'false' ? ' selected' : '') + '>否</option></select>';
       } else {
-        ctl = '<input class="input" id="' + id + '" type="' + (it.type === 'number' ? 'number' : 'text') +
-          '" value="' + U.esc(it.default || '') + '"' +
-          (it.type === 'environment' ? ' placeholder="' + window.I18n.t("环境名，如 production") + '"' : '') + '>';
+        ctl = UI.input({
+          id: id,
+          type: it.type === 'number' ? 'number' : 'text',
+          value: it.default || '',
+          placeholder: it.type === 'environment' ? window.I18n.t("环境名，如 production") : undefined
+        });
       }
       return '<div class="field"><label>' + U.esc(it.name) +
         (it.required ? ' <b style="color:var(--danger)">*</b>' : '') + '</label>' + ctl + hint +
@@ -3415,14 +3421,15 @@
 
       var body =
         '<div class="field"><label>' + window.I18n.t('标签版本') + ' <span style="color:var(--danger)">*</span></label>' +
-        '<input class="input mono" id="er-tag" value="' + U.esc(rel.tag_name || '') + '" autocomplete="off">' +
+        UI.input({ id: 'er-tag', mono: 1, value: rel.tag_name || '', autocomplete: 'off' }) +
         '<div class="hint">' + window.I18n.t("可以直接改成别的标签；填一个不存在的标签，会基于下面的目标分支现建一个。") + '</div>' +
         '<div id="er-tagsel"></div></div>' +
         '<div class="field"><label>' + window.I18n.t('目标分支') + '</label>' +
-        '<input class="input mono" id="er-branch" value="' + U.esc(rel.target_commitish || repo.default_branch || 'main') + '" autocomplete="off">' +
+        UI.input({ id: 'er-branch', mono: 1, value: rel.target_commitish || repo.default_branch || 'main',
+          autocomplete: 'off' }) +
         '<div class="hint">' + window.I18n.t("只在标签还不存在、需要新建标签时起作用。") + '</div></div>' +
         '<div class="field"><label>' + window.I18n.t('发布标题') + '</label>' +
-        '<input class="input" id="er-name" value="' + U.esc(rel.name || '') + '" placeholder="' + U.esc(rel.tag_name || '') + '"></div>' +
+        UI.input({ id: 'er-name', value: rel.name || '', placeholder: rel.tag_name || '' }) + '</div>' +
         '<div class="field"><label class="rowflex" style="justify-content:space-between">' +
         '<span>' + window.I18n.t('说明') + '</span>' +
         '<button class="btn sm" id="er-prev" type="button">' + window.I18n.t('预览') + '</button></label>' +
@@ -3728,12 +3735,12 @@
 
     var body =
       '<div class="field"><label>标签版本 <span style="color:var(--danger)">*</span></label>' +
-      '<input class="input mono" id="rl-tag" placeholder="v1.0.0" autocomplete="off">' +
+      UI.input({ id: 'rl-tag', mono: 1, placeholder: 'v1.0.0', autocomplete: 'off' }) +
       '<div class="hint">如果标签不存在，会自动基于目标分支创建。</div></div>' +
       '<div class="field"><label>目标分支</label>' +
-      '<input class="input mono" id="rl-branch" value="' + U.esc(repo.default_branch || 'main') + '" autocomplete="off"></div>' +
+      UI.input({ id: 'rl-branch', mono: 1, value: repo.default_branch || 'main', autocomplete: 'off' }) + '</div>' +
       '<div class="field"><label>发布标题</label>' +
-      '<input class="input" id="rl-name" placeholder="' + window.I18n.t("留空则使用标签名") + '"></div>' +
+      UI.input({ id: 'rl-name', placeholder: window.I18n.t("留空则使用标签名") }) + '</div>' +
       '<div class="field"><label>说明</label>' +
       '<textarea class="textarea" id="rl-body" rows="5" placeholder="' + window.I18n.t("本次更新内容…") + '"></textarea></div>' +
       '<div class="field"><label>附加文件（APK 等）</label>' +
@@ -3945,8 +3952,9 @@
     var body =
       '<div class="field"><label>文件路径' + (isNew ? ' <span style="color:var(--danger)">*</span>' : '') + '</label>' +
       (isNew
-        ? '<input class="input mono" id="ef-path" value="' + U.esc(path) + '" placeholder="例如 docs/guide.md" spellcheck="false">'
-        : '<input class="input mono" id="ef-path" value="' + U.esc(path) + '" readonly>' +
+        ? UI.input({ id: 'ef-path', mono: 1, value: path, placeholder: '例如 docs/guide.md',
+              attrs: 'spellcheck="false"' })
+        : UI.input({ id: 'ef-path', mono: 1, value: path, attrs: 'readonly' }) +
           '<div class="hint">要改文件名请用/web 端的重命名，或直接新建到新路径。</div>') +
       '</div>' +
       '<div class="field"><label>提交到分支</label>' + branchSelectHtml('ef-branch', branches, ref) +
@@ -3962,7 +3970,7 @@
       '</div>' +
       '<div class="hint" id="ef-stat"></div></div>' +
       '<div class="field"><label>提交信息 <span style="color:var(--danger)">*</span></label>' +
-      '<input class="input" id="ef-msg" placeholder="' + U.esc(isNew ? 'Create ' + name : 'Update ' + name) + '"></div>' +
+      UI.input({ id: 'ef-msg', placeholder: isNew ? 'Create ' + name : 'Update ' + name }) + '</div>' +
       '<div class="muted tiny">提交后会立即写入该分支。若改动涉及多个文件，建议在网页端一起处理。</div>';
 
     UI.sheet({
@@ -4258,7 +4266,7 @@
           branchSelectHtml('ie-branch', branches, ref) +
           '<div class="hint">' + window.I18n.t('换成本仓库其他分支就能把改动提交过去；当前分支以外的分支需要有写权限。') + '</div></div>' +
         '<div class="field"><label>' + window.I18n.t('提交信息') + ' <span style="color:var(--danger)">*</span></label>' +
-          '<input class="input" id="ie-msg" placeholder="' + U.esc('Update ' + name) + '"></div>' +
+          UI.input({ id: 'ie-msg', placeholder: 'Update ' + name }) + '</div>' +
         '<div class="rowflex" style="justify-content:flex-end;gap:8px;margin-bottom:6px">' +
           '<button class="btn sm" id="ie-wrap"></button>' +
           '<button class="btn sm" id="ie-cancel">' + window.I18n.t('取消') + '</button>' +
@@ -4376,11 +4384,11 @@
       '<div class="hint">单个文件不超过 25MB；选文件夹会连同子目录一起上传，整批合成一个提交。</div>' +
       '</div></div>' +
       '<div class="field"><label>上传到目录</label>' +
-      '<input class="input mono" id="uf-dir" value="' + U.esc(dirpath || '') + '" placeholder="留空则上传到仓库根目录"></div>' +
+      UI.input({ id: 'uf-dir', mono: 1, value: dirpath || '', placeholder: '留空则上传到仓库根目录' }) + '</div>' +
       '<div class="field"><label>提交信息 <span style="color:var(--danger)">*</span></label>' +
-      '<input class="input" id="uf-msg" placeholder="Add files via upload"></div>' +
+      UI.input({ id: 'uf-msg', placeholder: 'Add files via upload' }) + '</div>' +
       '<div class="field"><label>分支</label>' +
-      '<input class="input mono" id="uf-branch" value="' + U.esc(ref || repo.default_branch) + '"></div>' +
+      UI.input({ id: 'uf-branch', mono: 1, value: ref || repo.default_branch }) + '</div>' +
       /* 上传进度。以前整段时间只有一个转圈的 indeterminate 条，
          文件一多用户完全不知道进行到哪了 —— 「慢」里有一半是这个造成的。
          现在明确写出「第几个 / 共几个 + 百分比」。 */
@@ -5406,9 +5414,9 @@
     UI.sheet({
       title: isNew ? window.I18n.t("新建里程碑") : window.I18n.t("编辑里程碑"),
       body: '<div class="field"><label>标题 <span style="color:var(--danger)">*</span></label>' +
-        '<input class="input" id="ms-t" value="' + U.esc(edit ? edit.title : '') + '" placeholder="例如 v1.2.0"></div>' +
+        UI.input({ id: 'ms-t', value: edit ? edit.title : '', placeholder: '例如 v1.2.0' }) + '</div>' +
         '<div class="field"><label>截止日期</label>' +
-        '<input class="input" id="ms-d" type="date" value="' + U.esc(due) + '">' +
+        UI.input({ id: 'ms-d', type: 'date', value: due }) +
         '<div class="hint">Github 的时间按 UTC 计；留空表示不设期限。</div></div>' +
         '<div class="field"><label>说明</label>' +
         '<textarea class="textarea" id="ms-b" style="min-height:100px" placeholder="' + window.I18n.t("这一版要做什么") + '">' +
@@ -5485,14 +5493,17 @@
       '<div class="set-group-title">基础信息</div>' +
       '<div class="card" style="padding:14px">' +
       '<div class="field"><label>仓库名称</label>' +
-      '<input class="input" id="s-name" value="' + U.esc(repo.name) + '"' + (canEdit ? '' : ' disabled') + '>' +
+      UI.input({ id: 's-name', value: repo.name, disabled: !canEdit }) +
       '<div class="hint">重命名后旧地址会自动跳转到新地址。</div></div>' +
       '<div class="field"><label>简介</label>' +
-      '<input class="input" id="s-desc" value="' + U.esc(repo.description || '') + '" placeholder="一句话描述这个仓库"' + (canEdit ? '' : ' disabled') + '></div>' +
+      UI.input({ id: 's-desc', value: repo.description || '', placeholder: '一句话描述这个仓库',
+            disabled: !canEdit }) + '</div>' +
       '<div class="field"><label>网站</label>' +
-      '<input class="input" id="s-home" value="' + U.esc(repo.homepage || '') + '" placeholder="https://example.com"' + (canEdit ? '' : ' disabled') + '></div>' +
+      UI.input({ id: 's-home', value: repo.homepage || '', placeholder: 'https://example.com',
+            disabled: !canEdit }) + '</div>' +
       '<div class="field"><label>Topics</label>' +
-      '<input class="input" id="s-topics" value="' + U.esc((repo.topics || []).join(', ')) + '" placeholder="用英文逗号分隔，如 android, root, kernel"' + (canEdit ? '' : ' disabled') + '>' +
+      UI.input({ id: 's-topics', value: (repo.topics || []).join(', '),
+            placeholder: '用英文逗号分隔，如 android, root, kernel', disabled: !canEdit }) +
       '<div class="hint">最多 20 个，只能包含小写字母、数字和连字符。</div></div>' +
       (canEdit ? '<button class="btn primary block" id="s-save">' + window.icon('check', 15) + ' 保存修改</button>' : '') +
       '</div>' +
@@ -5732,9 +5743,10 @@
           '<span class="mono">' + U.esc(repo.full_name) + '</span></div></div>' +
           '<div class="field">' +
           '<label>请输入仓库名称 <b class="mono">' + U.esc(repo.name) + '</b> 以确认删除</label>' +
-          '<input class="input mono" id="del-cf" type="text" inputmode="text" ' +
-          'autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" ' +
-          'enterkeyhint="done" placeholder="在此输入 ' + U.esc(repo.name) + '">' +
+          UI.input({ id: 'del-cf', mono: 1, type: 'text', inputmode: 'text', autocomplete: 'off',
+          autocapitalize: 'none', autocorrect: 'off',
+          attrs: 'spellcheck="false" enterkeyhint="done"',
+          placeholder: '在此输入 ' + repo.name }) +
           '<div class="hint">必须与仓库名称完全一致，包括大小写。删除后此仓库及其全部代码、议题、发布版本都会被永久移除，此操作不可撤销。</div>' +
           '<div class="hint" id="del-tip"></div>' +
           '</div>';
@@ -5886,7 +5898,7 @@
       /* 议题 #36：仓库配了 ISSUE_TEMPLATE 时这里会展开分类卡片；没配就一直隐藏。
          放在最上面，用户第一眼就能选，不用先填一半再发现漏了模板。 */
       '<div class="field" id="itpl-wrap" hidden></div>' +
-      '<div class="field"><label>标题</label><input class="input" id="it" placeholder="' + window.I18n.t("简洁描述问题") + '"></div>' +
+      '<div class="field"><label>标题</label>' + UI.input({ id: 'it', placeholder: window.I18n.t("简洁描述问题") }) + '</div>' +
       '<div class="field"><label>内容（支持 Markdown）</label>' +
       '<div class="rowflex" style="gap:4px;margin-bottom:6px">' + ['bold', 'italic', 'quote', 'code', 'link', 'list-unordered', 'tasklist'].map(function (i) {
         var t = i === 'link' ? ' title="' + window.I18n.t("上传附件") + '"' : '';
@@ -6207,19 +6219,21 @@
 
     var body =
       '<div class="field"><label>来源仓库</label>' +
-      '<input class="input mono" id="pr-head" value="' + U.esc(guessHead) + '" spellcheck="false" autocomplete="off">' +
+      UI.input({ id: 'pr-head', mono: 1, value: guessHead, autocomplete: 'off',
+          attrs: 'spellcheck="false"' }) +
       '<div class="hint">从哪个仓库拉代码。支持 <span class="mono">owner/repo</span>、' +
       '<span class="mono">owner:分支</span>，只写分支名则视为本仓库的分支。</div></div>' +
 
       '<div class="field"><label>源分支 <span style="color:var(--danger)">*</span></label>' +
-      '<div id="pr-hb-wrap"><input class="input mono" id="pr-hb" placeholder="' + window.I18n.t("选择来源仓库后自动加载") + '" autocomplete="off"></div></div>' +
+      '<div id="pr-hb-wrap">' + UI.input({ id: 'pr-hb', mono: 1,
+            placeholder: window.I18n.t("选择来源仓库后自动加载"), autocomplete: 'off' }) + '</div></div>' +
 
       '<div class="field"><label>目标分支 <span style="color:var(--danger)">*</span></label>' +
-      '<div id="pr-bb-wrap"><input class="input mono" id="pr-bb" value="' + U.esc(base) + '" autocomplete="off"></div>' +
+      '<div id="pr-bb-wrap">' + UI.input({ id: 'pr-bb', mono: 1, value: base, autocomplete: 'off' }) + '</div>' +
       '<div class="hint">合进 ' + U.esc(owner) + '/' + U.esc(name) + ' 的哪个分支。</div></div>' +
 
       '<div class="field"><label>标题 <span style="color:var(--danger)">*</span></label>' +
-      '<input class="input" id="pr-title" placeholder="' + window.I18n.t("简洁描述这次改动") + '"></div>' +
+      UI.input({ id: 'pr-title', placeholder: window.I18n.t("简洁描述这次改动") }) + '</div>' +
 
       '<div class="field"><label>说明（支持 Markdown）</label>' +
       '<div class="rowflex" style="gap:4px;margin-bottom:6px">' + ['bold', 'italic', 'quote', 'code', 'link', 'list-unordered', 'tasklist'].map(function (i) {
@@ -6282,7 +6296,7 @@
           var tFull = repo.full_name;
           var same = hFull.toLowerCase() === String(tFull).toLowerCase();
 
-          hbWrap.innerHTML = '<input class="input mono" id="pr-hb" placeholder="' + window.I18n.t("加载中…") + '" disabled>';
+          hbWrap.innerHTML = UI.input({ id: 'pr-hb', mono: 1, placeholder: window.I18n.t("加载中…"), disabled: 1 });
           hbEl = root.querySelector('#pr-hb');
 
           var headP = listBranches(hFull);
@@ -6303,7 +6317,8 @@
             bindSelects();
             if (st.headBranch) loadCompare();
           }).catch(function (e) {
-            hbWrap.innerHTML = '<input class="input mono" id="pr-hb" placeholder="' + window.I18n.t("分支名（列表拉不到，手动填）") + '">';
+            hbWrap.innerHTML = UI.input({ id: 'pr-hb', mono: 1,
+              placeholder: window.I18n.t("分支名（列表拉不到，手动填）") });
             hbEl = root.querySelector('#pr-hb');
             bindSelects();
             UI.toast(window.I18n.t("拉取分支列表失败：") + e.message);
@@ -6483,7 +6498,8 @@
       (opts.zip ? '<button data-k="zip">ZIP</button>' : '') +
       '</div>' +
       '<div class="clone-row">' +
-      '<input class="input" id="in-' + id + '" type="text" readonly spellcheck="false" autocomplete="off" placeholder="输入仓库名称后自动生成">' +
+      UI.input({ id: 'in-' + id, type: 'text', autocomplete: 'off',
+          attrs: 'readonly spellcheck="false"', placeholder: '输入仓库名称后自动生成' }) +
       '<button class="btn" id="cp-' + id + '" title="复制">' + window.icon('copy', 14) + '</button>' +
       '</div>' +
       '<div class="clone-tip" id="tip-' + id + '">' + (opts.hint || window.I18n.t('点击输入框可全选地址，长按可复制。')) + '</div>' +
@@ -6573,10 +6589,11 @@
       /* ---------- 新建模式 ---------- */
       '<div id="m-create">' +
       '<div class="field"><label>仓库名称 <span style="color:var(--danger)">*</span></label>' +
-      '<input class="input" id="rn" placeholder="my-awesome-project" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">' +
+      UI.input({ id: 'rn', placeholder: 'my-awesome-project', autocomplete: 'off',
+          autocapitalize: 'off', autocorrect: 'off', attrs: 'spellcheck="false"' }) +
       '<div class="hint">只能包含字母、数字、连字符（-）、下划线（_）和点（.）</div></div>' +
       '<div class="field"><label>简介</label>' +
-      '<input class="input" id="rd" placeholder="' + window.I18n.t("一句话描述这个仓库（可选）") + '"></div>' +
+      UI.input({ id: 'rd', placeholder: window.I18n.t("一句话描述这个仓库（可选）") }) + '</div>' +
       '<div class="field"><label>可见性</label>' +
       '<div class="newrepo-radio on" data-vis="public"><span class="dot"></span><span class="grow">' +
       '<span class="rt">公开</span><span class="rd">任何人都可以看到这个仓库</span></span></div>' +
@@ -6606,10 +6623,14 @@
       /* ---------- 导入模式 ---------- */
       '<div id="m-import" hidden>' +
       '<div class="field"><label>源仓库地址 <span style="color:var(--danger)">*</span></label>' +
-      '<input class="input" id="iurl" type="text" placeholder="https://github.com/用户名/仓库.git" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">' +
+      UI.input({ id: 'iurl', type: 'text', placeholder: 'https://github.com/用户名/仓库.git',
+          autocomplete: 'off', autocapitalize: 'off', autocorrect: 'off',
+          attrs: 'spellcheck="false"' }) +
       '<div class="hint">填写要导入的 Git 仓库地址，支持 GitHub / GitLab / Bitbucket 等公开仓库。</div></div>' +
       '<div class="field"><label>新仓库名称 <span style="color:var(--danger)">*</span></label>' +
-      '<input class="input" id="iname" placeholder="' + window.I18n.t("导入后在你账号下的仓库名") + '" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"></div>' +
+      UI.input({ id: 'iname', placeholder: window.I18n.t("导入后在你账号下的仓库名"),
+          autocomplete: 'off', autocapitalize: 'off', autocorrect: 'off',
+          attrs: 'spellcheck="false"' }) + '</div>' +
       '<div class="field"><label>可见性</label>' +
       '<div class="newrepo-radio on" data-vis="public"><span class="dot"></span><span class="grow">' +
       '<span class="rt">公开</span><span class="rd">任何人都可以看到这个仓库</span></span></div>' +

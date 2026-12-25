@@ -304,7 +304,7 @@
         '<div class="field"><label>合并方式</label>' +
         UI.seg('mseg', [
           { key: 'merge', label: window.I18n.t('创建合并提交') }, { key: 'squash', label: window.I18n.t('压缩合并') }, { key: 'rebase', label: window.I18n.t('变基合并') }], 'squash') +
-        '</div><div class="field"><label>提交标题</label><input class="input" id="mt" value="' + U.esc(pr.title) + '"></div>' +
+        '</div><div class="field"><label>提交标题</label>' + UI.input({ id: 'mt', value: pr.title }) + '</div>' +
         '<div class="field"><label>提交描述</label><textarea class="textarea" id="mm" style="min-height:80px"></textarea></div>' +
         (canDel ? '<div class="field"><label class="rowflex" style="gap:8px;align-items:center">' +
           '<input type="checkbox" id="mdel" checked style="width:18px;height:18px">' +
@@ -1903,8 +1903,8 @@
       '<div class="lg2-ann" id="lg2-ann"></div>' +
       '<div class="lg2-annlist" id="lg2-annlist"></div>' +
       '<div class="lg2-tools">' +
-      '<input class="input" id="lg2-q" placeholder="' + window.I18n.t("搜索日志内容") + '" autocomplete="off" ' +
-      'autocapitalize="none" spellcheck="false">' +
+      UI.input({ id: 'lg2-q', placeholder: window.I18n.t("搜索日志内容"), autocomplete: 'off',
+        attrs: 'autocapitalize="none" spellcheck="false"' }) +
       '<button class="btn sm" id="lg2-toggle">' + window.I18n.t('全部收起') + '</button>' +
       '<button class="btn sm" id="lg2-refresh">' + window.icon('sync', 13) + ' ' + window.I18n.t('刷新') + '</button>' +
       '<button class="btn sm" id="lg2-copy">' + window.icon('copy', 13) + ' ' + window.I18n.t('复制') + '</button>' +

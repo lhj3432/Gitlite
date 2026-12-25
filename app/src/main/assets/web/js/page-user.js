@@ -244,9 +244,9 @@
       window.icon('plus', 14) + window.I18n.t(" 新建</button>") : '';
     box.innerHTML = (withFilter ? '<div class="filterbar">' +
       UI.seg('rseg', [{ key: 'updated', label: window.I18n.t('最近更新') }, { key: 'pushed', label: window.I18n.t('最近推送') }, { key: 'created', label: window.I18n.t('最新创建') }, { key: 'full_name', label: window.I18n.t('名称') }], 'updated') +
-      newBtn + '</div><div class="search-bar"><div class="search-input">' + window.icon('search', 17) +
-      '<input id="rf" placeholder="' + window.I18n.t("筛选仓库…") + '">' +
-      '<button class="clear" id="rfc" hidden>' + window.icon('x-circle-fill', 17) + '</button></div></div>' : '') + '<div id="rl">' + UI.skeleton(4) + '</div>';
+      newBtn + '</div><div class="search-bar">' +
+      UI.searchBox({ id: 'rf', placeholder: window.I18n.t("筛选仓库…") }) + '</div>' : '') +
+      '<div id="rl">' + UI.skeleton(4) + '</div>';
     // 记住当前选的排序：筛选用的是同一个接口，打字时不能把排序键丢掉，
     // 否则选了「名称」再敲一下关键词，列表又跳回默认的「最近更新」
     var curSort = 'updated';
@@ -347,11 +347,10 @@
         load(b2.getAttribute('data-v'), (UI.$('#rf', box) || {}).value);
       };
     });
-    var rf = UI.$('#rf', box);
-    var rfc = UI.$('#rfc', box);
-    var redo = U.debounce(function () { load(null, rf.value.trim()); }, 300);
-    if (rf) rf.oninput = function () { if (rfc) rfc.hidden = !rf.value; redo(); };
-    if (rfc && rf) rfc.onclick = function () { rf.value = ''; rfc.hidden = true; load(null, ''); rf.focus(); };
+    /* 输入 → 300ms 后重取；点清除 → 立刻按空关键词重取一次（不等节流） */
+    var redo = U.debounce(function () { load(null, sfValue()); }, 300);
+    function sfValue() { var e = UI.$('#rf', box); return e ? e.value.trim() : ''; }
+    UI.onSearch(box, 'rf', { input: function () { redo(); }, clear: function () { load(null, ''); } });
     bindNewRepo(box);
     return load();
   }
@@ -593,9 +592,7 @@
       /* 收藏夹里的分类隔层：切到「收藏夹」才出现（apply 里控制显隐）。
          全部收藏 / 各列表 / ＋新建，一排横滑 chips，样式全部复用 app.css。 */
       '<div class="chips" id="fav-chips" hidden></div>' +
-      '<div class="search-bar"><div class="search-input">' + window.icon('search', 17) +
-        '<input id="sf" placeholder="' + window.I18n.t("筛选 Star 的仓库…") + '">' +
-      '<button class="clear" id="sfc" hidden>' + window.icon('x-circle-fill', 17) + '</button></div></div>' +
+      '<div class="search-bar">' + UI.searchBox({ id: 'sf', placeholder: window.I18n.t("筛选 Star 的仓库…") }) + '</div>' +
       '<div id="sl">' + UI.skeleton(4) + '</div>';
 
     /**
@@ -1009,11 +1006,16 @@
       };
     });
 
-    var sf = UI.$('#sf', box);
-    var sfc = UI.$('#sfc', box);
-    var sfilter = U.debounce(function () { keyword = sf.value.trim().toLowerCase(); apply(); }, 300);
-    if (sf) sf.oninput = function () { if (sfc) sfc.hidden = !sf.value; sfilter(); };
-    if (sfc && sf) sfc.onclick = function () { sf.value = ''; sfc.hidden = true; keyword = ''; apply(); sf.focus(); };
+    /* 筛选框接线统一走 UI.onSearch：输入节流后重画，点清除立刻按空词重画 */
+    var sfilter = U.debounce(function () {
+      var e = UI.$('#sf', box);
+      keyword = e ? e.value.trim().toLowerCase() : '';
+      apply();
+    }, 300);
+    UI.onSearch(box, 'sf', {
+      input: function () { sfilter(); },
+      clear: function () { keyword = ''; apply(); }
+    });
 
     return load();
   }
@@ -1137,12 +1139,12 @@
 
     var body =
       '<div class="field"><label>描述</label>' +
-      '<input class="input" id="gd" value="' + U.esc(opt.description || '') + '" placeholder="一句话说明这段代码是干什么的"></div>' +
+      UI.input({ id: 'gd', value: opt.description || '', placeholder: '一句话说明这段代码是干什么的' }) + '</div>' +
       '<div class="field"><label>可见性</label>' +
       UI.seg('gpseg', [{ key: '0', label: window.I18n.t('私密') }, { key: '1', label: window.I18n.t('公开') }], opt.public === false ? '0' : '1') +
       '<div class="hint">私密 Gist 不会出现在搜索里，但拿到链接的人依然能打开 —— 它不等于安全。</div></div>' +
       '<div class="field"><label>文件名</label>' +
-      '<input class="input mono" id="gn" value="' + U.esc(originalName) + '" spellcheck="false">' +
+      UI.input({ id: 'gn', mono: 1, value: originalName, attrs: 'spellcheck="false"' }) +
       '<div class="hint">带扩展名才能让 GitHub 认出语言、给出高亮，例如 main.py、app.js。</div></div>' +
       '<div class="field"><label>内容</label>' +
       '<textarea class="textarea" id="gc2" style="min-height:280px" spellcheck="false" autocomplete="off" autocapitalize="off" autocorrect="off" placeholder="' + window.I18n.t("把代码贴在这里") + '">' +
@@ -1850,16 +1852,16 @@
       '<div class="tiny muted" style="margin-top:4px">GitHub 未开放头像上传接口，需在网页端修改。</div></span>' +
       '<button class="btn sm" style="flex:none" id="ep_avatar">去修改</button></div>' +
 
-      '<div class="form-row"><label>昵称</label><input class="input" id="ep_name" value="' + U.esc(u.name || '') + '" placeholder="显示名称"></div>' +
+      '<div class="form-row"><label>昵称</label>' + UI.input({ id: 'ep_name', value: u.name || '', placeholder: '显示名称' }) + '</div>' +
       '<div class="form-row"><label>简介</label><textarea class="input" id="ep_bio" rows="3" placeholder="' + window.I18n.t("一句话介绍自己") + '">' + U.esc(u.bio || '') + '</textarea></div>' +
-      '<div class="form-row"><label>公司</label><input class="input" id="ep_company" value="' + U.esc(u.company || '') + '" placeholder="@company"></div>' +
-      '<div class="form-row"><label>地区</label><input class="input" id="ep_location" value="' + U.esc(u.location || '') + '" placeholder="城市"></div>' +
-      '<div class="form-row"><label>博客</label><input class="input" id="ep_blog" value="' + U.esc(u.blog || '') + '" placeholder="https://"></div>' +
+      '<div class="form-row"><label>公司</label>' + UI.input({ id: 'ep_company', value: u.company || '', placeholder: '@company' }) + '</div>' +
+      '<div class="form-row"><label>地区</label>' + UI.input({ id: 'ep_location', value: u.location || '', placeholder: '城市' }) + '</div>' +
+      '<div class="form-row"><label>博客</label>' + UI.input({ id: 'ep_blog', value: u.blog || '', placeholder: 'https://' }) + '</div>' +
 
       '<div class="set-group-title" style="padding-left:0">社交账号</div>' +
       PROVIDERS.map(function (p) {
         return '<div class="form-row"><label>' + U.esc(p.label) + '</label>' +
-          '<input class="input" id="ep_soc_' + p.k + '" value="' + U.esc(social[p.k] || '') + '" placeholder="' + U.esc(p.ph) + '"></div>';
+          UI.input({ id: 'ep_soc_' + p.k, value: social[p.k] || '', placeholder: p.ph }) + '</div>';
       }).join('') +
 
       '<div class="set-group-title" style="padding-left:0">其他</div>' +
@@ -2398,8 +2400,8 @@
       '</div>' +
       '<div class="section"></div>' +
       '<div class="field"><label>' + window.I18n.t('或：改用 Download/ 下的文件夹名') + '</label>' +
-      '<input class="input" id="dldir-name" type="text" maxlength="32" ' +
-        'placeholder="GitLite" value="' + U.esc(info.custom || info.isDefault ? '' : info.root) + '">' +
+      UI.input({ id: 'dldir-name', type: 'text', maxlength: 32, placeholder: 'GitLite',
+        value: info.custom || info.isDefault ? '' : info.root }) +
       '<div class="muted tiny" style="margin-top:8px;line-height:1.55">' +
         window.I18n.t('留空即回到 Download/GitLite。只允许单层文件夹名；斜杠、句点和控制字符会被去掉，最长 32 字。改位置前的旧文件仍留在原文件夹。') +
       '</div></div>';

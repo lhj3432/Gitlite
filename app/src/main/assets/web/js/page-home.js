@@ -1355,10 +1355,9 @@
 
       host.innerHTML =
         '<div class="search-bar">' +
-        '<div class="search-input">' + window.icon('search', 18) +
-        '<input id="q" value="' + U.esc(q) + '" placeholder="搜索仓库、用户、代码…" autocomplete="off">' +
-        // 清除按钮 / 搜索按钮无条件渲染，可见性交给 JS 按输入框实际内容切
-        '<button class="clear" id="clr">' + window.icon('x-circle-fill', 17) + '</button></div>' +
+        /* 搜索框统一走 UI.searchBox（放大镜 + 输入 + 清除），接线走 UI.onSearch。
+           这段 markup 以前在搜索页、仓库列表、Star 列表、分支选择里各写一遍。 */
+        UI.searchBox({ id: 'q', value: q, placeholder: window.I18n.t('搜索仓库、用户、代码…'), size: 18, clearId: 'clr' }) +
         '<button class="btn" id="go">搜索</button>' +
         '</div>' +
         /* GitHub 链接的「直接打开」提示条。
