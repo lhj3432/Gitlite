@@ -7809,6 +7809,27 @@ public class JsBridge {
      *     localStorage 由前端按同一份白名单逐个删（见 app.js clearAllData）
      *   · 下载到「下载」目录的文件 —— 那是用户的文件，不算缓存
      * ------------------------------------------------------------------ */
+    /**
+     * 原生自己写进 hub_prefs 的键 —— 清缓存时必须留着。
+     *
+     * <p>白名单由前端传，但下面这几个键**前端根本不知道存在**：它们是
+     * 原生这边直接落盘的设置（下载位置、慢阈值、保护比例、测速样本地址、
+     * SAF 目录授权、下载建议已读）。以前 prunePrefs 只认前端那份名单，
+     * 结果「清缓存」把下载目录名、慢阈值、样本地址、SAF 授权一起清掉了 ——
+     * 用户看到的是「下载目录莫名回到 Download/GitLite」「自定义样本没了」
+     * 「要重新授权文件夹」。设置不是缓存，这里按名兜住。
+     */
+    private static final java.util.Set<String> NATIVE_KEEP = new java.util.HashSet<>(
+            java.util.Arrays.asList(
+                    "dl_root_name",     // 下载子目录名（setDownloadDir）
+                    "dl_slow_bps",      // 慢阈值（setDlTuning）
+                    "dl_keep_ratio",    // 进度保护比例（setDlTuning）
+                    "ch_probe_url",     // 测速样本地址（setChannelProbeUrl）
+                    "dl_tree_uri",      // SAF 目录授权（DlDir）
+                    "dl_tree_label",    // 上面那个目录的显示名
+                    "dl_advice_off"     // 「下载建议别再提示我」（page-downloads.js 写）
+            ));
+
     @JavascriptInterface
     public void prunePrefs(String keepJson) {
         java.util.Set<String> keepKeys = new java.util.HashSet<>();
@@ -7835,6 +7856,7 @@ public class JsBridge {
         int removed = 0;
         for (String k : sp.getAll().keySet()) {
             if (keepKeys.contains(k)) continue;
+            if (NATIVE_KEEP.contains(k)) continue;
             boolean keep = false;
             for (int i = 0; i < keepPrefix.size(); i++) {
                 if (k.startsWith(keepPrefix.get(i))) { keep = true; break; }
@@ -7879,6 +7901,55 @@ public class JsBridge {
         return new File(activity.getFilesDir(), ApkProvider.DIR);
     }
 
+    /** WebView 自己的数据目录（缓存 + 本地存储都在里面） */
+    private File webviewDir() {
+        try {
+            return new File(activity.getApplicationInfo().dataDir, "app_webview");
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    /**
+     * 这些目录名算「缓存」，可以清；其余（Local Storage / IndexedDB /
+     * databases / Service Worker）是网页那边的**存储**，清了等于把设置和
+     * 登录痕迹一起抹了，不算缓存。
+     */
+    private static boolean isWebviewCacheDir(String name) {
+        if (name == null) return false;
+        return name.equalsIgnoreCase("Cache")
+                || name.equalsIgnoreCase("Code Cache")
+                || name.equalsIgnoreCase("GPUCache")
+                || name.equalsIgnoreCase("HTTP Cache");
+    }
+
+    private long sumWebviewCache(File dir) {
+        if (dir == null || !dir.isDirectory()) return 0;
+        File[] kids = dir.listFiles();
+        if (kids == null) return 0;
+        long n = 0;
+        for (File k : kids) {
+            if (!k.isDirectory()) continue;
+            if (isWebviewCacheDir(k.getName())) n += bytesOf(k);
+            else n += sumWebviewCache(k);
+        }
+        return n;
+    }
+
+    /** 删掉 WebView 的缓存目录内容（保留目录本身），返回释放字节数 */
+    private long clearWebviewCache(File dir) {
+        if (dir == null || !dir.isDirectory()) return 0;
+        File[] kids = dir.listFiles();
+        if (kids == null) return 0;
+        long n = 0;
+        for (File k : kids) {
+            if (!k.isDirectory()) continue;
+            if (isWebviewCacheDir(k.getName())) n += deleteContents(k);
+            else n += clearWebviewCache(k);
+        }
+        return n;
+    }
+
     /** 下载中转目录（外部私有目录下的 <下载目录>，与公共目录同名） */
     private File stageDir() {
         File dir = activity.getExternalFilesDir(null);
@@ -7912,7 +7983,14 @@ public class JsBridge {
             } catch (Throwable ignored) { }
             long webview = 0;
             try {
-                webview = bytesOf(new File(activity.getApplicationInfo().dataDir, "app_webview"));
+                webview = bytesOf(webviewDir());
+            } catch (Throwable ignored) { }
+            /* 上面那坨里的「能清的部分」单列：WebView 的 HTTP/代码/GPU 缓存。
+               剩下的 Local Storage / IndexedDB 是网页存储，清缓存不动它，
+               所以面板上要分开报 —— 否则「可清理 8.6MB」清完还是 8.6MB。 */
+            long webviewCache = 0;
+            try {
+                webviewCache = sumWebviewCache(webviewDir());
             } catch (Throwable ignored) { }
             o.put("apks", apks);
             o.put("stage", stage);
@@ -7921,6 +7999,7 @@ public class JsBridge {
             long probe = probeCacheBytes();
             o.put("prefs", prefs);
             o.put("webview", webview);
+            o.put("webviewCache", webviewCache);
             o.put("probe", probe);
             o.put("total", apks + stage + cache + extCache + prefs + webview + probe);
         } catch (Throwable ignored) { }
@@ -7985,6 +8064,11 @@ public class JsBridge {
         } catch (Throwable ignored) { }
         /* 3.5) 通道测速存档 */
         freed += dropProbeCache();
+        /* 3.6) WebView 的那几个缓存目录：以前只调 clearCache(true)，
+               它清 HTTP 缓存，但 Code Cache / GPUCache 里几 MB 的编译产物
+               没人管，于是「网页缓存」那一行的数字清完几乎不动。这里先按目录
+               把内容删掉（根目录留下），再让 WebView 自己收一遍内存缓存。 */
+        try { freed += clearWebviewCache(webviewDir()); } catch (Throwable ignored) { }
         /* 4) WebView：必须回 UI 线程。除了 HTTP 缓存，顺手把表单记录和历史
               也清了 —— 它们跟「缓存」一样是浏览留下的痕迹 */
         try {

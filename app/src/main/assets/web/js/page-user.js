@@ -1692,10 +1692,16 @@
     /* 「能清的」和「留着的」分开算：
        以前把「设置与记录」也算进「当前占用」的合计里，而它**永远不会变**，
        于是用户清完再看剩余，怎么都对不上账（清得再干净也有那几十 KB）。
+       另外 app_webview 那一坨里只有 HTTP/Code/GPU 缓存能清（原生给的
+       webviewCache），Local Storage / IndexedDB 是网页存储，清了等于把
+       设置和登录痕迹一起抹掉 —— 所以它要算进「留着」，不能算进「可清理」，
+       否则「可清理 8.6MB」清完还剩 8.6MB，看着就像清了个寂寞。
        现在只报两个数：可清理多少、保留多少。 */
     function split(st) {
       if (!st) return null;
-      var keep = st.prefs || 0;
+      var wv = st.webview || 0;
+      var wvc = Math.min(wv, st.webviewCache || 0);
+      var keep = (st.prefs || 0) + (wv - wvc);
       var reclaim = Math.max(0, (st.total || 0) - keep);
       return { keep: keep, reclaim: reclaim, st: st };
     }
@@ -1706,7 +1712,7 @@
           window.I18n.t('这台设备读不到占用明细，清除功能本身不受影响。') + '</div>';
       }
       var rows = [
-        [window.I18n.t('网页缓存与本地存储'), st.webview || 0],
+        [window.I18n.t('网页缓存'), st.webviewCache || 0],
         [window.I18n.t('图片与临时文件'), (st.cache || 0) + (st.extCache || 0)],
         [window.I18n.t('安装包副本'), st.apks || 0],
         [window.I18n.t('下载残留'), st.stage || 0],
@@ -1721,7 +1727,7 @@
         }).join('') +
         '<div class="set-row static" style="padding:9px 12px">' +
         '<span class="k" style="font-size:13px;color:var(--fg-subtle)">' +
-        window.I18n.t('设置与记录') + window.I18n.t('（会保留）') + '</span>' +
+        window.I18n.t('设置与本地存储') + window.I18n.t('（会保留）') + '</span>' +
         '<span class="v" style="color:var(--fg-subtle)">' + fmt(sum.keep) + '</span></div>' +
         '</div>' +
         '<div class="ch-tip" style="margin-top:8px">' +
@@ -1753,7 +1759,7 @@
       icon: 'trash',
       body: '<div style="font-size:13px;line-height:1.6">' +
         window.I18n.t("清除接口缓存、页面缓存、译文缓存、搜索历史、图片缓存、安装包副本、下载残留与通道测速缓存。") +
-        window.I18n.t("登录状态和所有设置项都会保留（首页仓库选择、活动分类勾选也算设置）。") + '</div>' +
+        window.I18n.t("除下面那一项勾选设置外，登录状态与所有设置都会保留。") + '</div>' +
         pickOpt + detail,
       foot: UI.sheetFoot({ ok: window.I18n.t('清除') }),
       onMount: function () {
@@ -1792,7 +1798,10 @@
           setTimeout(function () {
             var a1 = App && App.cacheStats ? App.cacheStats() : null;
             settle(a1);
-            if (pickRow) pickRow.remove();      // 勾选设置已重置，这条留着只会误导
+            /* 只有真把「勾选设置」重置了才藏这条：没勾的时候仓库选择、活动
+               分类还在，把这条藏掉等于嘴上说清了、实际没清（原注释写的是
+               「勾选设置已重置」，可默认路径根本没重置）。 */
+            if (pickRow && withPicks) pickRow.remove();
             var freed = (res && res.freed) || 0;
             if (before && a1) {
               var delta = (before.total || 0) - (a1.total || 0);

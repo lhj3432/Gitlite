@@ -60,10 +60,19 @@
      *                    已经看过的通知在下一轮轮询里重新弹一遍
      *   starlists_migrated_v1_*  列表迁移标记（一个小开关，清掉会触发重复迁移）
      *
-     * 清掉：接口内存缓存、页面缓存、译文缓存、搜索历史、统计快照、
-     *       版本发布时间、Star/收藏镜像、上次停留页、lastUser、探测与额度标记…
-     *       以及原生 hub_prefs 里同样不在白名单的键、WebView 的 HTTP 缓存、
-     *       cacheDir（图片代理缓存等）。
+     * 清掉：接口内存缓存、页面缓存、译文缓存、搜索历史（gh_search_hist）、
+     *       Star/收藏镜像、统计快照、版本发布时间、探测与额度标记…
+     *       以及原生 hub_prefs 里同样不在白名单的键、WebView 的 HTTP/Code/GPU 缓存、
+     *       cacheDir（图片代理缓存等）、APK 中转副本、下载残骸、测速存档。
+     *
+     * 不在清理范围（备注，别当成漏了）：
+     *   · lastPath（上次停留页）与 lastUser 走的是 Store.set —— 它们存在
+     *     gh_settings 这一个 JSON 里，和白名单里的主题/字号同处一室，
+     *     清缓存会连设置一起清，所以这两个**留在原地**。这是有意的：
+     *     重新打开回到上次那一页、并且先按上次的登录名摆出界面。
+     *   · 下载设置（下载目录名、慢阈值、保护比例、测速样本地址、SAF 目录授权）
+     *     与「下载建议别再提示」都是原生直接写进 hub_prefs 的键，前端不认识，
+     *     由 JsBridge.prunePrefs 里的 NATIVE_KEEP 兜住。
      *
      * 为什么 localStorage 也要逐个删：Store.setJSON 是「原生 SharedPreferences
      * + localStorage」双写，只清一边的话另一边还会把旧值读回来。
