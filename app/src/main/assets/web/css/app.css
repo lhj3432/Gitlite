@@ -2570,7 +2570,7 @@ html[data-theme="dark"] .profile-head {
    它在浮层上只认三种形态，这里把全应用的弹层收进同三档：
 
      ① .sheet.menu     选项菜单 / 单选     —— 贴底、圆角 28、高度=行数
-     ② .sheet.dialog   确认框               —— 居中卡片、宽 min(340, 100%-56)
+     ② .sheet.dialog   确认框               —— 居中卡片、宽 min(360, 100%-48)
      ③ .sheet.full     编辑器 / 详情 / 长列表 —— 仍占满（内容本来就长）
 
    列表则是「分组卡片 + 大圆角 + 20px 起画的分隔线 + 更松的行」，
@@ -2611,7 +2611,8 @@ html[data-theme="dark"] .profile-head {
    绝对定位不参与 flex，标题因此仍按整条中线居中（若跟着排版走，
    右边多出 40px 会把标题挤偏）。左右留白对称，长标题在 ✕ 前面就折行。 */
 .sheet.menu .sheet-head .icon-btn {
-  position: absolute; right: 8px; top: 2px; color: var(--fg-subtle);
+  position: absolute; right: 12px; top: 50%; margin-top: -18px;
+  width: 36px; height: 36px; color: var(--fg-muted);
 }
 .sheet.menu .sheet-body { padding: 0 0 6px; }
 .menu-list { display: flex; flex-direction: column; }
@@ -2632,6 +2633,8 @@ html[data-theme="dark"] .profile-head {
 .sheet.menu .opt.opt-2line { padding-top: 12px; padding-bottom: 12px; }
 .sheet.menu .opt .opt-label { font-size: calc(15px * var(--ui-scale, 1)); }
 .sheet.menu .sep-line { height: 0; border-top: 8px solid var(--canvas-inset); }
+/* 不可逆动作（删文件）单独标红：图标与文字都吃 currentColor */
+.sheet.menu .opt.danger, .sheet.menu .opt.danger .opt-ico { color: var(--btn-danger-fg); }
 
 /* ---------- ② 确认框：居中、宽随内容、按钮平分 ---------- */
 .sheet.dialog {

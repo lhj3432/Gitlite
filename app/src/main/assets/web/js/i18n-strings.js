@@ -673,6 +673,8 @@
     "创建合并提交": "Create a merge commit",
     "创建访问令牌": "Create access token",
     "删除下载记录": "Delete download record",
+    "只删记录，文件留在下载目录": "Delete the record only, keep the file in Download",
+    "记录和文件一起删": "Delete the record and the file",
     "删除此文件夹": "Delete this folder",
     "删除运行记录": "Delete run record",
     "删除里程碑？": "Delete milestone?",

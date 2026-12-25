@@ -273,32 +273,22 @@
     });
   }
 
-  /* 删一条历史记录：三个出口，各自的意思不一样。
-     · 「删除文件」—— 文件和记录一起删（老行为）；
-     · 「取消」—— 只清掉这条记录，文件留在下载目录。记录一删，App 里就再没有
-       打开 / 删除这个文件的入口了，所以正文里把这句话写明白，别让人点完才发现；
-     · 右上角 ✕ 与点遮罩 —— 什么也不做，面板关掉就算。
-     不用 UI.confirm：它只有 true / false 两态，✕ 和「取消」走的是同一条路，
-     分不出「取消但顺手清记录」和「直接关掉」。 */
+  /* 删一条历史记录：给一张两项的列表，各说各的，没有多余解释。
+     · 「只删记录」—— 这条记录清掉，文件留在下载目录；记录一删，App 里就再没有
+       打开 / 删除这个文件的入口了，所以文案本身就写明白「文件留在下载目录」；
+     · 「记录和文件一起删」—— 两样都删，用 danger 色标出来；
+     · 右上角 ✕ 与点遮罩 —— 什么也不做，面板关掉就算。 */
   function delHistory(name, id, uri, sub) {
-    var root = document.getElementById('sheet-root');
     var say = function (purgeFile) {
       act({ action: 'delete', name: name, dlId: id, uri: uri, sub: sub, purgeFile: purgeFile });
       setTimeout(refreshHistory, 400);
     };
-    /* 两个按钮都是「删」：左边只删记录（文件留在下载目录），右边连文件一起删。
-       以前左边叫「取消」、正文还写一句解释，等于把两个删除动作用一句长话拴在一起；
-       现在按钮自己把话说清，正文撤掉，右上角也不留 ✕（没点按钮就等于放弃）。 */
-    UI.sheet({
-      title: window.I18n.t('删除下载记录'),
-      variant: 'dialog',
-      foot: UI.sheetFoot({ cancel: '删除记录', ok: window.I18n.t('删除文件'), danger: 1 }),
-      onMount: function (el, close) {
-        var yes = root.querySelector('[data-yes]');
-        var no = root.querySelector('[data-no]');
-        if (yes) yes.onclick = function () { close(); say(true); };
-        if (no) no.onclick = function () { close(); say(false); };
-      }
+    UI.menu(window.I18n.t('删除下载记录'), [
+      { icon: 'file', label: window.I18n.t('只删记录，文件留在下载目录'), key: 'rec' },
+      { icon: 'trash', label: window.I18n.t('记录和文件一起删'), key: 'all', danger: 1 }
+    ]).then(function (k) {
+      if (k === 'rec') say(false);
+      else if (k === 'all') say(true);
     });
   }
 

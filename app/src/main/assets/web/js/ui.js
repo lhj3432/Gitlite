@@ -275,7 +275,8 @@
          *   desc   —— 第二行小字说明，用来说明这一项到底做什么（如关注菜单的
          *             「只接收你参与或 @ 提及你的通知」）；给了 desc 时行高变大、
          *             图标顶对齐；
-         *   active —— 右侧打勾，表示「当前就是这个状态」。 */
+         *   active —— 右侧打勾，表示「当前就是这个状态」；
+        *   danger —— 红色文字（删除文件这类不可逆动作，和普通项分开）。 */
         var body = items.map(function (it, i) {
           if (it === '-') return '<div class="sep-line"></div>';
           var main = it.desc
@@ -283,6 +284,7 @@
               '<span class="opt-desc">' + U.esc(it.desc) + '</span></span>'
             : '<span>' + U.esc(it.label) + '</span>';
           return '<button class="opt' + (it.desc ? ' opt-2line' : '') + (it.active ? ' on' : '') +
+            (it.danger ? ' danger' : '') +
             '" data-i="' + i + '"' +
             (it.disabled ? ' disabled style="opacity:.45"' : '') + '>' +
             (it.icon ? '<span class="opt-ico">' + window.icon(it.icon, 18) + '</span>' : '') +
