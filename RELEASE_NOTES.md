@@ -28,7 +28,7 @@
 | 冒烟 | 十个路由全渲染、0 JS 错误、无 `undefined`；包内前端 31 文件 0 问题 |
 
 包信息：`com.githublite.app` 1.2.112 / 1002112，APK 1 240 908 字节，SHA-256 `1ca609d3…3e1e187ae7c5`，
-SRC_SHA256 `b41a165e…f5450a0bb`，源码包 ZIP_SIZE_PLACEHOLDER 字节。
+SRC_SHA256 `b41a165e…f5450a0bb`，源码包 7 437 574 字节。
 
 包信息：`com.githublite.app` 1.2.111 / 1002111，APK 1 237 532 字节，SHA-256 `80ef10bf…6b814f2`，
 SRC_SHA256 `5a18c9db…28a80e5b`，源码包 7 430 412 字节。
