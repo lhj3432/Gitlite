@@ -2656,8 +2656,8 @@
         setItem('paintbrush', L('settings.appearance'), themeText, 'theme') +
         /* 背景图紧跟在主题下面：两者决定了「整个界面长什么样」，
            换主题之后顺手想换张图，不用在几个分组之间来回找。 */
-        setItem('image', window.I18n.t('背景图'),
-          s.bgPhoto ? window.I18n.t('自定义图片') : window.I18n.t('默认'), 'bg') +
+        setItem('image', window.I18n.t('设背景图'),
+          s.bgPhoto ? window.I18n.t('长按恢复默认') : window.I18n.t('默认'), 'bg') +
         setItem('typography', L('settings.codeFont'), (s.codeFont || 13) + 'px', 'font') +
         setItem('download', window.I18n.t('下载保存位置'), dlDirText(), 'dldir') +
         setItem('device-desktop', window.I18n.t('当前形态'), window.App.deviceSummary(), 'device') +
@@ -2708,14 +2708,21 @@
          曾经把它连成一个 `'...' + UI.$$('[data-s]', host).forEach(...)`，
          于是绑定循环在 innerHTML 赋值**之前**跑，一行都没绑上（点设置项全没反应）。 */
       UI.$$('[data-s]', host).forEach(function (b) {
+        /* 「设背景图」这一行多一个手势：长按恢复默认。返回的 wasLong() 用来
+           吞掉长按松手时系统补发的那一下 click（否则长按会顺带再开一次选择器）。 */
+        var wasLong = null;
+        if (b.getAttribute('data-s') === 'bg' && window.UI && UI.bindLongPress) {
+          wasLong = UI.bindLongPress(b, function () { resetBg(); }, 550);
+        }
         b.onclick = function () {
+          if (wasLong && wasLong()) return;
           var k = b.getAttribute('data-s');
           if (k === 'theme') UI.choose(L('settings.appearance'), [
             { key: 'auto', label: L('settings.appearance.auto'), icon: 'device-desktop' },
             { key: 'light', label: L('settings.appearance.light'), icon: 'sun' },
             { key: 'dark', label: L('settings.appearance.dark'), icon: 'moon' }
           ], s.theme, function (v) { window.Store.set('theme', v); window.App.applyTheme(); window.Router.reload(); });
-          if (k === 'bg') return bgSheet();
+          if (k === 'bg') return pickBg(b);
           if (k === 'font') UI.choose(L('settings.codeFont'), [
             { key: '12', label: window.I18n.t("小（12px）"), icon: 'typography' },
             { key: '13', label: window.I18n.t("标准（13px）"), icon: 'typography' },
@@ -3117,62 +3124,36 @@
   }
 
   /**
-   * 设置页的「背景图」面板。
+   * 「设背景图」这一行：点一下直接开文件选择器，长按恢复默认。
    *
-   * 只有两件事：从文件选择器挑一张、恢复默认。图片的处理与存放全在
-   * App.pickBackground（原生缩图 → IndexedDB），这里只管交互。
+   * 以前是点开一个面板再在里面点「选择本地图片」，同一个动作被拆成两步；
+   * 面板里第二项「恢复默认」又要先开面板才看得到。现在压成一行：
+   * 点击 = 选图，长按 = 恢复默认，右侧文字只在「已设图」时提示长按能恢复。
    *
-   * 为什么换完要 Router.reload()：设置项右侧写的是「默认 / 自定义图片」，
-   * 它是 render 时算的快照，不重画就还挂着旧值。
+   * 换完要 Router.reload()：右侧那行文字是 render 时算的快照，不重画还是旧值。
    */
-  function bgSheet() {
-    var on = !!window.Store.get('bgPhoto');
-    var body =
-      '<div class="set-group" style="margin-top:6px">' +
-        '<button class="set-row" id="bg-pick">' + window.icon('image', 16) +
-          '<span class="k">' + window.I18n.t('选择本地图片') + '</span>' +
-          '<span class="v">' + window.I18n.t('文件') + '</span></button>' +
-        (on ? '<button class="set-row" id="bg-reset">' + window.icon('history', 16) +
-          '<span class="k">' + window.I18n.t('恢复默认背景') + '</span></button>' : '') +
-        '</div>';
-    UI.sheet({
-      title: window.I18n.t('背景图'), icon: 'image', body: body,
-      foot: UI.sheetFoot({ cancel: window.I18n.t('关闭') }),
-      onMount: function () {
-        var root = document.getElementById('sheet-root');
-        if (!root) return;
-        var no = root.querySelector('[data-no]');
-        if (no) no.onclick = function () { UI.closeSheet(); };
-        var pick = root.querySelector('#bg-pick');
-        var reset = root.querySelector('#bg-reset');
-        if (pick) pick.onclick = function () {
-          if (pick.getAttribute('data-busy') === '1') return;   // 连点两下别开两个选择器
-          if (!window.Native || !window.Native.canPickDoc()) { UI.toast(window.I18n.t('当前环境不支持选择图片')); return; }
-          pick.setAttribute('data-busy', '1');
-          var kEl = pick.querySelector('.k');
-          var old = kEl.textContent;
-          kEl.textContent = window.I18n.t('处理中…');
-          window.App.pickBackground().then(function (ok) {
-            pick.removeAttribute('data-busy');
-            kEl.textContent = old;
-            if (!ok) return;                   // 选择器里点了返回，不用报「失败」
-            UI.closeSheet();
-            window.Router.reload();
-            UI.toast(window.I18n.t('背景图已更换'));
-          }).catch(function (e) {
-            pick.removeAttribute('data-busy');
-            kEl.textContent = old;
-            UI.toast(window.I18n.t('换背景图失败：') + ((e && e.message) || ''));
-          });
-        };
-        if (reset) reset.onclick = function () {
-          window.App.clearBackground().then(function () {
-            UI.closeSheet();
-            window.Router.reload();
-            UI.toast(window.I18n.t('已恢复默认背景'));
-          });
-        };
-      }
+  function pickBg(row) {
+    if (!window.App || !window.App.pickBackground) return UI.toast(window.I18n.t('当前版本不支持'));
+    if (!window.Native || !window.Native.canPickDoc) return UI.toast(window.I18n.t('当前环境不支持选择图片'));
+    if (row && row.getAttribute('data-busy') === '1') return;   // 连点两下别开两个选择器
+    if (row) row.setAttribute('data-busy', '1');
+    var done = function () { if (row) row.removeAttribute('data-busy'); };
+    window.App.pickBackground().then(function (ok) {
+      done();
+      if (!ok) return;               // 选择器里点了返回，不用报「失败」
+      window.Router.reload();
+      UI.toast(window.I18n.t('背景图已更换'));
+    }).catch(function (e) {
+      done();
+      UI.toast(window.I18n.t('换背景图失败：') + ((e && e.message) || ''));
+    });
+  }
+
+  function resetBg() {
+    if (!window.Store.get('bgPhoto')) return UI.toast(window.I18n.t('当前就是默认背景'));
+    window.App.clearBackground().then(function () {
+      window.Router.reload();
+      UI.toast(window.I18n.t('已恢复默认背景'));
     });
   }
 
