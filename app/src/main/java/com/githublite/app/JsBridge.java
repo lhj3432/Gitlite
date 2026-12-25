@@ -1342,6 +1342,20 @@ public class JsBridge {
         activity.getSharedPreferences("hub_prefs", Context.MODE_PRIVATE).edit().putString(key, value).apply();
     }
 
+    /**
+     * 「检测通知周期」：设置页那项改了之后由前端调进来。
+     *
+     * <p>为什么不只用 setPref 写个键：光是写值的话，已经排好的那条 alarm
+     * 还按老间隔躺着，用户把 60 分钟改成 5 分钟得等一小时才生效。这个入口
+     * 顺手把下一次重排了，改完立刻按新周期走。
+     *
+     * @param minutes 分钟，0 = 关闭检测（系统通知栏也一起停）
+     */
+    @JavascriptInterface
+    public void setNotifInterval(int minutes) {
+        try { NotifWatchReceiver.setInterval(activity, minutes); } catch (Throwable ignored) { }
+    }
+
     /* ---------------- 系统能力 ---------------- */
     @JavascriptInterface
     public void copy(String text) {

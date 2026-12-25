@@ -481,7 +481,8 @@
           '<span class="muted tiny" style="margin-left:auto;flex:none">' + sideOf(it) + '</span>';
       }
       function optHtml(it) {
-        return '<button class="opt" data-key="' + U.esc(it.key) + '" data-q="' + U.esc(qOf(it)) + '">' +
+        return '<button class="opt" data-key="' + U.esc(it.key) + '" data-kind="' +
+          (it.gist ? 'gists' : 'repos') + '" data-q="' + U.esc(qOf(it)) + '">' +
           optInner(it) + '</button>';
       }
       /* data-q：这一行能被搜到的全部文字（仓库是全名；Gist 是描述 + 每个文件名） */
@@ -491,14 +492,26 @@
         return ((o.description || '') + ' ' + Object.keys(o.files || {}).join(' ')).toLowerCase();
       }
 
+      /* 默认落在哪一档：Star 的仓库为空时直接开 Gist，不然一进来就是「没有匹配」 */
+      var firstKind = repos.length ? 'repos' : 'gists';
+
       function bodyHtml() {
         /* Star 多的账号能拉出几百条，一屏十来个，翻起来像在扫列表 —— 顶上给个筛选框，
-           输入即过滤（本地筛，不再请求）。和「我的 Star」面板同一套搜索框。 */
+           输入即过滤（本地筛，不再请求）。和「我的 Star」面板同一套搜索框。
+           搜索框下面再挂一条「仓库 / Gist」切换条，和平板上那一页的排版对齐：
+           一屏里几百条仓库夹着几十条 Gist，混着滚动根本挑不出来。 */
         return '<div style="margin:0 0 10px">' +
           UI.searchBox({ id: 'pkq', placeholder: window.I18n.t("筛选 Star 的仓库和 Gist…") }) + '</div>' +
+          '<div style="margin:0 0 10px">' +
+          UI.pairTabs('pkk', [
+            { key: 'repos', label: window.I18n.t('仓库') },
+            { key: 'gists', label: 'Gist' }
+          ], firstKind) + '</div>' +
           '<div class="muted" style="margin:0 0 8px">' +
           window.I18n.t("勾选要放在首页的项目，可多选") + '</div>' +
-          '<div id="pklist">' + items.map(optHtml).join('') + '</div>';
+          '<div id="pklist">' + items.map(optHtml).join('') + '</div>' +
+          '<div class="muted small" id="pktip" style="padding:14px 4px;text-align:center" hidden>' +
+          window.I18n.t("没有匹配的项目") + '</div>';
       }
 
       function persist() {
@@ -515,11 +528,30 @@
         foot: '<button class="btn primary block" id="pickdone">' + window.I18n.t("完成") + '</button>',
         onMount: function (bodyEl, close) {
           var listBox = UI.$('#pklist', bodyEl);
+          var tip = UI.$('#pktip', bodyEl);
           var kw = '';
-          /* 关键词 → 行显隐；零命中时 UI.filterRows 会自己挂一句提示 */
+          var kind = firstKind;
+          /* 两个条件一起判：在不在当前这一档、命不命中关键词。
+             不用 UI.filterRows —— 它只会按关键词藏行，管不了「档」。 */
           var apply = function () {
-            UI.filterRows(listBox, kw, window.I18n.t("没有匹配的项目"), '.opt[data-key]');
+            var shown = 0;
+            UI.$$('.opt[data-key]', listBox).forEach(function (el) {
+              var ok = el.getAttribute('data-kind') === kind &&
+                (!kw || (el.getAttribute('data-q') || '').indexOf(kw) >= 0);
+              el.style.display = ok ? '' : 'none';
+              if (ok) shown++;
+            });
+            if (tip) tip.hidden = shown > 0;
           };
+          UI.$$('#pkk button', bodyEl).forEach(function (b) {
+            b.onclick = function () {
+              if (b.classList.contains('active')) return;
+              kind = b.getAttribute('data-v');
+              /* 只在面板内切，不写历史：这是同一张表的两种看法 */
+              UI.$$('#pkk button', bodyEl).forEach(function (x) { x.classList.toggle('active', x === b); });
+              apply();
+            };
+          });
           function bindRow(btn) {
             btn.onclick = function () {
               var key = btn.getAttribute('data-key');
@@ -533,13 +565,16 @@
               }
               if (next) {
                 bindRow(next);
-                /* 新画出来的那行默认是显示的，关键词还在就得跟着筛一次 */
-                if (kw && qOf(it).indexOf(kw) < 0) next.style.display = 'none';
+                /* 新画出来的那行默认是显示的：关键词还在、或者它不是当前这一档，都得藏回去 */
+                var ok = next.getAttribute('data-kind') === kind &&
+                  (!kw || qOf(it).indexOf(kw) >= 0);
+                next.style.display = ok ? '' : 'none';
               }
             };
           }
           UI.$$('.opt[data-key]', listBox).forEach(bindRow);
-          UI.onSearch(bodyEl, 'pkq', { input: function (v) { kw = v.toLowerCase(); apply(); } });
+          UI.onSearch(bodyEl, 'pkq', { input: function (v) { kw = (v || '').trim().toLowerCase(); apply(); } });
+          apply();
           var done = UI.$('#pickdone');
           if (done) done.onclick = function () {
             var n = persist();
@@ -1011,7 +1046,10 @@
       UI.$$('#nseg button', host).forEach(function (b) {
         b.onclick = function () {
           var v = b.getAttribute('data-v');
-          window.Router.go('/notifications' + (v === 'all' ? '?all=1' : v === 'read' ? '?read=1' : ''));
+          /* replace 而不是 go：未读 / 已读 / 全部 是同一页的三种看法，
+             写历史的话按返回会「倒着把看过的档再走一遍」，走完才退得出去。
+             这和「我的议题」三个 tab 的处理保持一致。 */
+          window.Router.replace('/notifications' + (v === 'all' ? '?all=1' : v === 'read' ? '?read=1' : ''));
         };
       });
       // 已读 / 全部都需要向服务端要全量数据，再由前端筛选；只看未读则用默认接口
@@ -1165,6 +1203,16 @@
           }
           // 底部操作栏浮在内容上，给列表留出空间
           box.style.paddingBottom = notifSel.on ? '56px' : '';
+          /*
+            多选态把返回键先吃掉：长按选了几条再按返回，想的是「退出选择」，
+            不是「离开通知页」。钩子在 Router.render 里会随换页清空，
+            所以离开这一页之后不会有人拦着返回键。
+          */
+          window.App.onPageBack = notifSel.on ? function () {
+            notifSel = { on: false, ids: {} };
+            sync();
+            return true;
+          } : null;
         }
 
         /**

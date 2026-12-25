@@ -423,7 +423,6 @@
     "源分支与目标分支不能相同": "Source and target branches cannot be the same",
     "筛选 Star 的仓库…": "Filter starred repositories…",
     "筛选 Star 的仓库和 Gist…": "Filter starred repositories and Gists…",
-    "筛选 Star 的 Gist…": "Filter starred Gists…",
     "翻译已开启（点一下关闭）": "Translation on (tap to turn off)",
     "运行记录不存在或已被删除": "The run does not exist or has been deleted",
     "这个 Gist 不属于你": "This Gist does not belong to you",
@@ -1512,7 +1511,12 @@
     "恢复默认": "Reset to default",
     "已恢复默认": "Reset to default",
     "留空保存即用默认值（GitLite → 本项目仓库）": "Leave empty to use the defaults (GitLite → this project's repo)",
-    "链接要以 http:// 或 https:// 开头": "The link must start with http:// or https://"
+    "链接要以 http:// 或 https:// 开头": "The link must start with http:// or https://",
+    "检测通知周期": "Notification check interval",
+    "分钟": "min",
+    "填 0 表示关闭检测": "Enter 0 to turn the check off",
+    "有未读通知时，顶栏会显示一颗铃铛，点它直接打开通知列表。": "When something is unread, a bell appears in the top bar; tap it to open the notification list.",
+    "请填写 0 或正整数": "Enter 0 or a positive whole number"
   };
   window.I18N_STRINGS = S;
 })();

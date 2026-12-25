@@ -493,6 +493,25 @@
       }).join('') + '</div>';
     },
 
+    /**
+     * 两档「换一批数据」的切换条，两格平分整行（仓库 / Gist）。
+     *
+     * 和 UI.seg 的分工：
+     *   · seg 是**同一批数据换一种排法 / 筛法**（最近更新 / Star 数、未读 / 已读）；
+     *   · 这个换的是**另一份数据源**，所以长得更像页签（.tabs 的样子），
+     *     但 `.tabs` 默认 `flex:none`（跟着文字宽度挤在一起），
+     *     这里要「两格各占一半」，所以配 `.tabs.pair`。
+     *
+     * 「我的 Star」和「首页 → 选择」两处共用它：一个在页面里、一个在弹层里，
+     * 样式和文案都由这里出，才不至于两边各写一份、早晚长得不一样。
+     */
+    pairTabs: function (id, items, current) {
+      return '<div class="tabs pair" id="' + id + '">' + items.map(function (it) {
+        return '<button data-v="' + U.esc(it.key) + '" class="' + (it.key === current ? 'active' : '') + '">' +
+          U.esc(it.label) + '</button>';
+      }).join('') + '</div>';
+    },
+
     /* ---------- 输入框 / 搜索框：全 App 唯一出口 ---------- */
     /**
      * 单行输入框。

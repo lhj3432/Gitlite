@@ -901,6 +901,9 @@
            下次打开才能回填。 */
         Native.setSavedToken(this.token);
       }
+      /* 换令牌 = 换了个人看通知：登录就按设置里的周期起检测，
+         退出就把定时器停掉、顶栏那颗铃铛收起来（startNotifPoll 内部判登录态）。 */
+      try { if (window.App && App.startNotifPoll) App.startNotifPoll(); } catch (e) {}
     },
     /**
      * 退出登录：清掉用户存的令牌。
@@ -1796,7 +1799,7 @@
      * 拿输出的哈希对「设置 → 关于 → 源码指纹」里显示的那串，
      * 一致就说明手上的包确实来自这份源码。
      */
-    SRC_SHA256: '57b549bea6555202a757c66c42fa4c194ffb390ed38883dcbc583f7721874afd'
+    SRC_SHA256: '5a18c9db2aa4e67798be2d4cd5ecbabc0bd4813ac90433b781fc458128a80e5b'
   };
 
   window.API = API;

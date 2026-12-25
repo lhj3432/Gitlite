@@ -105,7 +105,10 @@
         'explore_days': 1,
         /* 首页第一格那枚快捷按钮（名字 + 链接）—— 用户自己填的，跟缓存无关，
            清掉就等于悄悄把它改回默认值，同样留在原地 */
-        'home_shortcut': 1
+        'home_shortcut': 1,
+        /* 「检测通知周期」（分钟，0 = 关闭）—— 用户调过的取值，不是能重新拉回来
+           的缓存；清掉会把它悄悄复位成默认 15 分钟，顶栏图标又开始自己冒出来 */
+        'notif_poll_min': 1
       };
       /* 默认把两项勾选设置一起保下来；用户显式要求清时才从白名单里摘掉 */
       if (!opts.picks) {
@@ -471,10 +474,130 @@
         }
         box.appendChild(b);
       });
+      /* 顺序：页面自己的按钮 → 通知 → 通道 → 下载。
+         通知排在通道/下载之前（更靠左），因为那两个是「下载这条线」的工具，
+         是一组；通知跟页面内容有关，靠里一点更顺手。 */
+      App.appendNotifAction();
       /* 通道按钮必须排在下载按钮**之前**：下载按钮在右边（末尾），
          通道按钮要落在它的左边。 */
       App.appendChannelAction();
       App.appendDownloadAction();
+    },
+
+    /* ---------------- 顶栏未读通知图标 ---------------- */
+
+    /**
+     * 未读数。0 = 没有未读，图标整个不出现（用户要求「有未读通知时才显示」）。
+     *
+     * 取法：`GET /notifications?per_page=1` 只要一条，靠 Link 头的 rel="last"
+     * 反推总数 —— 一次请求拿到准确数字，不用把几十条通知全拉回来。
+     * 只有一页时 Link 里没有 last，那就看这一条有没有（0 / 1 条）。
+     */
+    _unread: 0,
+    _unreadTimer: 0,
+
+    /** 读一次未读数并刷新顶栏图标；失败保持原状（断网不该把图标抹掉） */
+    refreshUnread: function () {
+      if (!window.Session || !window.Session.isLogin) {
+        App.setUnread(0);
+        return Promise.resolve(0);
+      }
+      /* 页面在后台就别打请求：这个轮询是「看有没有新动静」，
+         黑着屏每分钟去问一次 GitHub 纯属白耗配额。 */
+      if (document.hidden) return Promise.resolve(App._unread);
+      return window.API.get('/notifications', { per_page: 1 }, { cache: 0 }).then(function (r) {
+        var n = 0;
+        var last = r && r.link && r.link.last;
+        if (last) {
+          var m = /[?&]page=(\d+)/.exec(last);
+          if (m) n = Number(m[1]) || 0;
+        } else {
+          n = ((r && r.data) || []).filter(function (x) { return x && x.unread; }).length;
+        }
+        App.setUnread(n);
+        return n;
+      }).catch(function () { return App._unread; });
+    },
+
+    setUnread: function (n) {
+      n = n > 0 ? n : 0;
+      var changed = n !== App._unread;
+      App._unread = n;
+      if (changed) App.paintNotifAction();
+    },
+
+    /** 只重画这一颗按钮，不重建整条工具栏（会打断别的按钮的 onclick） */
+    paintNotifAction: function () {
+      var box = document.getElementById('appbar-actions');
+      if (!box) return;
+      var old = box.querySelector('.notif-action');
+      if (old) old.parentNode.removeChild(old);
+      App.appendNotifAction();
+    },
+
+    /**
+     * 顶栏通知图标：只在「登录着 + 有未读 + 不在通知列表页」时出现。
+     *
+     * 不在通知列表页显示：人已经站在通知里了，右上角再放一个「去通知」
+     * 等于原地打转（用户明确要去掉这一颗）。
+     */
+    appendNotifAction: function () {
+      var box = document.getElementById('appbar-actions');
+      if (!box) return;
+      if (!(window.Session && window.Session.isLogin)) return;
+      if (!App._unread) return;
+      var h = (location.hash || '').replace(/^#/, '').split('?')[0];
+      if (h === '/notifications') return;
+      if (box.querySelector('.notif-action')) return;
+      var b = document.createElement('button');
+      b.className = 'icon-btn notif-action';
+      b.setAttribute('aria-label', window.I18n.t('通知'));
+      b.title = window.I18n.t('通知');
+      b.innerHTML = window.icon('bell', 22) + '<i class="notif-dot"></i>';
+      b.onclick = function () { window.Router.go('/notifications'); };
+      /* 插在下载按钮左边（不是直接追加到末尾）：未读数更新时会摘掉重画，
+         追加的话每刷新一次它就在顶栏里往右挪一格，位置跳来跳去。 */
+      var dl = box.querySelector('.dl-action');
+      if (dl) box.insertBefore(b, dl); else box.appendChild(b);
+    },
+
+    /**
+     * 按「检测通知周期」（分钟）起/停轮询。
+     *
+     * 0 或负数 = 关闭检测，连定时器都不留 —— 用户要是关掉它，
+     * 就不该还有一条后台请求在悄悄跑。
+     * 每次改设置都调这一个函数：先清旧定时器再按新值起，不会叠出两条。
+     */
+    startNotifPoll: function () {
+      if (App._unreadTimer) { clearInterval(App._unreadTimer); App._unreadTimer = 0; }
+      /* 先把周期告诉原生：系统通知栏那条轮询（NotifWatchReceiver）和这里
+         必须是同一个值，否则「设置写着每小时」而通知栏还每 15 分钟弹一次。
+         原生在前台会让位（App.sForeground），所以不会两边同时打请求。 */
+      App.syncNotifInterval();
+      /* 没登录就不该有这条轮询：没令牌也问不出东西，白占一个定时器 */
+      if (!(window.Session && window.Session.isLogin)) { App.setUnread(0); return; }
+      var min = App.notifPollMinutes();
+      if (!min) { App.setUnread(0); return; }
+      App.refreshUnread();
+      App._unreadTimer = setInterval(function () { App.refreshUnread(); }, min * 60000);
+    },
+
+    /** 把当前周期交给原生（改了设置、启动、登录各调一次就够） */
+    syncNotifInterval: function () {
+      try {
+        if (window.NativeBridge && typeof window.NativeBridge.setNotifInterval === 'function') {
+          window.NativeBridge.setNotifInterval(App.notifPollMinutes());
+        }
+      } catch (e) { /* 老版本原生没有这个接口，忽略 */ }
+    },
+
+    /** 设置里那一项的值（分钟），没设过就是默认 15 分钟 */
+    notifPollMinutes: function () {
+      var v = window.Store.get('notif_poll_min');
+      if (v === undefined || v === null || v === '') return 15;
+      v = Number(v);
+      if (!isFinite(v) || v < 0) return 15;
+      return Math.min(Math.round(v), 24 * 60);
     },
 
     /**
@@ -1312,6 +1435,16 @@
         return true;
       }
 
+      /*
+        3.5) 页面自己要先吃的返回键。
+
+            典型是通知列表的多选态：长按选中几条之后按返回，用户想的是
+            「退出选择」，不是「离开这一页」。页面在状态变化时把自己挂到
+            App.onPageBack 上，返回 true 表示已经消费掉；Router.render 每次
+            换页都会清掉，不会有上一页的钩子拦住新页面。
+      */
+      if (App.onPageBack && App.onPageBack()) return true;
+
       // 4) 纵向层级：有就逐级退回去
       if (Router.canGoBack()) {
         history.back();
@@ -1780,6 +1913,8 @@
       host.innerHTML = '';
       host.scrollTop = 0;
       App.setActions([]);
+      /* 换页作废上一页的返回钩子（见 handleBack 3.5） */
+      App.onPageBack = null;
       document.getElementById('fab').hidden = true;
 
       var noTab = !!page.noTab;
@@ -2035,6 +2170,10 @@
         else if (startTab !== 'home') location.replace('#/');
       }
       Router.render();
+      /* 未读通知检测：按设置里的周期（默认 15 分钟）轮询一次未读数，
+         有未读才在顶栏挂那颗铃铛。条目的读取仍在通知页自己做，
+         这里只问「有几条」。 */
+      if (window.Session.isLogin) App.startNotifPoll();
       /* 下载角标连同它的轮询一起删了（用户要求）：右上角下载入口只剩图标，
          不再定期调用 downloadStatus() 去算「还有几个在跑」。 */
 
@@ -2288,6 +2427,9 @@
         }
       } catch (e) {
      /* 忽略 */ }
+      /* 回前台补一次未读数：定时器在后台不跑（refreshUnread 里判 document.hidden），
+         不补的话得干等下一个周期，中间这段时间图标是旧数。 */
+      try { if (window.Session && Session.isLogin) App.refreshUnread(); } catch (e) {}
     };
   /* 恢复历史快照 / bfcache 时 pageshow 一定派发，比只等 onResume 更兜底。
      #16（vivo Y33s 报告）与 ColorOS 后台冻结后的一加 ACE 都走这条路径。 */

@@ -596,6 +596,14 @@
   /**
    * 自己名下这一档拆成两页：**仓库**和 **Gist**。
    *
+   * 版面从上到下就三样，顺序是用户定的：
+   *   1. 筛选框（两档**共用**一个 —— 换档不清空输入，这是重点）
+   *   2. 仓库 / Gist 切换条（两格平分整行）
+   *   3. 对应内容（仓库那档还有自己的排序与收藏夹）
+   *
+   * 以前是「每档各带一个搜索框」，切档等于换一个空框 —— 刚输的关键词白输了，
+   * 还得再打一遍。现在关键词归外层，两个 pane 都只读它。
+   *
    * 为什么只在自己名下拆：`/users/{login}/starred` 是公开的，别人的 Star 仓库
    * 看得见；但「别人 Star 的 Gist」GitHub 没有公开接口（/gists/starred 只认
    * 当前令牌的属主），硬拆出一个空的第二页比不拆更糟。
@@ -605,26 +613,49 @@
    */
   function starList(login, box) {
     var isMe = !!(window.Session.user && login === window.Session.user.login);
-    if (!isMe) return starRepoList(login, box);
+    /* 别人的 Star 页没有 Gist 档（见上），但也给一个筛选框 —— 那一档原来就自带 */
+    if (!isMe) return starRepoList(login, box, {});
 
     box.innerHTML =
-      '<div class="tabs" id="starked">' +
-      '<button data-k="repos" class="active">' + window.I18n.t('仓库') + '</button>' +
-      '<button data-k="gists">Gist</button>' +
+      '<div class="search-bar">' +
+        UI.searchBox({ id: 'starkw', placeholder: window.I18n.t("筛选 Star 的仓库和 Gist…") }) +
       '</div>' +
+      UI.pairTabs('starked', [
+        { key: 'repos', label: window.I18n.t('仓库') },
+        { key: 'gists', label: 'Gist' }
+      ], 'repos') +
       '<div id="starrepos"></div><div id="stargists" hidden></div>';
 
     var paneR = UI.$('#starrepos', box), paneG = UI.$('#stargists', box);
+    var kw = '';
+    /* 两个 pane 各自把自己的「重画」注册进来：关键词一变就两边都重筛一遍，
+       这样切到另一档时看到的是同样筛过的结果，不用再输一次。 */
+    var applyR = null, applyG = null;
+    var opts = function () {
+      return {
+        kw: function () { return kw; },
+        bind: function (fn, which) { if (which === 'g') applyG = fn; else applyR = fn; }
+      };
+    };
+    starRepoList(login, paneR, opts());
+    UI.onSearch(box, 'starkw', {
+      input: function (v) { kw = (v || '').trim().toLowerCase(); if (applyR) applyR(); if (applyG) applyG(); },
+      clear: function () { kw = ''; if (applyR) applyR(); if (applyG) applyG(); }
+    });
+
     var loadedG = false;
-    starRepoList(login, paneR);
     UI.$$('#starked button', box).forEach(function (b) {
       b.onclick = function () {
         if (b.classList.contains('active')) return;
-        var k = b.getAttribute('data-k');
+        var k = b.getAttribute('data-v');
         UI.$$('#starked button', box).forEach(function (x) { x.classList.toggle('active', x === b); });
         paneR.hidden = k !== 'repos';
         paneG.hidden = k !== 'gists';
-        if (k === 'gists' && !loadedG) { loadedG = true; starGistList(paneG); }
+        if (k === 'gists' && !loadedG) {
+          loadedG = true;
+          var o = opts(); o.bind = function (fn) { applyG = fn; };
+          starGistList(paneG, o);
+        }
       };
     });
   }
@@ -634,16 +665,19 @@
    *
    * 行用 gistRow —— 和「我的 Gist」长得一样，长按同样出 gistMenu：
    * 在 Star 列表里想取消 Star / 复制直链，不该逼人先点进详情页。
+   *
+   * 筛选框由外层出（和仓库档共用一个），这里只负责「按当前关键词筛自己这批」。
    */
-  function starGistList(box) {
+  function starGistList(box, opts) {
+    opts = opts || {};
     var st = UI.listState(box);
-    /* 搜索框只画一次：翻页时（paged 每页都会回调）重画整个 box 会把正在输的
-       关键词清掉，所以搜索框和列表分成两个容器，翻页只动列表那一个。 */
-    box.innerHTML =
-      '<div class="search-bar">' + UI.searchBox({ id: 'sgf', placeholder: window.I18n.t("筛选 Star 的 Gist…") }) + '</div>' +
-      '<div id="sgl">' + UI.skeleton(4) + '</div>';
+    box.innerHTML = '<div id="sgl">' + UI.skeleton(4) + '</div>';
     var lb = UI.$('#sgl', box);
     var cached = [];
+    function applyKw() {
+      var kw = opts.kw ? opts.kw() : '';
+      UI.filterRows(lb, kw, window.I18n.t('没有匹配的条目'), '.list .list-row');
+    }
     function paint() {
       if (!lb) return;
       if (!cached.length) {
@@ -666,14 +700,10 @@
           });
         });
       }
-      var e = UI.$('#sgf', box);
-      if (e && e.value) UI.filterRows(lb, e.value.toLowerCase(), window.I18n.t('没有匹配的条目'), '.list .list-row');
+      /* 进来时外层可能已经输了关键词（先点 Gist 再去输，或反过来），补筛一次 */
+      applyKw();
     }
-    /* 关键词只筛当前这一批：本地过滤，不再回接口 */
-    UI.onSearch(box, 'sgf', {
-      input: function (v) { UI.filterRows(lb, (v || '').toLowerCase(), window.I18n.t('没有匹配的条目'), '.list .list-row'); },
-      clear: function () { UI.filterRows(lb, '', window.I18n.t('没有匹配的条目'), '.list .list-row'); }
-    });
+    if (opts.bind) opts.bind(applyKw, 'g');
     return window.API.paged('/gists/starred', { per_page: 100 }, 5, { cache: 30000 }, function (all) {
       cached = all;
       if (document.body.contains(box)) paint();
@@ -685,12 +715,23 @@
     });
   }
 
-  function starRepoList(login, box) {
+  /**
+   * Star 的仓库列表。
+   *
+   * opts（可省）：
+   *   opts.kw()        —— 当前筛选关键词（外层那一只搜索框，两个档共用）
+   *   opts.bind(fn)    —— 把「按最新关键词重筛一次」交出去，外层输入时调它
+   *
+   * 不传 opts 时（别人的 Star 页）自己带一个搜索框 —— 那一页没有 Gist 档，
+   * 用不着共用。
+   */
+  function starRepoList(login, box, opts) {
+    opts = opts || {};
     /* 默认落在「最近更新」：来这一页的人是想看「我关注的那些东西哪个出新版本了」，
        不是想回忆自己最早 star 了谁。 */
     var sortKey = 'updated';
     var onlyFav = false;
-    var keyword = '';
+    var ownKw = '';             // 只有不共用搜索框时才会用到
     var raw = [];
     // raw 现在是按哪个取数键拿回来的 —— 见 loadOrderFor() 里的说明
     var loaded = null;
@@ -721,8 +762,15 @@
       /* 收藏夹里的分类隔层：切到「收藏夹」才出现（apply 里控制显隐）。
          全部收藏 / 各列表 / ＋新建，一排横滑 chips，样式全部复用 app.css。 */
       '<div class="chips" id="fav-chips" hidden></div>' +
-      '<div class="search-bar">' + UI.searchBox({ id: 'sf', placeholder: window.I18n.t("筛选 Star 的仓库…") }) + '</div>' +
+      /* 共用那只搜索框在 starList 里；别人的 Star 页没有外层的，才自己出一个 */
+      (opts.kw ? '' : '<div class="search-bar">' + UI.searchBox({ id: 'sf', placeholder: window.I18n.t("筛选 Star 的仓库…") }) + '</div>') +
       '<div id="sl">' + UI.skeleton(4) + '</div>';
+
+    /* 关键词只有一个来源：外层给的就读外层，没给就读自己那只框 */
+    function kwNow() {
+      if (opts.kw) return (opts.kw() || '').toLowerCase();
+      return ownKw;
+    }
 
     /**
      * 一个仓库算不算「已收藏」：收藏名单里有它，或者它在任意一个列表里。
@@ -820,6 +868,7 @@
     function renderListSnap() {
       var b = UI.$('#sl', box); if (!b) return;
       var snaps = window.StarLists ? window.StarLists.reposIn(curList) : [];
+      var keyword = kwNow();
       if (keyword) {
         snaps = snaps.filter(function (r) {
           return (r.full_name || '').toLowerCase().indexOf(keyword) >= 0 ||
@@ -983,6 +1032,7 @@
         var inList = isFav(r.full_name);
         return onlyFav ? inList : !inList;
       });
+      var keyword = kwNow();
       if (keyword) {
         list = list.filter(function (r) {
           return (r.full_name || '').toLowerCase().indexOf(keyword) >= 0 ||
@@ -1135,16 +1185,21 @@
       };
     });
 
-    /* 筛选框接线统一走 UI.onSearch：输入节流后重画，点清除立刻按空词重画 */
-    var sfilter = U.debounce(function () {
-      var e = UI.$('#sf', box);
-      keyword = e ? e.value.trim().toLowerCase() : '';
-      apply();
-    }, 300);
-    UI.onSearch(box, 'sf', {
-      input: function () { sfilter(); },
-      clear: function () { keyword = ''; apply(); }
-    });
+    if (opts.kw) {
+      /* 共用搜索框：把「按最新关键词重筛」交给外层，它输入时两边一起刷新 */
+      if (opts.bind) opts.bind(apply);
+    } else {
+      /* 自己的搜索框：输入节流后重画，点清除立刻按空词重画 */
+      var sfilter = U.debounce(function () {
+        var e = UI.$('#sf', box);
+        ownKw = e ? e.value.trim().toLowerCase() : '';
+        apply();
+      }, 300);
+      UI.onSearch(box, 'sf', {
+        input: function () { sfilter(); },
+        clear: function () { ownKw = ''; apply(); }
+      });
+    }
 
     return load();
   }
@@ -2048,6 +2103,12 @@
               '<button class="set-row" id="logout"><span class="ico">' + window.icon('people', 16) + '</span>' +
               '<span class="k">' + L('settings.switchAccount') + '</span>' + window.icon('chevron-right', 16) + '</button>'
             : '') +
+          /* 「关于」紧跟「切换账号」下方，和上面那串不留空档 —— 它原先单独吊在
+             页面最底（中间隔着整段说明），要滚过去才看得见版本号。现在整块
+             入口是一条连续的行列：配额 → 切换账号 → 关于。 */
+          '<button class="set-row" id="myabout"><span class="ico">' + window.icon('info', 16) + '</span>' +
+          '<span class="k">' + L('settings.about') + '</span>' +
+          '<span class="v">v' + U.esc(appVer()) + '</span>' + window.icon('chevron-right', 16) + '</button>' +
         '</div>' +
         (window.Session.isLogin
           /* 用着内置令牌时也要给「登录」入口 —— 否则用户没法换成自己的令牌：
@@ -2057,13 +2118,6 @@
               ? L('settings.note.embedded')
               : L('settings.note.switch')) + '</div>'
           : '') +
-        /* 「关于」单独一组吊在最后：它是「看一眼版本号」的信息行，
-           跟上面那串会跳走的入口不是一类。 */
-        '<div class="set-group">' +
-          '<button class="set-row" id="myabout"><span class="ico">' + window.icon('info', 16) + '</span>' +
-          '<span class="k">' + L('settings.about') + '</span>' +
-          '<span class="v">v' + U.esc(appVer()) + '</span>' + window.icon('chevron-right', 16) + '</button>' +
-        '</div>' +
         (window.Session.isLogin ? ''
           : '<div class="set-group"><button class="set-row" id="login">' +
             '<span class="ico">' + window.icon('key', 16) + '</span>' +
@@ -2564,6 +2618,12 @@
         setItem('download', window.I18n.t('下载保存位置'), dlDirText(), 'dldir') +
         setItem('device-desktop', window.I18n.t('当前形态'), window.App.deviceSummary(), 'device') +
         setItem('home', L('settings.startTab'), { home: L('settings.startTab.home'), explore: L('settings.startTab.explore'), profile: L('settings.startTab.profile') }[s.startTab], 'start') +
+        /* 检测通知周期：有未读时顶栏才挂那颗铃铛，问多久问一次由这一项决定 */
+        setItem('bell', window.I18n.t('检测通知周期'),
+          (function () {
+            var m = window.App.notifPollMinutes();
+            return m ? m + ' ' + window.I18n.t('分钟') : window.I18n.t('已关闭');
+          })(), 'notifpoll') +
         '</div>' +
         /*
           这里原本挂着一段 .set-note，写的是「启动页决定应用打开时默认显示的标签页。
@@ -2601,11 +2661,10 @@
            不再直通管理面板 —— 用户想换引擎的次数远多于想改排序。 */
         setItem('globe', window.I18n.t('选择翻译引擎'), trEngineText(), 'trmgr') +
         setItem('pulse', window.I18n.t('下载通道管理'), chChannelText(), 'chmgr') +
-        '</div>' +
-        /* 「关于」也挪到「我的」页、设置按钮下方 —— 设置页只留真正会被调整的
-           取值项（外观 / 字体 / 下载位置 / 语言 …），「配额」「关于」这类
-           「看一眼就走」的信息归到「我的」更顺手。 */
-
+        '</div>';
+      /* 上面这串到此为止，必须自己收在分号上 —— 删掉「关于」那一组的时候
+         曾经把它连成一个 `'...' + UI.$$('[data-s]', host).forEach(...)`，
+         于是绑定循环在 innerHTML 赋值**之前**跑，一行都没绑上（点设置项全没反应）。 */
       UI.$$('[data-s]', host).forEach(function (b) {
         b.onclick = function () {
           var k = b.getAttribute('data-s');
@@ -2640,6 +2699,7 @@
             { key: 'explore', label: L('settings.startTab.explore'), icon: 'telescope' },
             { key: 'profile', label: L('settings.startTab.profile'), icon: 'person' }
           ], s.startTab, function (v) { window.Store.set('startTab', v); window.Router.reload(); });
+          if (k === 'notifpoll') return notifPollSheet();
           if (k === 'lang') { if (window.I18n && window.I18n.chooseSheet) return window.I18n.chooseSheet(); return UI.toast(window.I18n.t('当前版本不支持')); }
           if (k === 'trmgr') {
             if (window.GhTranslator && window.GhTranslator.chooseEngine) return window.GhTranslator.chooseEngine();
@@ -2956,6 +3016,52 @@
   }
 
   function dlDirText() { return dlDirInfo().path; }
+  /**
+   * 「检测通知周期」面板。
+   *
+   * 只有一项：多少分钟去问一次 GitHub 有没有未读通知。
+   * 填 0 = 关掉检测 —— 关掉之后 App 不再为这件事发任何请求，顶栏那颗铃铛也不会出现。
+   *
+   * 为什么给输入框而不是固定几档：用户要的是「可自定义时间」，
+   * 5 / 15 / 60 这种档位总会有人正好卡在中间。范围限到 1 分钟～24 小时，
+   * 再小就是白耗 API 配额，再大等于没检测。
+   */
+  function notifPollSheet() {
+    var cur = window.App.notifPollMinutes();
+    var body =
+      '<div class="field"><label>' + window.I18n.t('检测通知周期') + '</label>' +
+      UI.input({ id: 'npm', type: 'number', inputmode: 'numeric',
+        attrs: 'min="0" max="1440" step="1"',
+        value: String(cur), placeholder: '15' }) +
+      '<div class="muted tiny" style="margin-top:8px;line-height:1.55">' +
+        window.I18n.t('填 0 表示关闭检测') + '<br>' +
+        window.I18n.t('有未读通知时，顶栏会显示一颗铃铛，点它直接打开通知列表。') +
+      '</div></div>';
+    UI.sheet({
+      title: window.I18n.t('检测通知周期'), body: body,
+      foot: UI.sheetFoot({ ok: '保存' }),
+      onMount: function () {
+        var root = document.getElementById('sheet-root');
+        if (!root) return;
+        var input = root.querySelector('#npm');
+        var no = root.querySelector('[data-no]'), yes = root.querySelector('[data-yes]');
+        if (no) no.onclick = function () { UI.closeSheet(); };
+        if (yes) yes.onclick = function () {
+          var v = input ? String(input.value).trim() : '';
+          var n = v === '' ? 15 : Number(v);
+          if (!isFinite(n) || n < 0) return UI.toast(window.I18n.t('请填写 0 或正整数'));
+          n = Math.min(Math.round(n), 1440);
+          window.Store.set('notif_poll_min', n);
+          UI.closeSheet();
+          /* 立即按新周期重起定时器（0 就是停掉并收起铃铛） */
+          window.App.startNotifPoll();
+          window.Router.reload();
+          UI.toast(n ? window.I18n.t('已保存') : window.I18n.t('已关闭'));
+        };
+      }
+    });
+  }
+
   function dlDirSheet() {
     var info = dlDirInfo();
     var body =

@@ -61,12 +61,54 @@ public class NotifWatchReceiver extends BroadcastReceiver {
     public static final String ACTION_CHECK = "com.githublite.app.CHECK_NOTIFICATIONS";
 
     /**
-     * 轮询间隔：15 分钟。
+     * 轮询间隔的**默认值**：15 分钟。
      *
      * 以前是 30 分钟 —— 配合下面那个 Doze bug，实际可能几小时才轮到一次，
      * 用户自然觉得「根本收不到」。
+     *
+     * 现在这个只是兜底：实际间隔由设置里的「检测通知周期」（notif_poll_min）
+     * 决定，见 pollBaseMs()。
      */
     private static final long INTERVAL_MS = 15L * 60L * 1000L;
+
+    /** 设置里那一项的存档键（和前端 App.notifPollMinutes 是同一个口径） */
+    private static final String PREF_APP = "hub_prefs";
+    private static final String KEY_MINUTES = "notif_poll_min";
+
+    /**
+     * 用户在设置里选的周期（分钟，0 = 关闭），毫秒。
+     *
+     * 为什么要跟前端同一个值：顶栏那颗铃铛由前端轮询、系统通知栏由这里轮询，
+     * 两边各用各的间隔就会出现「设置写着每小时，通知栏还是每 15 分钟弹」。
+     * 这里是唯一读取点，前端改设置时通过 JsBridge.setNotifInterval 写进来。
+     */
+    private static long pollBaseMs(Context ctx) {
+        if (ctx == null) return INTERVAL_MS;
+        try {
+            String v = ctx.getSharedPreferences(PREF_APP, Context.MODE_PRIVATE)
+                    .getString(KEY_MINUTES, null);
+            if (v != null && !v.trim().isEmpty()) {
+                int m = Integer.parseInt(v.trim());
+                if (m <= 0) return 0L;                       // 0 = 关闭检测
+                return Math.min(m, 24 * 60) * 60L * 1000L;   // 上限一天
+            }
+        } catch (Throwable ignored) { }
+        return INTERVAL_MS;
+    }
+
+    /**
+     * 前端改了「检测通知周期」：存档 + 立刻按新值重排下一次。
+     *
+     * @param minutes 0 = 关闭检测（系统通知栏也停，链不再续）
+     */
+    public static void setInterval(Context ctx, int minutes) {
+        if (ctx == null) return;
+        try {
+            ctx.getSharedPreferences(PREF_APP, Context.MODE_PRIVATE).edit()
+                    .putString(KEY_MINUTES, Integer.toString(Math.max(0, Math.min(minutes, 24 * 60)))).apply();
+        } catch (Throwable ignored) { }
+        if (minutes <= 0) cancel(ctx); else schedule(ctx);
+    }
 
     /** 单次检查最多提醒几条 —— 攒了几百条时不能一次全糊上去 */
     private static final int MAX_SHOW = 5;
@@ -119,7 +161,9 @@ public class NotifWatchReceiver extends BroadcastReceiver {
      * 回到前台（MainActivity.onResume）都会重新挂上，断不了多久。
      */
     public static void schedule(Context ctx) {
-        scheduleAfter(ctx, INTERVAL_MS);
+        long base = pollBaseMs(ctx);
+        if (base <= 0L) { cancel(ctx); return; }   // 用户把检测关了
+        scheduleAfter(ctx, base);
     }
 
     /** @param delayMs 多久之后触发 */
@@ -279,10 +323,26 @@ public class NotifWatchReceiver extends BroadcastReceiver {
     private static void checkOnce(Context ctx) {
         if (!isEnabled(ctx)) return;
 
+        long base = pollBaseMs(ctx);
+        if (base <= 0L) { cancel(ctx); return; }   // 设置里关掉了检测
+
+        /*
+           App 在前台：这一轮不问了。
+
+           前台时顶栏那颗铃铛由前端自己按同一个周期问（js/app.js 的
+           refreshUnread），这里再问一遍等于一个间隔打两次请求；而且用户
+           正盯着屏幕，同一条通知还弹一次系统通知属于打扰。链照续，
+           退到后台后自然接上。
+        */
+        if (App.sForeground) {
+            try { scheduleAfter(ctx, base); } catch (Throwable ignored) { }
+            return;
+        }
+
         String token = SecurePrefs.get(ctx, "gh_token", "");
         if (token == null || token.isEmpty()) {
             /* 没登录：这一轮没得问，但链还得续 —— 用户随时可能登录 */
-            try { scheduleAfter(ctx, INTERVAL_MS); } catch (Throwable ignored) { }
+            try { scheduleAfter(ctx, base); } catch (Throwable ignored) { }
             return;
         }
 
@@ -295,7 +355,7 @@ public class NotifWatchReceiver extends BroadcastReceiver {
             } catch (Throwable ignored) { wl = null; }
         }
 
-        long delay = INTERVAL_MS;
+        long delay = base;
         try {
             Map<String, String> headers = new HashMap<>();
             headers.put("Authorization", "Bearer " + token);
@@ -413,9 +473,11 @@ public class NotifWatchReceiver extends BroadcastReceiver {
             SharedPreferences sp = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE);
             int s = Integer.parseInt(sp.getString(KEY_POLL, ""));
             long v = s * 1000L;
-            if (v > INTERVAL_MS) return Math.min(v, 60 * 60 * 1000L);
+            long base = pollBaseMs(ctx);
+            if (v > base) return Math.min(v, 60 * 60 * 1000L);
+            return base;
         } catch (Throwable ignored) { }
-        return INTERVAL_MS;
+        return pollBaseMs(ctx);
     }
 
     private static String tokenTail(String token) {
