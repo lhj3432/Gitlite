@@ -888,11 +888,25 @@ svg { display: block; }
       接口回来的第二次渲染一重建，位置又跳回最左。
 */
 .tabs {
-  display: flex; background: var(--bg); border-bottom: 1px solid var(--border);
+  display: flex;
+  /* 这一条和顶栏 / 底栏用同一套材质：半透明面 + 磨砂 + 折射，内容从它下面滚过去时
+     会真的透出来。以前是 --bg 实心面 + 一条 1px 底线，深色下就是一块贴死的板，
+     和全局的浮层观感对不上。四行声明与 #appbar 一致：前两行给不认 url() 的 WebView
+     兜底，后两行才是折射；标准属性必须写在 -webkit- 前面。 */
+  background: rgba(255, 255, 255, var(--material-veil));
+  border-bottom: 0;
+  backdrop-filter: saturate(var(--material-sat)) blur(var(--material-blur));
+  -webkit-backdrop-filter: saturate(var(--material-sat)) blur(var(--material-blur));
+  backdrop-filter: url(#lens) saturate(var(--material-sat)) blur(var(--material-blur-liquid));
+  -webkit-backdrop-filter: url(#lens) saturate(var(--material-sat)) blur(var(--material-blur-liquid));
   overflow-x: auto; scrollbar-width: none; position: sticky; top: 0; z-index: 10;
   overscroll-behavior-x: contain;
   -webkit-overflow-scrolling: touch;
   scroll-behavior: auto;
+}
+/* 深色下换面罩颜色，alpha 与浅色对齐（同 #appbar） */
+html[data-theme="dark"] .tabs {
+  background: rgba(28, 28, 30, calc(var(--material-veil) + .10));
 }
 .tabs::-webkit-scrollbar { display: none; }
 .tabs button {
@@ -912,6 +926,9 @@ svg { display: block; }
    左右留白不写在组件里：调用点各有各的容器（页面、弹层），由它们给。 */
 .tabs.pair {
   position: static;
+  /* 分段控件是一块实心浅槽，不需要磨砂：关掉省一层合成 */
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
   gap: 3px;
   padding: 3px;
   background: var(--btn-bg);

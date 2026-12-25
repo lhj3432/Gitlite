@@ -1,3 +1,22 @@
+# GitLite v1.2.137（页签栏换成玻璃，跟顶栏底栏同一套材质）
+
+> 仓库页那一栏「代码 / Actions / 发布 / 更多」以前是 `--bg` 实心面 + 一条 1px 底边线，
+> 深色下就是一块贴死的板。现在它和顶栏、底栏用同一套材质：半透明面 + 磨砂 + 折射，
+> 页面滚动时内容从它下面穿过去会真的透出来。用户页的「概览 / 仓库 / Star / …」同属
+> `.tabs`，一并统一。版本号 1.2.137 / versionCode 1002137。
+
+| 位置 | 改动 |
+| --- | --- |
+| `css/app.css` · `.tabs` | `background: var(--bg)` → `rgba(255,255,255,var(--material-veil))`；`border-bottom` 去掉；补上 `#appbar` 那四行 `backdrop-filter`（前两行给不认 `url()` 的 WebView 兜底，后两行才是 `url(#lens)` 折射；标准属性写在 `-webkit-` 前面） |
+| `css/app.css` · 深色 | 新增 `html[data-theme="dark"] .tabs`：`rgba(28,28,30, calc(--material-veil + .10))`，alpha 与顶栏对齐 |
+| `css/app.css` · `.tabs.pair` | 分段控件（仓库 / Gist 切换）本来就是一块实心浅槽，显式 `backdrop-filter: none` 省一层合成 |
+
+**实测**（500×1084 无头，深浅两色）：`#rtabs` 计算样式 `background = rgba(28,28,30,0.42)`、`border-bottom-width = 0px`、`backdrop-filter = url("#lens") saturate(1.4) blur(3px)`；往 `#view` 追加 14 行填充内容后滚 260px，吸顶的页签栏下方能看见「HTTPS / SSH / 下载 ZIP」与克隆地址卡片透出来并被模糊；页签栏贴顶位置 `y=78`（顶栏下沿），橙线下划线与标题未受影响；用户页 `.tabs` 同观感；九条路由冒烟全 `ERRS[0]`；包内前端 31 文件 0 问题。
+
+包信息：`com.githublite.app` 1.2.137 / 1002137，APK 1 247 588 字节，SHA-256 `5634e000…fba21c8`，源码包 ZIP_SIZE_PLACEHOLDER，SRC_SHA256 `685d9754…0d5a5f`。
+
+---
+
 # GitLite v1.2.136（删除下载记录改成列表，右上角补 ✕）
 
 > 「删除下载记录」不再是一张居中的两按钮小卡片，改成和其它选项一样的底部列表：
