@@ -286,12 +286,13 @@
       act({ action: 'delete', name: name, dlId: id, uri: uri, sub: sub, purgeFile: purgeFile });
       setTimeout(refreshHistory, 400);
     };
+    /* 两个按钮都是「删」：左边只删记录（文件留在下载目录），右边连文件一起删。
+       以前左边叫「取消」、正文还写一句解释，等于把两个删除动作用一句长话拴在一起；
+       现在按钮自己把话说清，正文撤掉，右上角也不留 ✕（没点按钮就等于放弃）。 */
     UI.sheet({
       title: window.I18n.t('删除下载记录'),
-      body: '<div style="font-size:14px;color:var(--fg-muted);line-height:1.6">' +
-        U.esc(window.tf('把「{name}」的文件和记录一起删掉？只删记录请点取消，文件会留在下载目录。',
-          { name: name })) + '</div>',
-      foot: UI.sheetFoot({ ok: window.I18n.t('删除文件'), danger: 1 }),
+      variant: 'dialog',
+      foot: UI.sheetFoot({ cancel: '删除记录', ok: window.I18n.t('删除文件'), danger: 1 }),
       onMount: function (el, close) {
         var yes = root.querySelector('[data-yes]');
         var no = root.querySelector('[data-no]');

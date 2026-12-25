@@ -4,7 +4,7 @@
 界面干净、不装更新器、不做遥测、不塞应用商店那套东西。
 
 - 包名：`com.githublite.app`　应用名：**GitLite**
-- 版本：`1.2.134`（versionCode `1002134`）
+- 版本：`1.2.135`（versionCode `1002135`）
 - 最低支持：Android 7.0（API 24）　编译/目标：API 34
 - 安装包：arm64-v8a（App 内无任何 `.so`，与架构无关，arm64 设备直接可装）
 - 界面：一套观感（Miuix / HyperOS），明暗跟随系统或手选
@@ -114,11 +114,12 @@
 - 断点续传、失败自动换通道、下载进度通知
 - **下载管理页实时显示进行中的任务**：进度百分比、当前通道、可取消（含 App 自取的 Release 附件）
 - **浮层按功能分三档（参考 Miuix / HyperOS）**：选项菜单是底部弹层（顶部一条把手、
-  标题灰小字居中、行 52 高、分隔线 20px 内缩）；确认框是居中小卡片（宽 360 以内、
-  按钮胶囊平分）；编辑器与详情仍是全高面板。三档高度都随内容，只有上限，超了内部滚
+  标题灰小字居中、行 52 高、分隔线 20px 内缩、标题行右上角一枚 ✕）；确认框是居中小卡片
+  （宽 360 以内、按钮胶囊平分）；编辑器与详情仍是全高面板。三档高度都随内容，只有上限，
+  超了内部滚
 - **列表**：分组卡片圆角 20、行内边距 20、分隔线用 `--border`（半像素在 OLED 上会消失）
-- **删一条下载记录的确认框是三态的**：「删除文件」连文件一起删；「取消」只清掉这条记录、
-  文件留在下载目录（正文里写明）；右上角 ✕ 什么都不做，面板关掉就算
+- **删一条下载记录**：居中小卡片只有两个按钮 ——「删除记录」只清记录、文件留在下载目录，
+  「删除文件」连文件一起删。没有正文说明、也没有 ✕，没点按钮就等于放弃
 - **Release 附件 / 源码包 / 构建产物由 App 自己流式下载**：不依赖系统下载器
   （部分 ROM 会静默拒绝），中间跳到 GitHub 的签名地址时自动摘掉令牌，
   下载文件头不对（代理回的错误页）会换下一条通道。
@@ -273,20 +274,20 @@ keytool -genkeypair -keystore keystore/gitlite-release.jks -storetype PKCS12 \
 
 ## 五、校验
 
-本版发布包（`GitLite-1.2.134-arm64-v8a.apk`，1 247 252 字节）：
+本版发布包（`GitLite-1.2.135-arm64-v8a.apk`，1 247 324 字节）：
 
 | 项目 | 值 |
 | --- | --- |
-| APK SHA-256 | `3b2c74e344af614c7bda453f5560ef32fb3ef1768335ac383506624dadcef529` |
+| APK SHA-256 | `bc6e5d1a2399493ecb672194e4a887bf3b894a38d64835cd00ddc166434390e1` |
 | 签名证书 SHA-256 | `d824a1d40864aafc7e423cc074de6be584b4ac92b19420996403847d4981dd88` |
 | 签名 Subject | `CN=GitLite, OU=Self Build, O=GitLite, L=Beijing, ST=Beijing, C=CN` |
-| 包内源码指纹 SRC_SHA256 | `27a9207ae31e9149fd9fd72fe849b0bd7175f471558ead7fa8f49721b7d87aee` |
+| 包内源码指纹 SRC_SHA256 | `1f3ade9217c41aa4d3477049192bbf9c66c88ad8a784abbfa4341e37b1d5afec` |
 
 自检：
 
 ```bash
-shasum -a 256 GitLite-1.2.134-arm64-v8a.apk
-apksigner verify --print-certs GitLite-1.2.134-arm64-v8a.apk
+shasum -a 256 GitLite-1.2.135-arm64-v8a.apk
+apksigner verify --print-certs GitLite-1.2.135-arm64-v8a.apk
 ```
 
 构建后建议顺手核一遍「包里的前端是不是最新的」（增量构建曾经把旧的 `page-user.js` 打进包里）：

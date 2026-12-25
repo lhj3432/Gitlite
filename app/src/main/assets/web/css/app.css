@@ -2605,10 +2605,14 @@ html[data-theme="dark"] .profile-head {
   transform: translateX(-50%);
   pointer-events: none;
 }
-.sheet.menu .sheet-head { padding: 10px 20px 8px; }
+.sheet.menu .sheet-head { position: relative; padding: 10px 56px 8px; }
 .sheet.menu .sheet-head h3 { text-align: center; color: var(--fg-muted); font-size: calc(14px * var(--ui-scale, 1)); }
-/* 标题行里不再需要那枚 ✕：点遮罩、按返回都能关，把手也暗示了「往下拖」 */
-.sheet.menu .sheet-head .icon-btn { display: none; }
+/* 标题行右上角留一枚 ✕：选项多、列表滚到一半时，比「点遮罩」好找。
+   绝对定位不参与 flex，标题因此仍按整条中线居中（若跟着排版走，
+   右边多出 40px 会把标题挤偏）。左右留白对称，长标题在 ✕ 前面就折行。 */
+.sheet.menu .sheet-head .icon-btn {
+  position: absolute; right: 8px; top: 2px; color: var(--fg-subtle);
+}
 .sheet.menu .sheet-body { padding: 0 0 6px; }
 .menu-list { display: flex; flex-direction: column; }
 .sheet.menu .opt {
