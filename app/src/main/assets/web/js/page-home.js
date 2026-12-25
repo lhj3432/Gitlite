@@ -996,13 +996,17 @@
         { icon: 'trash', label: window.I18n.t("清空已读"), key: 'clearread' },
         { icon: 'tasklist', label: window.I18n.t("批量选择"), key: 'multi' },
         { icon: 'sync', label: window.I18n.t('刷新'), key: 'refresh' },
-        { icon: 'eye', label: window.I18n.t("只看未读"), key: 'unread' }
+        { icon: 'eye', label: window.I18n.t("只看未读"), key: 'unread' },
+        /* 改完就地生效：人在通知页，正嫌「怎么还不来」，这时候最想调的就是它，
+           不必先退回「设置」再翻回来。面板就一份（App.notifPollSheet）。 */
+        { icon: 'clock', label: window.I18n.t('检测通知周期'), key: 'interval' }
       ];
     },
     onMenu: function (key) {
       // 与首页菜单同理：刷新 = 清缓存 + 重画，保证拿到的是最新数据
       if (key === 'refresh') { window.API.clearCache(); return window.Router.reload(); }
       if (key === 'unread') return window.Router.go('/notifications?all=0');
+      if (key === 'interval') return window.App.notifPollSheet();
       if (key === 'multi') {
         notifSel = { on: true, ids: {} };
         window.Router.reload();
@@ -1035,7 +1039,7 @@
           /*
             进通知页 = 用户主动来看消息。顺手让原生侧也立刻查一遍 ——
             这样后台提醒有没有在工作，当场就能验证（有新通知会直接弹到
-            系统通知栏），不用干等 15 分钟才知道。
+            系统通知栏），不用干等一个周期（默认 5 分钟）才知道。
 
             注意这不是开关，只是把下一轮检查提前；失败也无所谓，
             页面本身的数据照常从前端接口来。

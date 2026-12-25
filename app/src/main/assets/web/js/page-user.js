@@ -2170,6 +2170,16 @@
         if (lg) lg.onclick = function () { accountSheet(); };
         var li = UI.$('#login', host);
         if (li) li.onclick = function () { window.Router.go('/login'); };
+
+        /* 从「查看合集」里点进某一页后按返回：这里把面板原样再开一次。
+           只认「回退」这一次渲染（Router.backNav）—— 往前走到「我的」页
+           （点底栏、点首页的快捷格）不该凭空冒出这张面板。
+           面板本身不写历史，所以再按一次返回只是关掉它，仍停在本页。 */
+        if (manageBackTo) {
+          var fromPanel = manageBackTo === u.login && window.Router && window.Router.backNav;
+          manageBackTo = '';
+          if (fromPanel) manageGithub(u);
+        }
       };
       if (me) { paint(me); }
       /*
@@ -2444,6 +2454,18 @@
   }
 
   /**
+   * 「查看合集」面板要不要在回到「我的」页时自动再打开一次。
+   *
+   * 记的是当时的登录名（换号后不能把别人的面板开给这个人）。
+   * 用户在面板里点进某一页时置上，回到「我的」页时消费一次。
+   *
+   * 为什么需要它：面板不是路由，换页时 Router.render 一定会把弹层整叠收掉，
+   * 于是在「我的仓库」按返回会落到一张光秃秃的「我的」页 —— 而用户想的是
+   * 「退回上一屏」，上一屏就是那张面板。
+   */
+  var manageBackTo = '';
+
+  /**
    * 「查看合集」：我的仓库 / Star / 议题 / 我的 PR / Gist / 组织 / 通知 /
    * 最近动态 —— 原来这些行直接铺在「我的」页上，把「设置」那一组顶到屏幕之外；
    * 现在收进这张面板（「数据概览」整页已删，不在此列）。
@@ -2456,9 +2478,12 @@
    *    closeAllSheets 去收 —— 收是能收到，但那是「导航之后」的事，
    *    中间隔着一次渲染，屏幕上一瞬间是新页面顶着旧面板。自己关掉就没有这段。
    *    行上同时打 __bound 标记，让那条兜底委托跳过它们，同一次点击只走一遍。
-   *  · 「最近动态」不是路由而是另一张面板：叠在合集面板上会让返回键多走一层
-   *    （先关动态、再关合集），所以同样先 close() 再开。
-   *  · 从目标页按返回，回到的是「我的」页（合集面板不复活）。
+   *  · 从某一行按返回：回到「我的」页，并且**把这张面板再打开一次**（见下面
+   *    P.profile 里的消费逻辑）—— 返回是退回上一屏，上一屏就是面板。
+   *    只在「回退」时补开（判 Router.backNav），横向点标签点到「我的」不会莫名弹层。
+   *  · 「最近动态」不是路由而是另一张面板：**不关**合集面板，直接叠在上面
+   *    （UI.sheet 是层栈，下层 DOM 押着不销毁），返回一次关掉动态、合集面板
+   *    原样还在，正好也是「退一层」。
    */
   function manageGithub(u) {
     var login = (u && u.login) || '';
@@ -2495,9 +2520,15 @@
           if (!r) return;
           row.__bound = true;   // 已自带 onclick，兜底委托不再插一手
           row.onclick = function () {
-            close();
-            if (r.path) window.Router.go(r.path);
-            else if (r.run) r.run();
+            if (r.path) {
+              /* 进的是路由：记下「从这张面板出去的」，面板先收 ——
+                 收的是 DOM，记忆留着，返回「我的」时再原样开回来 */
+              manageBackTo = login;
+              close();
+              window.Router.go(r.path);
+              return;
+            }
+            if (r.run) r.run();
           };
         });
       }
@@ -2680,7 +2711,7 @@
             · setAndAllowWhileIdle + 链式调度：Doze（灭屏静置）期间也能
               被唤醒，不会像普通 setInexactRepeating 那样被推迟到几小时
               一次的维护窗口，导致锁屏期间一条通知都收不到
-            · 15 分钟一轮；登录 / 加完账户 20 秒后建基线；退到后台 3 分钟
+            · 5 分钟一轮（默认值，可在设置页或通知页菜单里改）；登录 / 加完账户 20 秒后建基线；退到后台 3 分钟
               后查一次；打开通知页立刻查一遍
             · 同一条通知只提醒一次
 
@@ -2731,7 +2762,7 @@
             { key: 'explore', label: L('settings.startTab.explore'), icon: 'telescope' },
             { key: 'profile', label: L('settings.startTab.profile'), icon: 'person' }
           ], s.startTab, function (v) { window.Store.set('startTab', v); window.Router.reload(); });
-          if (k === 'notifpoll') return notifPollSheet();
+          if (k === 'notifpoll') return window.App.notifPollSheet();
           if (k === 'lang') { if (window.I18n && window.I18n.chooseSheet) return window.I18n.chooseSheet(); return UI.toast(window.I18n.t('当前版本不支持')); }
           if (k === 'trmgr') {
             if (window.GhTranslator && window.GhTranslator.chooseEngine) return window.GhTranslator.chooseEngine();
@@ -3044,51 +3075,8 @@
   }
 
   function dlDirText() { return dlDirInfo().path; }
-  /**
-   * 「检测通知周期」面板。
-   *
-   * 只有一项：多少分钟去问一次 GitHub 有没有未读通知。
-   * 填 0 = 关掉检测 —— 关掉之后 App 不再为这件事发任何请求，顶栏那颗铃铛也不会出现。
-   *
-   * 为什么给输入框而不是固定几档：用户要的是「可自定义时间」，
-   * 5 / 15 / 60 这种档位总会有人正好卡在中间。范围限到 1 分钟～24 小时，
-   * 再小就是白耗 API 配额，再大等于没检测。
-   */
-  function notifPollSheet() {
-    var cur = window.App.notifPollMinutes();
-    var body =
-      '<div class="field"><label>' + window.I18n.t('检测通知周期') + '</label>' +
-      UI.input({ id: 'npm', type: 'number', inputmode: 'numeric',
-        attrs: 'min="0" max="1440" step="1"',
-        value: String(cur), placeholder: '15' }) +
-      '<div class="muted tiny" style="margin-top:8px;line-height:1.55">' +
-        window.I18n.t('填 0 表示关闭检测') + '<br>' +
-        window.I18n.t('有未读通知时，顶栏会显示一颗铃铛，点它直接打开通知列表。') +
-      '</div></div>';
-    UI.sheet({
-      title: window.I18n.t('检测通知周期'), body: body,
-      foot: UI.sheetFoot({ ok: '保存' }),
-      onMount: function () {
-        var root = document.getElementById('sheet-root');
-        if (!root) return;
-        var input = root.querySelector('#npm');
-        var no = root.querySelector('[data-no]'), yes = root.querySelector('[data-yes]');
-        if (no) no.onclick = function () { UI.closeSheet(); };
-        if (yes) yes.onclick = function () {
-          var v = input ? String(input.value).trim() : '';
-          var n = v === '' ? 15 : Number(v);
-          if (!isFinite(n) || n < 0) return UI.toast(window.I18n.t('请填写 0 或正整数'));
-          n = Math.min(Math.round(n), 1440);
-          window.Store.set('notif_poll_min', n);
-          UI.closeSheet();
-          /* 立即按新周期重起定时器（0 就是停掉并收起铃铛） */
-          window.App.startNotifPoll();
-          window.Router.reload();
-          UI.toast(n ? window.I18n.t('已保存') : window.I18n.t('已关闭'));
-        };
-      }
-    });
-  }
+  /* 「检测通知周期」面板在 app.js 的 App.notifPollSheet：设置页这一行与
+     通知页的菜单项都开它，一份实现两处调用。 */
 
   function dlDirSheet() {
     var info = dlDirInfo();

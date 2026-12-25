@@ -107,7 +107,7 @@
            清掉就等于悄悄把它改回默认值，同样留在原地 */
         'home_shortcut': 1,
         /* 「检测通知周期」（分钟，0 = 关闭）—— 用户调过的取值，不是能重新拉回来
-           的缓存；清掉会把它悄悄复位成默认 15 分钟，顶栏图标又开始自己冒出来 */
+           的缓存；清掉会把它悄悄复位成默认 5 分钟，顶栏图标又开始自己冒出来 */
         'notif_poll_min': 1
       };
       /* 默认把两项勾选设置一起保下来；用户显式要求清时才从白名单里摘掉 */
@@ -580,7 +580,7 @@
     startNotifPoll: function () {
       if (App._unreadTimer) { clearInterval(App._unreadTimer); App._unreadTimer = 0; }
       /* 先把周期告诉原生：系统通知栏那条轮询（NotifWatchReceiver）和这里
-         必须是同一个值，否则「设置写着每小时」而通知栏还每 15 分钟弹一次。
+         必须是同一个值，否则「设置写着每小时」而通知栏还按默认 5 分钟弹。
          原生在前台会让位（App.sForeground），所以不会两边同时打请求。 */
       App.syncNotifInterval();
       /* 没登录就不该有这条轮询：没令牌也问不出东西，白占一个定时器 */
@@ -600,13 +600,62 @@
       } catch (e) { /* 老版本原生没有这个接口，忽略 */ }
     },
 
-    /** 设置里那一项的值（分钟），没设过就是默认 15 分钟 */
+    /** 设置里那一项的值（分钟），没设过就是默认 5 分钟 */
     notifPollMinutes: function () {
       var v = window.Store.get('notif_poll_min');
-      if (v === undefined || v === null || v === '') return 15;
+      if (v === undefined || v === null || v === '') return 5;
       v = Number(v);
-      if (!isFinite(v) || v < 0) return 15;
+      if (!isFinite(v) || v < 0) return 5;
       return Math.min(Math.round(v), 24 * 60);
+    },
+
+    /**
+     * 「检测通知周期」面板。
+     *
+     * 只有一项：多少分钟去问一次 GitHub 有没有未读通知。
+     * 填 0 = 关掉检测 —— 关掉之后 App 不再为这件事发任何请求，顶栏那颗铃铛也不会出现。
+     *
+     * 为什么给输入框而不是固定几档：用户要的是「可自定义时间」，
+     * 5 / 15 / 60 这种档位总会有人正好卡在中间。范围限到 1 分钟～24 小时。
+     *
+     * 放在 App 上而不是某一页里：设置页有一行要开它，通知页的菜单里也有一项
+     * 要开它（改完就地看效果，不用先退回设置）。同一份实现，两处调用。
+     */
+    notifPollSheet: function () {
+      var cur = App.notifPollMinutes();
+      var body =
+        '<div class="field"><label>' + window.I18n.t('检测通知周期') + '</label>' +
+        UI.input({ id: 'npm', type: 'number', inputmode: 'numeric',
+          attrs: 'min="0" max="1440" step="1"',
+          value: String(cur), placeholder: '5' }) +
+        '<div class="muted tiny" style="margin-top:8px;line-height:1.55">' +
+          window.I18n.t('填 0 表示关闭检测') + '<br>' +
+          window.I18n.t('有未读通知时，顶栏会显示一颗铃铛，点它直接打开通知列表。') +
+        '</div></div>';
+      UI.sheet({
+        title: window.I18n.t('检测通知周期'), body: body,
+        foot: UI.sheetFoot({ ok: window.I18n.t('保存') }),
+        onMount: function () {
+          var root = document.getElementById('sheet-root');
+          if (!root) return;
+          var input = root.querySelector('#npm');
+          var no = root.querySelector('[data-no]'), yes = root.querySelector('[data-yes]');
+          if (no) no.onclick = function () { UI.closeSheet(); };
+          if (yes) yes.onclick = function () {
+            var v = input ? String(input.value).trim() : '';
+            /* 留空 = 用默认值（和「没设过」同一个口径，5 分钟） */
+            var n = v === '' ? 5 : Number(v);
+            if (!isFinite(n) || n < 0) return UI.toast(window.I18n.t('请填写 0 或正整数'));
+            n = Math.min(Math.round(n), 1440);
+            window.Store.set('notif_poll_min', n);
+            UI.closeSheet();
+            /* 立即按新周期重起定时器（0 就是停掉并收起铃铛） */
+            App.startNotifPoll();
+            window.Router.reload();
+            UI.toast(n ? window.I18n.t('已保存') : window.I18n.t('已关闭'));
+          };
+        }
+      });
     },
 
     /**
@@ -2179,7 +2228,7 @@
         else if (startTab !== 'home') location.replace('#/');
       }
       Router.render();
-      /* 未读通知检测：按设置里的周期（默认 15 分钟）轮询一次未读数，
+      /* 未读通知检测：按设置里的周期（默认 5 分钟）轮询一次未读数，
          有未读才在顶栏挂那颗铃铛。条目的读取仍在通知页自己做，
          这里只问「有几条」。 */
       if (window.Session.isLogin) App.startNotifPoll();

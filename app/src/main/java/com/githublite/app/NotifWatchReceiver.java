@@ -61,15 +61,16 @@ public class NotifWatchReceiver extends BroadcastReceiver {
     public static final String ACTION_CHECK = "com.githublite.app.CHECK_NOTIFICATIONS";
 
     /**
-     * 轮询间隔的**默认值**：15 分钟。
+     * 轮询间隔的**默认值**：5 分钟。
      *
-     * 以前是 30 分钟 —— 配合下面那个 Doze bug，实际可能几小时才轮到一次，
-     * 用户自然觉得「根本收不到」。
+     * 走过的路：30 分钟 → 15 分钟 → 5 分钟（用户要求）。前两档配合 Doze 限制
+     * 常常几小时才轮到一次，用户会觉得「根本收不到」；5 分钟配合下面的
+     * 条件请求（304 不算配额）才像个即时通知。
      *
-     * 现在这个只是兜底：实际间隔由设置里的「检测通知周期」（notif_poll_min）
+     * 这仍只是兜底：实际间隔由设置里的「检测通知周期」（notif_poll_min）
      * 决定，见 pollBaseMs()。
      */
-    private static final long INTERVAL_MS = 15L * 60L * 1000L;
+    private static final long INTERVAL_MS = 5L * 60L * 1000L;
 
     /** 设置里那一项的存档键（和前端 App.notifPollMinutes 是同一个口径） */
     private static final String PREF_APP = "hub_prefs";
@@ -153,8 +154,9 @@ public class NotifWatchReceiver extends BroadcastReceiver {
      * 一开始是几小时一次。手机放着不动一晚上，一轮都跑不到。
      * 于是白天用着 App 才有反应，晚上、锁屏期间一条都没有。
      *
-     * setAndAllowWhileIdle 能在 idle 时也把设备叫醒干活（系统限制约
-     * 9 分钟一次，15 分钟间隔绰绰有余）。但它**没有 repeating 版本** ——
+     * setAndAllowWhileIdle 能在 idle 时也把设备叫醒干活（系统对它的限制约
+     * 9 分钟一次）。默认周期现在是 5 分钟，进 idle 后会被压到那个下限附近，
+     * 亮屏时仍是老老实实 5 分钟。它**没有 repeating 版本** ——
      * 所以只能排单次，每次干完活自己再排下一次。
      *
      * 这就是链式调度。断链的唯一种类是进程被杀，而开机 / 覆盖安装 /
@@ -199,7 +201,7 @@ public class NotifWatchReceiver extends BroadcastReceiver {
      * 于是用户的真实体验是：登录 → 等 15 分钟建基线 → 再等 15 分钟 →
      * 期间还得恰巧有人回复他，才第一次看到通知。几乎等于「收不到」。
      *
-     * 现在登录后 20 秒就先建一次基线，之后每 15 分钟的正常轮询里，
+     * 现在登录后 20 秒就先建一次基线，之后每 5 分钟的正常轮询里，
      * 只要真有新通知就立刻提醒。
      */
     public static void scheduleSoonAfterLogin(Context ctx) {
@@ -210,7 +212,7 @@ public class NotifWatchReceiver extends BroadcastReceiver {
      * App 退到后台：排一次近期检查。
      *
      * 用户刚用完 App 离开，接下来一段时间最可能有新动静（别人回复你、
-     * @你）。这时候把检查提前一点，比死等 15 分钟贴心得多。
+     * @你）。这时候把检查提前到 3 分钟，比死等一个周期贴心得多。
      */
     public static void scheduleSoonAfterLeave(Context ctx) {
         scheduleAfter(ctx, 3L * 60L * 1000L);
@@ -464,7 +466,7 @@ public class NotifWatchReceiver extends BroadcastReceiver {
      * 下一轮的间隔。
      *
      * 官方响应头 X-Poll-Interval 给的是**下限**（默认 60 秒），本地基线的
-     * 15 分钟本来就更宽松；这里取大者，既尊重官方要求又不会被它拉快到
+     * 5 分钟本来就更宽松；这里取大者，既尊重官方要求又不会被它拉快到
      * 一分钟一醒（那样耗电）。上限压到 1 小时，防止服务端给个离谱的值
      * 把提醒拖成摆设。
      */
