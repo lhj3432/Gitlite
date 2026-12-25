@@ -119,36 +119,28 @@ final class DownloadChannels {
         dgithub.xyz           SSL 证书校验失败
     */
     /**
-     * 出厂内置的下载通道。
+     * 出厂内置的下载通道：**一条都没有**。
      *
-     * ═══ 为什么改成「名字 + 前缀」成对存 ═══
+     * ═══ 为什么清空 ═══
      *
-     * 以前名字是按数组下标算的（`"加速" + (index-1)`）。一旦删掉中间几条，
-     * 留下来的通道就会**整体平移**：原来的「加速4」变成「加速1」，
-     * 用户看到的还是「加速1」，会以为根本没删掉。所以名字写死在数据里，
-     * 删谁就少谁，其余的编号原地不动。
+     * 这里先后放过 18 条、后来砍到 2 条第三方免费代理（云析通道、加速 4）。
+     * 它们的共同问题是「不归我们管」：哪天限速、挂掉、回一个 HTML 错误页，
+     * 用户看到的就是下载变慢或失败，而这几条也不该替用户做「把流量交给谁」的决定。
      *
-     * ═══ 当前清单（精简后）═══
+     * 所以内置清空，默认直连 GitHub：
+     *   · `candidates()` 的直连永远排在第一位，空清单就是「只走直连」，功能一条没少；
+     *   · 需要镜像的人仍可在「下载通道管理 → 新增通道」里自己加（前缀 + 原地址），
+     *     加完立刻参与候选链、测速与换道。
      *
-     * 只剩两条：云析通道 + 加速4。其余 16 条已按用户要求移除：
-     * 云速通道（fastly.jsdelivr.net）、加速1（gh-proxy.com）、加速2（gh.llkk.cc）、
-     * 加速3（cors.isteed.cc）、加速5（gh.noki.icu）、加速6（ghfile.geekertao.top）、
-     * 加速7（ghproxy.net）、加速8（ghfast.top）、加速9（ghproxy.imciel.com）、
-     * 加速10（gh.idayer.com）、加速11（gh.ddlc.top）、加速12（github.boki.moe）、
-     * 加速13（gh.h233.eu.org）、加速14（proxy.vvvv.ee）、
-     * 加速15（ghproxy.homeboyc.cn）、加速16（gh.zwy.one）。
+     * ═══ 老存档怎么办 ═══
      *
-     * 移除的那些是第三方免费代理：随时限速、挂掉、或回一个错误页，
-     * 而且每多一条就多一次「先试错的等待」。留下的两条都是实测 1.2 MB/s 档。
-     * 需要的时候用户仍可在「下载通道管理」里自己加回来（一律按「前缀 + 原地址」拼，
-     * 不再有模板型通道：jsdelivr 那套只代理仓库文件的拼法已整体删除）。
+     * 旧版存过的 builtin=1 条目，在 `JsBridge.ensureChannelsLoaded()` 里按这张
+     * 出厂清单校验（`builtinLabelOf` 返回 null 即丢弃），升级后自动消失，
+     * 不需要用户手删；用户自己加的那几条不受影响（builtin=0，跳过校验）。
      *
      * 每项：{ 显示名, 前缀, 是否实测可用（"1" / "0"） }
      */
-    static final String[][] BUILTINS = {
-            {"云析通道", "https://cdn.gh-proxy.org/", "1"},
-            {"加速4", "https://gh-proxy.at9.net/", "1"},
-    };
+    static final String[][] BUILTINS = {};
 
     /* VERIFIED_COUNT 已随清单精简去掉：现在「是否实测可用」写进 BUILTINS 第三列，
        不再是「前 N 条就是可用的」—— 精简后剩下的条目未必连续。 */
@@ -202,6 +194,12 @@ final class DownloadChannels {
     }
 
     /** 整份替换。空清单没有意义（至少得留直连），退回默认 */
+    /**
+     * 换掉当前清单。
+     *
+     * null / 空 都落到出厂清单 —— 出厂清单现在是**空**的（见 {@link #BUILTINS}），
+     * 所以「删光」得到的就是「只走直连」，与出厂状态一致。
+     */
     static synchronized void setList(java.util.List<Ch> l) {
         LIST = (l == null || l.isEmpty()) ? defaultList() : l;
     }
@@ -328,21 +326,13 @@ final class DownloadChannels {
     }
 
     /**
-     * 按前缀查内置通道的显示名（CLI / 单测用）。
-     *
-     * 显示名现在写死在 {@link #BUILTINS} 里，不再按数组下标推算 ——
-     * 删掉中间一条时，剩下的通道编号不会跟着平移。
-     */
-    static String channelLabel(String prefix) {
-        for (String[] b : BUILTINS) if (b[1].equals(prefix)) return b[0];
-        return "";
-    }
-
-    /**
      * 这个前缀还在不在出厂清单里；在就返回它的显示名，不在返回 null。
      *
      * 存档恢复时用它判定「这条内置通道是不是已被新版下架」
      * （见 JsBridge.ensureChannelsLoaded），用户自建的通道不受影响。
+     *
+     * 出厂清单现在为空（见 {@link #BUILTINS}），所以这里对任何 builtin 条目都
+     * 返回 null —— 老存档里那两条第三方镜像升级后自动消失，正是想要的结果。
      */
     static String builtinLabelOf(String prefix) {
         if (prefix == null || prefix.isEmpty()) return null;

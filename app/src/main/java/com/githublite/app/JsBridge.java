@@ -5457,7 +5457,14 @@ public class JsBridge {
         return true;
     }
 
-    /** 删一条通道（清单至少要留一条） */
+    /**
+     * 删一条通道。
+     *
+     * <p>允许删空：内置通道已经清空（见 {@code DownloadChannels.BUILTINS}），
+     * 「一条都没有、只走直连」是正常状态，不是误操作。以前这里会拦最后一条，
+     * 那时候拦的是「删掉内置之后连代理都没了」；现在用户自己加的那条删不删
+     * 由他自己决定。
+     */
     @JavascriptInterface
     public boolean channelRemove(String id) {
         ensureChannelsLoaded();
@@ -5468,25 +5475,12 @@ public class JsBridge {
             if (l.get(i).id.equals(id)) { l.remove(i); hit = true; }
         }
         if (!hit) return false;
-        /* 至少留一条：全删光会让候选链只剩直连，用户多半是删过头了，
-           直接拦住比事后「怎么又变卡了」好查 */
-        if (l.isEmpty()) return false;
         DownloadChannels.setList(l);
         saveChannels();
         synchronized (probeLock) {
             probeBps.remove(id);
         }
         return true;
-    }
-
-    /** 恢复内置默认清单（把存档删掉即可，读到的就是编译期那一套） */
-    @JavascriptInterface
-    public void channelReset() {
-        DownloadChannels.setList(null);
-        try { dlPrefs().edit().remove(KEY_CH_LIST).apply(); } catch (Throwable ignored) { }
-        synchronized (probeLock) {
-            probeBps.clear();
-        }
     }
 
     /* ═══════════ 测速的「产出」只有一条存档 ═══════════

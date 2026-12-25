@@ -107,7 +107,7 @@
     "历史记录": "History",
     "清空记录": "Clear history",
     "清": "Clear",
-    "公开资源走加速通道，太慢或失败会自动换通道重试。": "Public files go through acceleration channels; if one is slow or fails, the app switches automatically.",
+    "公开资源会按你添加的通道依次尝试，太慢或失败自动换下一条；没加通道就走直连。": "Public files try the channels you added in order and switch when one is slow or fails; with none added, downloads go straight to GitHub.",
     "当前环境没有原生下载能力": "Native downloads are not available in this environment",
     "今天 {t}": "Today {t}",
     "昨天 {t}": "Yesterday {t}",
@@ -1073,6 +1073,7 @@
     "当前环境不支持选择图片": "Picking images isn't supported here",
     "这个版本不支持读取图片": "This version can't read images",
     "新增通道": "Add channel",
+    "还没有添加通道。下载会直连 GitHub；网络不稳时可以在下面新增一条代理。": "No channels yet. Downloads go straight to GitHub; add a proxy below if the network is unstable.",
     "已选 {0}": "Using {0}",
 
 

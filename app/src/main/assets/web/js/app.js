@@ -1006,14 +1006,15 @@
       function reopen() { try { App.openChannelManager(); } catch (e) {
      } }
 
-      /* 按钮组（恢复默认 / 新增通道 / 下载设置）原来压在面板底栏，和通道清单
-         隔着样本行 —— 想动清单得先滑过一整屏设置。现在按钮在上、清单在下：
-         上半屏是「能做什么」，下半屏才是「现在有什么」。
+      /* 按钮组（新增通道 / 下载设置）原来压在面板底栏，和通道清单隔着样本行 ——
+         想动清单得先滑过一整屏设置。现在按钮在上、清单在下：上半屏是「能做什么」，
+         下半屏才是「现在有什么」。
          「下载设置」紧挨着「新增通道」：管清单和管理刻度是同一类事，
-         但刻度不属于清单，所以进下一层面板，不和清单行混排。 */
+         但刻度不属于清单，所以进下一层面板，不和清单行混排。
+         「恢复默认」已随内置通道一起撤掉 —— 出厂清单现在是空的，
+         那个按钮点下去只会把用户自己加的几条清光，没有任何东西可「恢复」。 */
       var acts =
         '<div class="ch-acts">' +
-        '<button class="btn" data-reset>' + window.I18n.t('恢复默认') + '</button>' +
         '<button class="btn primary" data-add>' + window.I18n.t('新增通道') + '</button>' +
         '<button class="btn" data-dlset>' + window.I18n.t('下载设置') + '</button>' +
         '</div>';
@@ -1034,16 +1035,16 @@
         return '<div class="list-row ch-row" data-ch-i="' + i + '">' +
           '<span class="ch-ico">' + window.icon('globe', 15) + '</span>' +
           '<span class="row-main">' +
-          '<span class="row-title">' + U.esc(r.label || r.host || '') +
-          (r.builtin ? ' <span class="ch-tag">' + window.I18n.t("内置") + '</span>' : '') + '</span>' +
+          '<span class="row-title">' + U.esc(r.label || r.host || '') + '</span>' +
           '<span class="row-desc mono">' + U.esc(r.prefix || '') + '</span></span>' +
           '<span class="row-acts"><button class="icon-btn" data-del="' + i + '" aria-label="' + window.I18n.t("删除") + '">' +
           window.icon('trash', 16) + '</button></span></div>';
       }).join('') + '</div>';
 
       var body =
-        '<div class="ch-tip">' + window.I18n.t("共 ") + rows.length + window.I18n.t(" 条通道。点一条可以改地址或名字，右侧垃圾桶直接删掉；改完下一轮测速立刻按新清单走。") +
-        window.I18n.t("内置通道删掉后也能「恢复默认」找回来。") + '</div>' +
+        '<div class="ch-tip">' + (rows.length
+          ? window.I18n.t("共 ") + rows.length + window.I18n.t(" 条通道。点一条可以改地址或名字，右侧垃圾桶直接删掉；改完下一轮测速立刻按新清单走。")
+          : window.I18n.t("还没有添加通道。下载会直连 GitHub；网络不稳时可以在下面新增一条代理。")) + '</div>' +
         acts +
         '<div class="section"></div>' + speedRow +
         '<div class="section"></div>' + chList;
@@ -1089,19 +1090,6 @@
           /* 下载设置也是「进下一层」：它管的是刻度与选通道，和这份清单不是一类东西 */
           var dlsetBtn = root.querySelector('[data-dlset]');
           if (dlsetBtn) dlsetBtn.onclick = function () { closeFn(); App.openDownloadSettings(); };
-          var resetBtn = root.querySelector('[data-reset]');
-          if (resetBtn) resetBtn.onclick = function () {
-            UI.confirm(window.I18n.t('恢复默认通道'),
-              window.I18n.t("会清掉你新增和改过的通道，回到内置清单；已经下载好的文件不受影响。"),
-              window.I18n.t('恢复')).then(function (ok) {
-              if (!ok) return;
-              try { NB.channelReset(); } catch (e) {
-             }
-              UI.toast(window.I18n.t('已恢复默认通道'));
-              closeFn();
-              reopen();
-            });
-          };
         }
       });
     },
