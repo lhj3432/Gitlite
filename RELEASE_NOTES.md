@@ -1,3 +1,27 @@
+# GitLite v1.2.123（背景图改用系统文件选择器，不再进相册）
+
+> 一件：设置页换背景图时，选择器从「相册」换成**上传附件用的那套系统文件浏览器**。
+> 版本号 1.2.123 / versionCode 1002123。
+
+| 位置 | 改动 |
+| --- | --- |
+| 原生桥 | 新增 `pickFileDoc(id, accept)`：与 `pickFile` 同一套回调，但**强制**走 `launchFileBrowser`（`ACTION_OPEN_DOCUMENT`），不进相册降级链。相册只列媒体库（DCIM / Pictures / 截图），壁纸放在 Download、文档目录或某个 App 的文件夹里时翻不到；相册还要媒体权限，被拒就是一张空列表。`ACTION_OPEN_DOCUMENT` 按 URI 授权，不需要任何权限 |
+| JS 桥 | `API.pickFile(accept, { doc: true })` 走新桥；配 `API.canPickDoc()` 做能力判断。老调用方（选 APK、上传附件）不传第二个参数，行为一字未变 |
+| 背景图 | `App.pickBackground` 改成 `pickFile('image/*', { doc: true })`；面板里那行右侧的说明从「相册」改成「文件」，相关注释与 toast 文案一并改口 |
+| 文案 | 映射表把 `相册 → Gallery` 换成 `文件 → Files`（`相册` 已无引用，一条不多一条不少） |
+
+**验证**（无头 Chromium + 原生桩，500×1084）：
+
+| 断言 | 结果 |
+| --- | --- |
+| 加载冒烟：首页 / 我的 / 设置 / 探索 / 搜索 / 我的仓库 × 深浅 × iOS / Miuix × 有无背景图 | 48 次加载全部 `ERRS[0]`，0 个 JS 错误 |
+| 设置页 | 「背景图」一行右侧显示「自定义图片 / 默认」；面板第一行 `选择本地图片 … 文件`，第二行仍是「恢复默认背景」 |
+| 能力判断 | `API.canPickDoc()` 为真时面板才允许点；桩里没有 `pickFileDoc` 时给出「当前环境不支持选择图片」 |
+| i18n | 1484 条键，重复键 0 条；`相册` 在正文里 0 处引用 |
+| 包内前端 | `verify-apk-web.py`：31 个文件，0 个有问题 |
+
+包信息：`GitLite-1.2.123-arm64-v8a.apk`，1 246 188 字节，SHA-256 `fb5f4937d4b41e316e4a17bf2ab6ae78cafe10a22fa21a60a9be6bcdddd1a0fc`，SRC `54704dacf69198bc6af8b8721d31515eb82436c77e36f3919cab036a28cc1dbb`，源码包 7 456 997 字节。
+
 # GitLite v1.2.122（设置页自定义背景图、存储统计对齐系统口径）
 
 > 两件：设置页能换背景图了（本地图片、可恢复默认）；「清除缓存」报的占用
