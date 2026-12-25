@@ -3,8 +3,8 @@
   --bg: #ffffff;
   --canvas: var(--bg);
   --canvas-inset: var(--bg);
-  --border: rgba(60, 60, 67, .18);
-  --border-muted: rgba(60, 60, 67, .13);
+  --border: rgba(60, 60, 67, .26);
+  --border-muted: rgba(60, 60, 67, .16);
   --fg: #000000;
   --fg-muted: rgba(60, 60, 67, .60);
   --fg-subtle: rgba(60, 60, 67, .35);
@@ -13,7 +13,7 @@
   --accent-subtle: rgba(0, 122, 255, .12);
   --btn-bg: #ffffff;
   --btn-bg-hover: #e5e5ea;
-  --btn-border: rgba(60, 60, 67, .18);
+  --btn-border: rgba(60, 60, 67, .22);
   --btn-primary-bg: #007aff;
   --btn-primary-hover: #0060df;
   --btn-primary-fg: #ffffff;
@@ -167,8 +167,8 @@ html[data-theme="dark"] {
   --bg: #1c1c1e;
   --canvas: var(--bg);
   --canvas-inset: var(--bg);
-  --border: rgba(84, 84, 88, .65);
-  --border-muted: rgba(84, 84, 88, .45);
+  --border: rgba(130, 130, 140, .55);
+  --border-muted: rgba(130, 130, 140, .30);
   --fg: #ffffff;
   --fg-muted: rgba(235, 235, 245, .60);
   --fg-subtle: rgba(235, 235, 245, .30);
@@ -177,7 +177,7 @@ html[data-theme="dark"] {
   --accent-subtle: rgba(10, 132, 255, .18);
   --btn-bg: #2c2c2e;
   --btn-bg-hover: #3a3a3c;
-  --btn-border: rgba(84, 84, 88, .65);
+  --btn-border: rgba(130, 130, 140, .50);
   --btn-primary-bg: #0a84ff;
   --btn-primary-hover: #3395ff;
   --btn-primary-fg: #ffffff;
@@ -1647,10 +1647,11 @@ html[data-theme="dark"] .card, html[data-theme="dark"] .set-group, html[data-the
 .btn {
   border-radius: 10px;
   font-weight: 600;
-  border-color: transparent;
+  border-color: var(--btn-border);
   background: var(--btn-bg);
 }
-.btn.primary { background: var(--accent); color: #fff; }
+/* 实心主按钮不留描边：深色边压在 accent 上只会显脏 */
+.btn.primary { background: var(--accent); color: #fff; border-color: transparent; }
 .btn.primary:active { background: var(--btn-primary-hover); }
 .btn.sm { border-radius: 8px; }
 
@@ -1701,6 +1702,15 @@ html[data-theme="dark"] .card, html[data-theme="dark"] .set-group, html[data-the
    那边也设 padding 且权重相同，写在前面会被它盖回去。 */
 .search-input input { padding: 11px 12px; align-self: stretch; }
 .search-input.has-clear input { padding-right: 30px; }
+/* 聚焦的蓝边归外层槽：`.input:focus` 那条画在 input 自己身上（10px 圆角、
+   外加 3px 光晕），而槽是 12px（Miuix 是胶囊）且 overflow:hidden —— 光晕被裁、
+   圆角对不上，看起来就是一个直角蓝框。这里把 input 的框与光晕全撤掉，
+   改由槽用 inset 阴影描边：圆角、裁切跟槽完全一致，也不改任何尺寸。 */
+.search-input input,
+.search-input input:focus { border: 0; box-shadow: none; border-radius: 0; }
+.search-input:focus-within {
+  box-shadow: inset 0 0 0 1.5px var(--accent), 0 0 0 3px var(--accent-subtle);
+}
 /* iOS 的搜索栏右侧是「蓝色文字按钮」，不是描边方块。
    去掉边框 + 用 accent 色 + 字号跟输入框一致，高度对齐后不再显得被挤扁。 */
 .search-bar > .btn {
@@ -2403,8 +2413,8 @@ html[data-style="miuix"] {
   --bg: #ffffff;
   --canvas: var(--bg);
   --canvas-inset: var(--bg);
-  --border: rgba(0, 0, 0, .12);
-  --border-muted: rgba(0, 0, 0, .07);
+  --border: rgba(0, 0, 0, .16);
+  --border-muted: rgba(0, 0, 0, .10);
   --fg: #000000;
   --fg-muted: rgba(0, 0, 0, .56);
   --fg-subtle: rgba(0, 0, 0, .32);
@@ -2413,7 +2423,7 @@ html[data-style="miuix"] {
   --accent-subtle: rgba(52, 130, 255, .12);
   --btn-bg: #f3f3f4;
   --btn-bg-hover: #e8e8ea;
-  --btn-border: rgba(0, 0, 0, .10);
+  --btn-border: rgba(0, 0, 0, .13);
   --btn-primary-bg: #3482ff;
   --btn-primary-hover: #2a72e6;
   --btn-primary-fg: #ffffff;
@@ -2456,8 +2466,8 @@ html[data-style="miuix"][data-theme="dark"] {
   --bg: #1a1a1a;
   --canvas: var(--bg);
   --canvas-inset: var(--bg);
-  --border: rgba(255, 255, 255, .12);
-  --border-muted: rgba(255, 255, 255, .07);
+  --border: rgba(255, 255, 255, .18);
+  --border-muted: rgba(255, 255, 255, .12);
   --fg: #ffffff;
   --fg-muted: rgba(255, 255, 255, .60);
   --fg-subtle: rgba(255, 255, 255, .34);
@@ -2466,7 +2476,7 @@ html[data-style="miuix"][data-theme="dark"] {
   --accent-subtle: rgba(39, 122, 247, .18);
   --btn-bg: #2a2a2a;
   --btn-bg-hover: #353535;
-  --btn-border: rgba(255, 255, 255, .10);
+  --btn-border: rgba(255, 255, 255, .14);
   --btn-primary-bg: #277af7;
   --btn-primary-hover: #3c88f8;
   --btn-primary-fg: #ffffff;

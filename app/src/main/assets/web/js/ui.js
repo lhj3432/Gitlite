@@ -567,8 +567,9 @@
      * 有内容才出现，不再另占一格宽度。
      *
      * 清除按钮的 id 默认是 `<id>c`，要沿用老 id 就传 clearId。
-     * 输入框不带 class="input" —— `.search-input input` 那组样式是另一套（无边框、
-     * 无内边距），叠上 .input 会被撑成一圈框。
+     * 里面那个 input 仍然是 `.input`（UI.input 生成的），但 `.search-input input`
+     * 把它的框、圆角和聚焦光晕都撤掉了：整块灰槽才是「搜索框」，聚焦的蓝边也画在
+     * 槽上（`.search-input:focus-within`），圆角才跟槽一致。
      */
     searchBox: function (o) {
       o = o || {};
