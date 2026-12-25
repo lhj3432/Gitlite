@@ -1772,7 +1772,7 @@
           [{ key: 'branches', label: segLabel('branches', window.I18n.t('分支')) },
            { key: 'tags', label: segLabel('tags', window.I18n.t('标签 / 版本')) }], 'branches') + '</div>' +
         '<div class="search-bar" style="position:static;border:0;padding:8px 0">' +
-        UI.searchBox({ id: 'refq', type: 'search', size: 15, placeholder: window.I18n.t("搜索分支名") }) + '</div>' +
+        UI.searchBox({ id: 'refq', type: 'search', placeholder: window.I18n.t("搜索分支名") }) + '</div>' +
         '<div id="reflist">' + '<div class="ref-loading"><div class="spinner"></div><span>正在加载…</span></div>' + '</div>' +
         '<button class="btn block mt8" id="refmanual">手动输入分支名 / 标签名 / 提交号</button>' +
         '</div>',

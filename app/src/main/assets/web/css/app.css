@@ -1182,13 +1182,21 @@ html[data-theme="dark"] .toast { background: #30363d; }
 /* ============ 搜索 ============ */
 .search-bar { display: flex; align-items: center; gap: 8px; padding: 10px 12px; background: var(--bg); border-bottom: 1px solid var(--border); position: sticky; top: 0; z-index: 10; }
 .search-input {
-  flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 8px 12px;
-  min-height: 40px; border-radius: 8px;
+  flex: 1; min-width: 0; display: flex; align-items: center; padding: 8px 12px;
+  min-height: 40px; border-radius: 8px; position: relative;
   border: 1px solid var(--border); background: var(--canvas);
 }
-.search-input input { flex: 1; border: 0; background: none; outline: none; font-size: calc(16px * var(--ui-scale, 1)); min-width: 0; }
+/* 左边不再留图标位：输入从左侧内边距开始 */
+.search-input input { flex: 1; border: 0; background: none; outline: none; font-size: calc(16px * var(--ui-scale, 1)); min-width: 0; padding: 0; }
+/* 清除按钮浮在输入框内部右侧 —— 给文字让出右边一段，不吃掉整格宽度 */
+.search-input.has-clear input { padding-right: 30px; }
 /* 清除按钮也要够大才点得中 */
-.search-input .clear { background: none; border: 0; color: var(--fg-muted); padding: 4px; display: flex; cursor: pointer; flex: none; }
+.search-input .clear {
+  position: absolute; right: 6px; top: 50%; transform: translateY(-50%);
+  background: none; border: 0; color: var(--fg-muted); padding: 4px;
+  display: flex; align-items: center; justify-content: center; cursor: pointer; flex: none;
+}
+.search-input .clear[hidden] { display: none; }
 /* 「搜索」按钮：flex:none 是关键。
    默认 flex-shrink 是 1，而 .search-input 的 flex-basis 是 0 —— 空间不够时
    永远是被压缩的那一方，窄屏（魅族/小屏机）上就被挤成一条细缝。 */
@@ -1747,6 +1755,12 @@ html[data-nav="glass"] .search-input {
   min-height: 44px;
 }
 html[data-nav="glass"] .search-input input { font-size: calc(17px * var(--ui-scale, 1)); }
+/* 搜索槽里的输入框不自己吃内边距（外面那层槽给），右侧那截留给浮在槽内的清除按钮。
+   这两条必须放在 `html[data-nav="glass"] .input` 之后：那条也设 padding 且同权重高，
+   写在前面的 `.search-input input { padding: 0 }` 会被它盖掉（glass 主题下输入框
+   就顶出一圈内边距，清除按钮压着字）。 */
+html[data-nav="glass"] .search-input input { padding: 0; }
+html[data-nav="glass"] .search-input.has-clear input { padding-right: 30px; }
 /* iOS 的搜索栏右侧是「蓝色文字按钮」，不是描边方块。
    去掉边框 + 用 accent 色 + 字号跟输入框一致，高度对齐后不再显得被挤扁。 */
 html[data-nav="glass"] .search-bar > .btn {

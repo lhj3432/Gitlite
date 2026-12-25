@@ -1390,7 +1390,7 @@
         '<div class="search-bar">' +
         /* 搜索框统一走 UI.searchBox（放大镜 + 输入 + 清除），接线走 UI.onSearch。
            这段 markup 以前在搜索页、仓库列表、Star 列表、分支选择里各写一遍。 */
-        UI.searchBox({ id: 'q', value: q, placeholder: window.I18n.t('搜索仓库、用户、代码…'), size: 18, clearId: 'clr' }) +
+        UI.searchBox({ id: 'q', value: q, placeholder: window.I18n.t('搜索仓库、用户、代码…'), clearId: 'clr' }) +
         '<button class="btn" id="go">搜索</button>' +
         '</div>' +
         /* GitHub 链接的「直接打开」提示条。

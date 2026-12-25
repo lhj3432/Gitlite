@@ -533,13 +533,17 @@
     },
 
     /**
-     * 搜索 / 筛选框：放大镜 + 输入 + 清除按钮，一整块。
+     * 搜索 / 筛选框：一个圆角输入槽 + 右侧清除按钮，一整块。
      *
      * 五个页面（搜索、仓库列表、Star 列表、分支选择、面板内置）以前各写一遍
-     * 同样的三段 markup，连图标的字号都要各调一次。现在只有这一份：
+     * 同样的 markup，连图标的字号都要各调一次。现在只有这一份：
      *
      *   UI.searchBox({ id:'rf', placeholder:'筛选仓库…', value: q })
      *   …插进页面后：UI.onSearch(host, 'rf', { input: fn, clear: fn })
+     *
+     * 左侧不再放放大镜：那图标占的是输入空间，而搜索框本来就长在搜索页/筛选栏里，
+     * 用途一目了然；腾出来的位置给文字。清除按钮**浮在输入框内部右侧**（绝对定位），
+     * 有内容才出现，不再另占一格宽度。
      *
      * 清除按钮的 id 默认是 `<id>c`，要沿用老 id 就传 clearId。
      * 输入框不带 class="input" —— `.search-input input` 那组样式是另一套（无边框、
@@ -549,12 +553,14 @@
       o = o || {};
       var id = o.id || 'q';
       var cid = o.clearId || (id + 'c');
-      return '<div class="search-input">' + window.icon(o.icon || 'search', o.size || 17) +
+      var hasClear = o.clear !== false;
+      return '<div class="search-input' + (hasClear ? ' has-clear' : '') + '">' +
         UI.input({ id: id, value: o.value, placeholder: o.placeholder, type: o.type,
           autocomplete: 'off', attrs: o.inputAttrs }) +
-        (o.clear === false ? '' :
-          '<button class="clear" id="' + cid + '"' + (o.value ? '' : ' hidden') + '>' +
-          window.icon('x-circle-fill', 17) + '</button>') + '</div>';
+        (hasClear
+          ? '<button class="clear" id="' + cid + '"' + (o.value ? '' : ' hidden') + '>' +
+            window.icon('x-circle-fill', 16) + '</button>'
+          : '') + '</div>';
     },
 
     /**

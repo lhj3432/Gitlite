@@ -452,7 +452,7 @@
     UI.sheet({
       title: isNew ? window.I18n.t("新建列表") : window.I18n.t("重命名列表"),
       body: '<div class="search-bar" style="margin-top:2px">' +
-        UI.searchBox({ id: 'sl-name', icon: 'pencil', size: 15, clear: false,
+        UI.searchBox({ id: 'sl-name', clear: false,
           inputAttrs: 'maxlength="40"',
           placeholder: window.I18n.t("列表名称，比如：工具 / 追更 / 以后再看") }) + '</div>' +
         (isNew ? '' : '<p class="muted tiny" style="text-align:center;margin:6px 0 0">重命名不影响列表里已加入的仓库</p>'),
