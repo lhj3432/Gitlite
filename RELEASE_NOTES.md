@@ -22,7 +22,7 @@
 | 加载冒烟：七路由 | 首页 / 我的 / 设置 / 通知 / 我的议题 / 我的拉取请求 / 我的 Gist，全部 `ERRS[0]`，0 个 JS 错误 |
 | 包内前端 | `verify-apk-web.py`：31 个文件，0 个有问题 |
 
-包信息：`GitLite-1.2.131-arm64-v8a.apk`，1 244 476 字节，SHA-256 `a8dc2b5d402c00cbbf383ef7d00fba105b5b96c65d33d7e527ae09cdf292c23b`，SRC `ef270835290aca1d344e29a4df273a10d26c3d8b069357e7877a60f2864189bd`，源码包 ZIP_SIZE_PLACEHOLDER。
+包信息：`GitLite-1.2.131-arm64-v8a.apk`，1 244 476 字节，SHA-256 `a8dc2b5d402c00cbbf383ef7d00fba105b5b96c65d33d7e527ae09cdf292c23b`，SRC `ef270835290aca1d344e29a4df273a10d26c3d8b069357e7877a60f2864189bd`，源码包 7 468 715。
 
 ---
 
