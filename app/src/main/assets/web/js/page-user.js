@@ -1869,21 +1869,23 @@
            零件与事件都出自 nameCell/idChip/bindCopyBits，改一边两边都变。 */
         idChip(u) +
         '</div>' +
-        /* 统计七项全放在头像与用户名**右侧**的两列小格子里：左边是数字、右边是标签。
+        /* 统计七项全放在头像与用户名**右侧**的两列小格子里：左边是标签、右边是数字。
            原先它们铺成两整行（仓库/收到 Star/被 Fork 一行，社交与收藏一行），
            把头像和用户名挤成孤零零一行、卡面还高。挪到右侧后卡面矮了一截，
            眼睛也能顺着「头像 → 名字 → 数字」一次读完。
            仓库数用 repoCount（/user 给 total_private_repos，只数公开会少）；
            收到 Star / 被 Fork 要把每个仓库的数字加起来，同步拿不到，
-           先占位「—」，由下面 repoStarsForks() 回填。 */
+           先占位「—」，由下面 repoStarsForks() 回填。
+           顺序是「标签在前、数字在后」：两列各自成列（标签右对齐、数字左对齐），
+           跟在网上看的那种「仓库 5」一致。 */
         '<div class="stat-grid">' +
-        '<a href="#/' + U.esc(u.login) + '?tab=repos"><b>' + U.num(repoCount(u)) + '</b><span>' + L('stats.repos') + '</span></a>' +
-        '<a href="#/' + U.esc(u.login) + '?tab=followers"><b>' + U.num(u.followers) + '</b><span>' + L('stats.followers') + '</span></a>' +
-        '<span><b id="gotstars">—</b><span>' + window.I18n.t('收到 Star') + '</span></span>' +
-        '<a href="#/' + U.esc(u.login) + '?tab=following"><b>' + U.num(u.following) + '</b><span>' + L('stats.following') + '</span></a>' +
-        '<span><b id="gotforks">—</b><span>' + window.I18n.t('被 Fork') + '</span></span>' +
-        '<a href="#/' + U.esc(u.login) + '?tab=stars"><b id="starcount">—</b><span>Star</span></a>' +
-        '<a href="#/gists"><b>' + U.num(gistCount(u)) + '</b><span>Gist</span></a>' +
+        '<a href="#/' + U.esc(u.login) + '?tab=repos"><span>' + L('stats.repos') + '</span><b>' + U.num(repoCount(u)) + '</b></a>' +
+        '<a href="#/' + U.esc(u.login) + '?tab=followers"><span>' + L('stats.followers') + '</span><b>' + U.num(u.followers) + '</b></a>' +
+        '<span><span>' + window.I18n.t('收到 Star') + '</span><b id="gotstars">—</b></span>' +
+        '<a href="#/' + U.esc(u.login) + '?tab=following"><span>' + L('stats.following') + '</span><b>' + U.num(u.following) + '</b></a>' +
+        '<span><span>' + window.I18n.t('被 Fork') + '</span><b id="gotforks">—</b></span>' +
+        '<a href="#/' + U.esc(u.login) + '?tab=stars"><span>Star</span><b id="starcount">—</b></a>' +
+        '<a href="#/gists"><span>Gist</span><b>' + U.num(gistCount(u)) + '</b></a>' +
         '</div>' +
         '</div>' +
         (u.bio ? '<div class="profile-bio">' + U.esc(u.bio) + '</div>' : '') +

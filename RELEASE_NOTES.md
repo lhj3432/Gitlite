@@ -1,3 +1,26 @@
+# GitLite v1.2.103（资料卡统计改「标签 数字」两列对齐、卡面换成首页同款圆角卡片）
+
+> 接着上一版再调两处观感：资料卡里的统计从「数字 标签」改成「标签 数字」，四列各自对齐；
+> 卡面本身从满宽平铺改成跟首页顶部同一套圆角卡片。版本号 1.2.103 / versionCode 1002103。
+
+| 位置 | 改动 |
+| --- | --- |
+| `.profile-head` | 改成卡片：`border:1px solid var(--border)` + `border-radius: var(--radius)` + `margin: 8px 12px 12px` + `overflow:hidden`，去掉原来的 `border-bottom`。它不在 `.page` 容器里（页面自己拼 headHtml），所以上边距自己给 8px。看自己（`P.profile`）与看别人（`P.user`）两处共用这条样式，一起变 |
+| `.stat-grid` | 改成 4 列网格 + 子元素 `display:contents`：每格（`<a>`/`<span>`）不生成盒子，里面的「标签」「数字」直接成为网格项，于是第 1/3 列是所有标签（右对齐成一列）、第 2/4 列是所有数字（左对齐成一列）。要是让每格自己 justify，标签右边缘会随「5」和「—」的宽度左右跳 |
+| 统计 markup | 七项改成「`<span>标签</span><b>数字</b>`」，顺序与网页端一致（仓库 5 / 粉丝 2 …）；`#gotstars` / `#gotforks` / `#starcount` 三个 id 与 href 不变，回填逻辑没动 |
+| 细节 | 第二对（第 3 个网格项起）`padding-left:14px`，否则两组粘成一片；按下反馈落在子元素上（`a:active b, a:active span { opacity:.6 }`），因为格子已经没有自己的盒子 |
+
+**验证**（无头 Chromium + 原生桩，31 个包内前端文件另由 `verify-apk-web.py` 核对）：
+
+| 断言 | 结果 |
+| --- | --- |
+| 我的页 | 卡面圆角描边、左右各留 12px；统计两列读作「仓库 5 / 粉丝 2」「收到 Star — / 关注 1」「被 Fork — / Star 0」「Gist 4」；标签右边缘与数字左边缘各自成一条竖线 |
+| 别人主页 | 同一张卡同样圆角；下方 tab 条与「已关注」按钮不受影响 |
+| 包内前端 | 核对 31 个文件，0 个有问题 |
+
+包信息：`com.githublite.app` 1.2.103 / 1002103，APK 1 226 332 字节，SHA-256 `0879d58c…0d5f3b`，
+SRC_SHA256 `9ca3e2eb…dad294b`，源码包 ZIP_SIZE_PLACEHOLDER 字节。
+
 # GitLite v1.2.102（Gist 菜单改名归位、Gist 计数、Pages 构建列表不压字、资料卡统计右移）
 
 > 四件小事：Gist 操作菜单两个名字改成「复制克隆地址 / 复制单文件直链」，「修订历史」挪到
