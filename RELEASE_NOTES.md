@@ -22,7 +22,7 @@
 | 运行期 | 全程 0 个 JS 错误，界面无 `undefined`；包内前端 31 文件 0 问题 |
 
 包信息：`com.githublite.app` 1.2.110 / 1002110，APK 1 231 440 字节，SHA-256 `9e3f2251…6de04365d5`，
-SRC_SHA256 `57b549be…21874afd`，源码包 ZIP_SIZE_PLACEHOLDER 字节。
+SRC_SHA256 `57b549be…21874afd`，源码包 7 423 479 字节。
 
 # GitLite v1.2.109（我的 Star 拆仓库 / Gist 两档，首页快捷列表收 Gist）
 
