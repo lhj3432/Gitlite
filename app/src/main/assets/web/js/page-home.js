@@ -559,9 +559,36 @@
     b.onclick = function (ev) {
       ev.preventDefault();
       if (longPressed) { longPressed = false; return; }
-      var hs = homeShortcut();
-      window.openWeb(hs.url, hs.label);
+      openShortcut(homeShortcut());
     };
+  }
+
+  /**
+   * 点开快捷按钮：按链接类型分流，别一律丢给浏览器。
+   *
+   *   站内可渲染（仓库 / 目录 / 文件 / gist / 议题 / 发布页…）→ 直接 Router.go。
+   *     走站内路由才有登录态（Cookie 里没有令牌，浏览器打开的那些页面是**未登录**
+   *     的，私有仓库直接 404 —— 这正是要分流的理由）。
+   *   不可渲染的文件（Release 附件、codeload 源码包）→ 内置下载器，
+   *     带 Authorization 头，私有仓库的附件也下得下来。
+   *   其余（github 之外的站、App 没有的 GitHub 页面）→ 内置浏览器。
+   *
+   * 判断整个交给 GhLink.parse：正文里点链接走的也是它，
+   * 这里再写一套正则迟早两边对不上（同一条链接在首页和正文里去向不同）。
+   */
+  function openShortcut(hs) {
+    var hit = (window.GhLink && window.GhLink.parse) ? window.GhLink.parse(hs.url) : null;
+    if (hit && hit.kind === 'route') {
+      window.Router.go(hit.path);
+      return;
+    }
+    if (hit && hit.kind === 'download' && window.Native && window.Native.downloadFile) {
+      window.Native.downloadFile(hit.url, hit.name, {
+        headers: window.Native.authHeaders ? window.Native.authHeaders() : null
+      });
+      return;
+    }
+    window.openWeb((hit && hit.url) || hs.url, hs.label);
   }
 
   function editShortcut(host) {

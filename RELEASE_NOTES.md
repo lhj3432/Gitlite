@@ -1,3 +1,32 @@
+# GitLite v1.2.108（首页快捷按钮按链接类型分流：站内 / 下载 / 浏览器）
+
+> 上一版快捷按钮一律丢给内置浏览器 —— 浏览器里没有令牌，私有仓库、私有 gist 打开就是 404。
+> 这版按链接类型分流：GitHub 站内可渲染的直接进站内页（带登录态），
+> Release 附件与源码包走下载器（带 Authorization），其余才交浏览器。
+> 版本号 1.2.108 / versionCode 1002108。
+
+| 位置 | 改动 |
+| --- | --- |
+| `openShortcut(hs)` | 新增，取 GhLink.parse 的结果分三路：`route` → `Router.go(path)`；`download` → `Native.downloadFile(url, name, { headers: authHeaders() })`；其余 → `window.openWeb(url, label)` |
+| 判断来源 | 直接用 `window.GhLink.parse`（正文里点链接走的同一个解析器），不在首页另写一套正则 —— 否则同一条链接在首页和正文里去向会不一样 |
+| 覆盖范围 | 仓库主页 / `tree` / `blob`（含 `raw.githubusercontent.com`，落成站内文件页）/ gist / 议题 / PR / 发布 / 提交 / Actions / 各 tab；`releases/download/…` 与 `codeload` 源码包走下载；App 没有的 GitHub 页（wiki、discussions、marketplace、设置…）与外部站点走浏览器 |
+| 未改 | 长按改名 / 改链接面板、`home_shortcut` 存储与清缓存白名单 |
+
+**验证**（无头 Chromium + 原生桩，逐条改 `home_shortcut` 再点一次按钮）：
+
+| 输入链接 | 结果 |
+| --- | --- |
+| `github.com/lhj3432/Gitlite` | 站内 → `#/lhj3432/Gitlite` |
+| `…/blob/main/README.md` | 站内 → `#/lhj3432/Gitlite/blob/README.md?ref=main` |
+| `gist.github.com/lhj3432/abcdef…1234` | 站内 → `#/gist/abcdef…1234` |
+| `…/releases/download/v1/app.apk` | 下载器收到 `app.apk` + 原始直链，路由不动 |
+| `example.com/hello` | 内置浏览器收到 `https://example.com/hello` |
+| `…/issues/12` | 站内 → `#/lhj3432/Gitlite/issues/12` |
+| 包内前端 | 核对 31 个文件，0 个有问题 |
+
+包信息：`com.githublite.app` 1.2.108 / 1002108，APK 1 229 904 字节，SHA-256 `835587af…4c80f06a8`，
+SRC_SHA256 `91eced79…23db8c1a0`，源码包 ZIP_SIZE_PLACEHOLDER 字节。
+
 # GitLite v1.2.107（首页第一格改可自定义快捷按钮、注册时间去图标单行）
 
 > 两处：首页顶部卡片那格「头像 + 用户名」撤掉，换成一枚可自定义的快捷按钮
