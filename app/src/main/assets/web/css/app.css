@@ -2369,3 +2369,210 @@ input[type="search"]::-webkit-search-decoration { -webkit-appearance: none; disp
 .ch-row.on .ch-tag { color: var(--accent); border-color: var(--accent); }
 
 
+
+/* ============================================================
+   Miuix 皮肤（小米 HyperOS 观感）—— data-style="miuix" 时生效
+   ------------------------------------------------------------
+   与 data-theme 正交，俩轴别混：
+
+     data-theme = "light" | "dark"     明暗（跟随系统 / 手选）
+     data-style = "ios"   | "miuix"    皮肤（形状 + 色板 + 材质）
+
+   为什么做成「皮肤」而不是再写一套页面样式：页面结构只该有一套，
+   皮肤只改令牌与几何 —— 颜色、圆角、行高、分隔线起画位置都在下面
+   一组变量里，组件规则借 var() 自动跟着走，不需要为每个页面写第二遍。
+
+   取值依据是 Miuix（HyperOS 组件库）的 Color System：primary 浅色
+   #3482FF / 深色 #277AF7，error 浅色 #E94634 / 深色 #F12522，onPrimary
+   恒白；表面与文字按同一套「面 → 主文字 → 次级文字 → 三级文字」分层。
+   形状上 HyperOS 是「大圆角卡片 + 胶囊控件 + 20px 起画的分隔线」，
+   材质偏磨砂而不是液态玻璃，所以噪点与高光都压淡。
+   ============================================================ */
+
+html[data-style="miuix"] {
+  /* ---- 色板：浅色 ---- */
+  --bg: #ffffff;
+  --canvas: #f5f5f6;
+  --canvas-inset: #f5f5f6;
+  --border: rgba(0, 0, 0, .12);
+  --border-muted: rgba(0, 0, 0, .07);
+  --fg: #000000;
+  --fg-muted: rgba(0, 0, 0, .56);
+  --fg-subtle: rgba(0, 0, 0, .32);
+  --accent: #3482ff;
+  --accent-emphasis: #3482ff;
+  --accent-subtle: rgba(52, 130, 255, .12);
+  --btn-bg: #f3f3f4;
+  --btn-bg-hover: #e8e8ea;
+  --btn-border: rgba(0, 0, 0, .10);
+  --btn-primary-bg: #3482ff;
+  --btn-primary-hover: #2a72e6;
+  --btn-primary-fg: #ffffff;
+  --btn-danger-fg: #e94634;
+  --success: #12b76a;
+  --success-emphasis: #12b76a;
+  --success-subtle: rgba(18, 183, 106, .12);
+  --danger: #e94634;
+  --danger-subtle: rgba(233, 70, 52, .12);
+  --attention: #ff8f1f;
+  --attention-subtle: rgba(255, 143, 31, .14);
+  --done: #7c6cf5;
+  --done-subtle: rgba(124, 108, 245, .14);
+  --neutral-subtle: rgba(0, 0, 0, .06);
+  --neutral-emphasis: rgba(0, 0, 0, .45);
+  --overlay-shadow: 0 10px 32px rgba(0, 0, 0, .16);
+  --header-bg: rgba(255, 255, 255, .86);
+  --tabbar-bg: #ffffff;
+
+  /* ---- 形状与节奏 ---- */
+  --radius: 18px;          /* 卡片 / 分组：HyperOS 的大圆角 */
+  --appbar-h: 56px;
+  --tabbar-h: 60px;
+  --tabbar-lift: 12px;
+  --tabbar-gutter: 16px;
+
+  /* ---- 材质：磨砂，不是液态玻璃 ---- */
+  --material-blur: 24px;
+  --material-sat: 140%;
+  --ios-noise-opacity: .025;
+  --material-veil: .28;
+  --nav-surface: rgba(250, 250, 252, .62);
+  --nav-inner: linear-gradient(180deg, rgba(255, 255, 255, .5) 0%, rgba(255, 255, 255, .06) 46%, rgba(255, 255, 255, 0) 100%);
+  --nav-liquid:
+      inset 0 1px 1px -0.5px rgba(255, 255, 255, .55),
+      inset 0 -1px 1px -0.5px rgba(0, 0, 0, .05),
+      inset 1px 0 2px -1px rgba(255, 255, 255, .35),
+      inset -1px 0 2px -1px rgba(255, 255, 255, .35);
+  --nav-shadow: 0 8px 24px rgba(0, 0, 0, .10);
+}
+
+html[data-style="miuix"][data-theme="dark"] {
+  /* ---- 色板：深色 ---- */
+  --bg: #1a1a1a;
+  --canvas: #000000;
+  --canvas-inset: #000000;
+  --border: rgba(255, 255, 255, .12);
+  --border-muted: rgba(255, 255, 255, .07);
+  --fg: #ffffff;
+  --fg-muted: rgba(255, 255, 255, .60);
+  --fg-subtle: rgba(255, 255, 255, .34);
+  --accent: #277af7;
+  --accent-emphasis: #277af7;
+  --accent-subtle: rgba(39, 122, 247, .18);
+  --btn-bg: #2a2a2a;
+  --btn-bg-hover: #353535;
+  --btn-border: rgba(255, 255, 255, .10);
+  --btn-primary-bg: #277af7;
+  --btn-primary-hover: #3c88f8;
+  --btn-primary-fg: #ffffff;
+  --btn-danger-fg: #f12522;
+  --success: #2ed47a;
+  --success-emphasis: #2ed47a;
+  --success-subtle: rgba(46, 212, 122, .16);
+  --danger: #f12522;
+  --danger-subtle: rgba(241, 37, 34, .18);
+  --attention: #ffa02e;
+  --attention-subtle: rgba(255, 160, 46, .18);
+  --done: #9a8cf8;
+  --done-subtle: rgba(154, 140, 248, .18);
+  --neutral-subtle: rgba(255, 255, 255, .08);
+  --neutral-emphasis: rgba(255, 255, 255, .45);
+  --overlay-shadow: 0 10px 32px rgba(0, 0, 0, .55);
+  --header-bg: rgba(0, 0, 0, .82);
+  --tabbar-bg: #000000;
+
+  --material-veil: .32;
+  --nav-surface: rgba(32, 32, 34, .64);
+  --nav-inner: linear-gradient(180deg, rgba(255, 255, 255, .10) 0%, rgba(255, 255, 255, .03) 48%, rgba(255, 255, 255, 0) 100%);
+  --nav-liquid:
+      inset 0 1px 1px -0.5px rgba(255, 255, 255, .28),
+      inset 0 -1px 1px -0.5px rgba(255, 255, 255, .10),
+      inset 1px 0 2px -1px rgba(255, 255, 255, .14),
+      inset -1px 0 2px -1px rgba(255, 255, 255, .14);
+  --nav-shadow: 0 10px 28px rgba(0, 0, 0, .5);
+}
+
+/* ---------- 分组：更大的圆角、更松的行 ---------- */
+html[data-style="miuix"] .card,
+html[data-style="miuix"] .set-group,
+html[data-style="miuix"] .list { border-radius: var(--radius); }
+html[data-style="miuix"] .list-row,
+html[data-style="miuix"] .set-row,
+html[data-style="miuix"] .hist-row { min-height: 56px; }
+/* 分隔线从 20px 起画（iOS 那套是 15px），且不再画到右边缘 */
+html[data-style="miuix"] .list-row::after,
+html[data-style="miuix"] .set-row::after,
+html[data-style="miuix"] .hist-row::after { left: 20px; right: 20px; }
+
+/* 画布：HyperOS 是平的。iOS 皮肤底下那层色晕 + 斜纹是为「液态玻璃折射」
+   铺的原料（卡片是纱，必须有东西可透）；这一套卡片改成实色面以后，
+   原料就没人用了，留着只是给整套配色染上一层蓝橙，和 Miuix 的色板打架。 */
+html[data-style="miuix"] #view,
+html[data-style="miuix"][data-theme="dark"] #view {
+  background-image: linear-gradient(180deg, var(--canvas), var(--canvas));
+}
+
+/* 分组的面：HyperOS 是实色面（不是 iOS 那种纱），浮起来靠一层薄影。
+   顺带把 backdrop-filter 关掉 —— 实色面底下再算一遍模糊是纯浪费。 */
+html[data-style="miuix"] .card,
+html[data-style="miuix"] .set-group,
+html[data-style="miuix"] .list {
+  background: var(--bg);
+  box-shadow: 0 2px 12px rgba(24, 28, 36, .06);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+html[data-style="miuix"][data-theme="dark"] .card,
+html[data-style="miuix"][data-theme="dark"] .set-group,
+html[data-style="miuix"][data-theme="dark"] .list {
+  box-shadow: 0 2px 12px rgba(0, 0, 0, .38);
+}
+
+/* ---------- 控件：胶囊与 12~14px 圆角并存 ---------- */
+html[data-style="miuix"] .btn { border-radius: 12px; font-weight: 600; }
+html[data-style="miuix"] .btn.sm { border-radius: 10px; }
+html[data-style="miuix"] .icon-btn { border-radius: 50%; }
+html[data-style="miuix"] .input,
+html[data-style="miuix"] .textarea,
+html[data-style="miuix"] .select { border-radius: 14px; }
+html[data-style="miuix"] .search-input { border-radius: 999px; }
+html[data-style="miuix"] .chip { border-radius: 999px; }
+html[data-style="miuix"] .tabs.pair { border-radius: 999px; }
+html[data-style="miuix"] .tabs.pair button { border-radius: 999px; }
+html[data-style="miuix"] .seg { border-radius: 999px; }
+html[data-style="miuix"] .seg button { border-radius: 999px; }
+html[data-style="miuix"] .toast { border-radius: 999px; }
+html[data-style="miuix"] .fab { border-radius: 20px; }
+
+/* 勾选框：HyperOS 是圆勾，不是圆角方块 */
+html[data-style="miuix"] .opt-pk-box { border-radius: 50%; }
+html[data-style="miuix"] .opt-pk-box.on { border-color: var(--accent); }
+
+/* ---------- 顶栏与底栏 ---------- */
+html[data-style="miuix"] .appbar-title { font-size: calc(19px * var(--ui-scale, 1)); font-weight: 600; letter-spacing: 0; }
+html[data-style="miuix"] #tabbar { border-radius: calc(var(--tabbar-h) / 2); }
+html[data-style="miuix"] .tab-ind::before { border-radius: 999px; }
+
+/* ---------- 弹层：顶角更大，标题居中偏左 ---------- */
+html[data-style="miuix"] .sheet { border-radius: 24px; }
+html[data-style="miuix"] .sheet.full { border-radius: 24px 24px 0 0; }
+html[data-style="miuix"] .sheet-head { font-weight: 600; }
+
+/* ---------- 设置项里的开关（这一版新增的两个样式行用） ---------- */
+.set-row .sw {
+  margin-left: auto; flex: none; position: relative;
+  width: 44px; height: 26px; border-radius: 999px;
+  background: var(--neutral-subtle);
+  transition: background .18s ease;
+}
+.set-row .sw i {
+  position: absolute; top: 2px; left: 2px;
+  width: 22px; height: 22px; border-radius: 50%;
+  background: #ffffff; box-shadow: 0 1px 3px rgba(0, 0, 0, .28);
+  transition: transform .18s cubic-bezier(.32, .72, 0, 1);
+}
+.set-row .sw.on { background: var(--accent); }
+.set-row .sw.on i { transform: translateX(18px); }
+html[data-style="miuix"] .set-row .sw { width: 46px; height: 28px; }
+html[data-style="miuix"] .set-row .sw i { width: 24px; height: 24px; }
+html[data-style="miuix"] .set-row .sw.on i { transform: translateX(18px); }

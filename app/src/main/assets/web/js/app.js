@@ -1268,13 +1268,33 @@
       }
     },
 
+    /* 界面皮肤：'ios'（默认）或 'miuix'（HyperOS 观感）。
+       与 theme 正交 —— theme 定明暗，它定形状与色板，两者互不复写。
+       取值只认这两个，脏数据一律按默认，免得页面落到一套没有令牌的
+       皮肤上（那会变成「有 data-style 但所有 var() 都取默认」的半成品）。 */
+    uiStyle: function () {
+      return window.Store.get('ui_style') === 'miuix' ? 'miuix' : 'ios';
+    },
+
+    applyUiStyle: function () {
+      document.documentElement.setAttribute('data-style', App.uiStyle());
+    },
+
     applyTheme: function () {
       var s = window.Store.load();
       var t = s.theme || 'auto';
       if (t === 'auto') t = App.systemIsDark() ? 'dark' : 'light';
       document.documentElement.setAttribute('data-theme', t);
+      /* miuix 皮肤的底色不是纯白/近黑，主题色得跟着皮肤走 ——
+         meta 写死时，Chrome/PWA 的顶条会和页面差一格。iOS 皮肤保持原值，
+         不动它已经验证过的观感。 */
+      var _cv = '';
+      if (App.uiStyle() === 'miuix') {
+        try { _cv = getComputedStyle(document.documentElement).getPropertyValue('--canvas').trim(); } catch (e) {
+    }
+      }
       var meta = document.querySelector('meta[name="theme-color"]');
-      if (meta) meta.setAttribute('content', t === 'dark' ? '#010409' : '#ffffff');
+      if (meta) meta.setAttribute('content', _cv || (t === 'dark' ? '#010409' : '#ffffff'));
       /* color-scheme 交给实际主题，不再写死 "light dark"。
          写死时浏览器会认为「页面自己做深浅色」，于是滚动条、输入框这类
          原生控件按**系统**着色，而系统可能是浅色、页面却是深色，两者就错位。
@@ -2163,6 +2183,7 @@
     try { if (window.UI && UI.startRateTicker) UI.startRateTicker(); } catch (e) { }
     App.applySafeInsets(); // 必须先拿真实状态栏高度：顶栏高度和 #view 的让位量都依赖它
     App.detectGlassSupport(); // 玻璃能力要落在首帧之前，不支持时 CSS 降级规则才来得及生效
+    App.applyUiStyle();    // 皮肤（data-style）先定，applyTheme 才按皮肤算状态栏底色
     App.applyTheme();
     App.applyCodeFont();   // 代码字号：首帧前把变量钉在根节点
     App.applyDeviceClass(); // 平板 / 折叠屏识别：首帧前定下 data-device

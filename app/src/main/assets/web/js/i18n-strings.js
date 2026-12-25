@@ -1518,7 +1518,10 @@
     "读取运行详情失败，已打开 Actions 列表": "Could not load the run; opened the Actions list instead",
     "登录状态、所有设置都会保留。": "Your login and every setting are kept.",
     "在「我的 Star」里自建的收藏夹也会保留。": "Favourites you created under My Star are kept too.",
-    "这一档还没有挑过项目": "Nothing picked in this tab yet"
+    "这一档还没有挑过项目": "Nothing picked in this tab yet",
+    "Miuix 风格": "Miuix look",
+    "已切换到 Miuix 风格": "Switched to the Miuix look",
+    "已切回 iOS 风格": "Back to the iOS look"
   };
   window.I18N_STRINGS = S;
 })();
