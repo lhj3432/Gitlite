@@ -4,7 +4,7 @@
 界面干净、不装更新器、不做遥测、不塞应用商店那套东西。
 
 - 包名：`com.githublite.app`　应用名：**GitLite**
-- 版本：`1.2.103`（versionCode `1002103`）
+- 版本：`1.2.104`（versionCode `1002104`）
 - 最低支持：Android 7.0（API 24）　编译/目标：API 34
 - 安装包：arm64-v8a（App 内无任何 `.so`，与架构无关，arm64 设备直接可装）
 
@@ -105,10 +105,13 @@
 
 ### 8. 我的 / 设置
 
-- 资料卡与首页顶部同一套圆角卡片；头像与用户名右侧排两列统计，每格「标签 数字」——
-  仓库（含私有）/ 粉丝、**收到 Star** / 关注、**被 Fork** / Star、Gist。
-  四列各自成列：标签右对齐、数字左对齐，不会因为「5」和「—」宽度不同而错位。
-  Gist 数是公开 + 私密之和（只放 secret 的账号不再显示 0）；用户名旁可复制主页地址
+- 资料卡与首页顶部同一套圆角卡片：头像 | 名字块（昵称、@账号、ID、注册时间）| 右侧两列统计。
+  三块固定同一行，只有名字块可伸缩（长了省略号），统计块不换行也不压缩；
+  注册时间用「加入于 2020-03-07」这种 YYYY-MM-DD，不写「几年前」
+- 统计每格「标签 数字」：仓库（含私有）/ 粉丝、**收到 Star** / 关注、**被 Fork** / Star、Gist。
+  四列各自成列（标签右对齐、数字左对齐、标签同一个字号与颜色），
+  不会因为「5」和「—」宽度不同而错位；Gist 数是公开 + 私密之和（只放 secret 的账号不再显示 0）；
+  用户名旁可复制主页地址
 - 资料编辑（昵称、简介、公司、地区、博客、社交账号）、新建仓库、新建 Gist
 - 「管理我的 GitHub」面板：我的仓库 / Star / 议题 / 我的 PR / Gist / 组织 / 通知 / **最近动态**（推送 / Star / Fork / 建删分支 / 议题 / PR …）
 - **清除缓存**：面板先摊开账目（可清理多少 / 保留多少），点清除后原地刷新数字；只清「后加载的数据」，
@@ -194,20 +197,20 @@ keytool -genkeypair -keystore keystore/gitlite-release.jks -storetype PKCS12 \
 
 ## 五、校验
 
-本版发布包（`GitLite-1.2.103-arm64-v8a.apk`，1 226 332 字节）：
+本版发布包（`GitLite-1.2.104-arm64-v8a.apk`，1 226 804 字节）：
 
 | 项目 | 值 |
 | --- | --- |
-| APK SHA-256 | `0879d58cdacfd4d844485ad8bc217c9e02568701acbc8ada23109315670d5f3b` |
+| APK SHA-256 | `e7e405453d04e3f6dacc5149ff13816a46b1a9fc734690c7637c41d8cde0a113` |
 | 签名证书 SHA-256 | `d824a1d40864aafc7e423cc074de6be584b4ac92b19420996403847d4981dd88` |
 | 签名 Subject | `CN=GitLite, OU=Self Build, O=GitLite, L=Beijing, ST=Beijing, C=CN` |
-| 包内源码指纹 SRC_SHA256 | `9ca3e2eb802a763147736b23287223927453a4278c3c297919de5baa4dad294b` |
+| 包内源码指纹 SRC_SHA256 | `0b1ab952d580c855807900a246dc3b943f33debcfc6b734bc9dd02af2c453090` |
 
 自检：
 
 ```bash
-shasum -a 256 GitLite-1.2.103-arm64-v8a.apk
-apksigner verify --print-certs GitLite-1.2.103-arm64-v8a.apk
+shasum -a 256 GitLite-1.2.104-arm64-v8a.apk
+apksigner verify --print-certs GitLite-1.2.104-arm64-v8a.apk
 ```
 
 构建后建议顺手核一遍「包里的前端是不是最新的」（增量构建曾经把旧的 `page-user.js` 打进包里）：

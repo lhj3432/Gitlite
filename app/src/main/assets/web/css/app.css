@@ -1075,10 +1075,18 @@ html[data-theme="dark"] .toast { background: #30363d; }
   background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius);
   margin: 8px 12px 12px; padding: 16px 14px; overflow: hidden;
 }
-.profile-top { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; }
-/* 名字块留个下限：窄屏上宁肯让右侧统计自己换到下一行，
-   也别把名字挤成一串省略号（.grow 本身 min-width:0，可以无限缩） */
-.profile-top > .grow { min-width: 8em; }
+/* 三块固定在同一行：头像 | 名字块（唯一可伸缩的）| 右侧统计。
+   统计块 flex:none 不换行也不压缩，名字块 min-width:0 自己收成省略号 ——
+   窄屏上宁可名字短一截，也别让统计整块掉到下一行去。 */
+.profile-top { display: flex; gap: 14px; align-items: center; }
+.profile-top > .avatar, .profile-top > .stat-grid { flex: none; }
+/* 注册时间：跟 @login、ID 一起挂在名字块最下面。
+   用块级 flex（不是 inline-flex）：ID 那一枚是 inline-flex，两者都行内的话
+   会挤在同一行变成「ID 1 🕐 加入于 …」 */
+.profile-joined {
+  display: flex; align-items: center; gap: 4px; margin-top: 4px;
+  font-size: calc(12px * var(--ui-scale, 1)); color: var(--fg-muted);
+}
 /*
  * 用户名 + 右侧「复制主页地址」小按钮。
  *
@@ -1178,7 +1186,9 @@ html[data-theme="dark"] .toast { background: #30363d; }
   flex: none; margin-left: auto; align-content: center;
 }
 .stat-grid > a, .stat-grid > span { display: contents; }
-.stat-grid > a > span {
+/* 标签一个样式：链接格是 .stat-grid > a > span，静态格是 .stat-grid > span > span
+   （收到 Star / 被 Fork 没有链接）。两处漏一处的后果是那两项字号跟别的不一样 */
+.stat-grid > a > span, .stat-grid > span > span {
   color: var(--fg-muted); font-size: calc(11px * var(--ui-scale, 1)); line-height: 1.5;
   white-space: nowrap; text-align: right;
 }

@@ -1868,6 +1868,12 @@
         /* 账号数字 ID —— 跟个人主页（P.user）同一处，别只改一边。
            零件与事件都出自 nameCell/idChip/bindCopyBits，改一边两边都变。 */
         idChip(u) +
+        /* 注册时间挂在 ID 下面（头像那一列的末尾）：这是「什么时候进来的」，
+           属于身份信息，不该跟公司/地点一起塞到卡面下半部分去。
+           日期用 U.date 的 YYYY-MM-DD，不跟别处一样说「3 年前」—— 注册时间是个
+           固定事实，相对时间反而要现算。 */
+        (u.created_at ? '<div class="profile-joined">' + window.icon('clock', 12) +
+          '<span>' + window.I18n.t('加入于 ') + U.date(u.created_at) + '</span></div>' : '') +
         '</div>' +
         /* 统计七项全放在头像与用户名**右侧**的两列小格子里：左边是标签、右边是数字。
            原先它们铺成两整行（仓库/收到 Star/被 Fork 一行，社交与收藏一行），
