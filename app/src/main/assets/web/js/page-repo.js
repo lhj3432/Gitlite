@@ -1881,7 +1881,10 @@
    * 落地就是源码态，语义不变。 */
   function mountMdViewer(text, box, repo, ref, path, name, startInSrc) {
     var body = UI.$('#fbody', box);
-    var bar = '<div class="rowflex" style="gap:6px;padding:8px 14px;border-bottom:1px solid var(--border-muted)">' +
+    /* 这一条是文件页唯一的横条：左边「渲染 / 源码」，右边留给换行开关
+       （代码态）和「取消 / 提交更改」（就地编辑时），全在同一排 ——
+       以前代码态会在它下面再顶一条 .code-tools，两条细横线叠着很浪费纵向空间。 */
+    var bar = '<div class="rowflex file-bar" id="fbar">' +
       '<button class="btn sm" data-mdv="render">渲染</button>' +
       '<button class="btn sm" data-mdv="code">源码</button></div>';
     function setBtn(active) {
@@ -1901,7 +1904,8 @@
     }
     function paintSource() {
       body.innerHTML = bar + '<div id="srcholder"></div>';
-      paintCode(text, name, box, 'srcholder');
+      /* 第五个参数 = 把工具按钮挂进这条现成的横条，而不是自己起一行 */
+      paintCode(text, name, box, 'srcholder', '#fbar');
       setBtn('code');
       UI.$('button[data-mdv="render"]', body).onclick = paintRender;
     }
@@ -2207,7 +2211,7 @@
   }
   function setCodeWrap(on) { window.Store.set('codeWrap', !!on); }
 
-  function paintCode(text, name, box, holderId) {
+  function paintCode(text, name, box, holderId, barSel) {
     var lines = highlightLines(text, name);
     var wrap = isCodeWrap();
     var size = window.Store.get('codeFont') || 13;
@@ -2216,12 +2220,22 @@
     var host = holderId ? UI.$('#' + holderId, box) : UI.$('#fbody', box);
     if (!host) host = UI.$('#fbody', box);
     if (!host) return;
+    /* barSel：文件页顶部已经有一条横条时（Markdown 的「渲染 / 源码」），
+       工具按钮就挂进去，不再自己再起一行 —— 一屏顶上摞两条横线，
+       每条都只有一枚小按钮，白白吃掉两三行代码的高度。 */
+    var bar = barSel ? UI.$(barSel, box) : null;
     host.innerHTML =
       '<div class="code-view' + (wrap ? ' wrap' : '') + '" id="codeview">' +
-        '<div class="code-tools"><button class="btn sm" id="wraptgl"></button></div>' +
+        (bar ? '' : '<div class="code-tools"><button class="btn sm" id="wraptgl"></button></div>') +
         '<div class="code-lines" style="font-size:var(--code-font, ' + size + 'px);--ln-w:' + gutterEm(lines.length) + '">' + codeRowsHtml(lines, true) + '</div>' +
       '</div>';
-    var tgl = UI.$('#wraptgl', host);
+    if (bar) {
+      var tools = document.createElement('span');
+      tools.className = 'code-tools in-bar';
+      tools.innerHTML = '<button class="btn sm" id="wraptgl"></button>';
+      bar.appendChild(tools);
+    }
+    var tgl = UI.$('#wraptgl', bar || host);
     if (tgl) {
       var paintTgl = function () {
         var on = isCodeWrap();

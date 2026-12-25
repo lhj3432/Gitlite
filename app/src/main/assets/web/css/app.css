@@ -1,8 +1,8 @@
 /* ============ 设计令牌 ============ */
 :root {
   --bg: #ffffff;
-  --canvas: #f2f2f7;
-  --canvas-inset: #f2f2f7;
+  --canvas: var(--bg);
+  --canvas-inset: var(--bg);
   --border: rgba(60, 60, 67, .18);
   --border-muted: rgba(60, 60, 67, .13);
   --fg: #000000;
@@ -165,8 +165,8 @@
   --material-veil: .30;}
 html[data-theme="dark"] {
   --bg: #1c1c1e;
-  --canvas: #000000;
-  --canvas-inset: #000000;
+  --canvas: var(--bg);
+  --canvas-inset: var(--bg);
   --border: rgba(84, 84, 88, .65);
   --border-muted: rgba(84, 84, 88, .45);
   --fg: #ffffff;
@@ -994,6 +994,11 @@ svg { display: block; }
 .code-lines { font-family: var(--mono); font-size: var(--code-font, 12.5px); line-height: 1.6; background: var(--bg); overflow-x: auto; tab-size: 4; -moz-tab-size: 4; }
 .code-view { background: var(--bg); }
 .code-tools { display: flex; justify-content: flex-end; padding: 6px 10px; background: var(--canvas); border-bottom: 1px solid var(--border-muted); }
+/* 文件页顶部那一条（Markdown 的「渲染 / 源码」）：换行开关与就地编辑的
+   「取消 / 提交更改」都挂在它的右端，所以自己不再画底色和分隔线 ——
+   一条横线、一排按钮，别叠成两条。 */
+.file-bar { gap: 6px; padding: 8px 14px; border-bottom: 1px solid var(--border-muted); flex-wrap: wrap; }
+.code-tools.in-bar { margin-left: auto; padding: 0; background: none; border: 0; gap: 6px; }
 /* 按行渲染：一行一个 .crow，左边行号右边代码 —— 换行时行号仍钉在逻辑行首，不会错位 */
 .crow { display: flex; align-items: flex-start; min-height: 1.6em; }
 /* 行号栏宽由 JS 按总行数位数写进 --ln-w（一万行以上是 5 位，写死 4em 会裁掉一位） */
@@ -1102,9 +1107,11 @@ svg { display: block; }
 /* ============ 用户页 ============ */
 /* 资料卡做成卡片：跟首页顶部那张（.card）同一套圆角、描边与左右留白。
    它不在 .page 里（页面自己拼 headHtml），所以上边距要自己给 8px */
+/* 资料卡与首页顶部那张卡是同一个「面」：底色、圆角、投影全部交给
+   .card 那一组规则（见下面「分组容器」），这里只留自己的外边距与内边距 ——
+   两处各写一份配色，换主题时必然有一处跟不上。 */
 .profile-head {
-  background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius);
-  margin: 8px 12px 12px; padding: 16px 14px; overflow: hidden;
+  margin: 8px 12px 12px; padding: 16px 14px;
 }
 /* 三块固定在同一行：头像 | 名字块（唯一可伸缩的）| 右侧统计。
    统计块 flex:none 不换行也不压缩，名字块 min-width:0 自己收成省略号 ——
@@ -1532,11 +1539,13 @@ svg { display: block; }
 .icon-btn { border-radius: 50%; }
 
 /* ---------- 分组容器：inset 圆角卡片 ---------- */
-.card, .set-group, .list {
+.card, .set-group, .list, .profile-head {
   margin-left: 16px;
   margin-right: 16px;
   border-radius: var(--radius);
-  border: 0;
+  /* 页面底色改成与卡片同色之后，面与面之间只剩投影区分，白压白几乎看不出来 ——
+     补一条发丝线把边界交代清楚（以前底色是灰的，靠色差就够，不需要线）。 */
+  border: 1px solid var(--border-muted);
   overflow: hidden;
   /* ===== 卡片也做成水面 =====
      ⚠️ 前提：这一段只有在前面给 #view 铺了背景层之后才有意义。
@@ -1564,7 +1573,7 @@ svg { display: block; }
   backdrop-filter: url(#lens-soft) saturate(160%) blur(4px);
   -webkit-backdrop-filter: url(#lens-soft) saturate(160%) blur(4px);
 }
-html[data-theme="dark"] .card, html[data-theme="dark"] .set-group, html[data-theme="dark"] .list {
+html[data-theme="dark"] .card, html[data-theme="dark"] .set-group, html[data-theme="dark"] .list, html[data-theme="dark"] .profile-head {
   /* 深色下的纱必须更厚：薄纱等于让背景决定玻璃的颜色 ——
      背后暗就死黑、背后亮就发飘。厚一点，玻璃才有自己的底色。 */
   background: rgba(28, 28, 30, .68);
@@ -2392,8 +2401,8 @@ input[type="search"]::-webkit-search-decoration { -webkit-appearance: none; disp
 html[data-style="miuix"] {
   /* ---- 色板：浅色 ---- */
   --bg: #ffffff;
-  --canvas: #f5f5f6;
-  --canvas-inset: #f5f5f6;
+  --canvas: var(--bg);
+  --canvas-inset: var(--bg);
   --border: rgba(0, 0, 0, .12);
   --border-muted: rgba(0, 0, 0, .07);
   --fg: #000000;
@@ -2426,10 +2435,6 @@ html[data-style="miuix"] {
 
   /* ---- 形状与节奏 ---- */
   --radius: 18px;          /* 卡片 / 分组：HyperOS 的大圆角 */
-  --appbar-h: 56px;
-  --tabbar-h: 60px;
-  --tabbar-lift: 12px;
-  --tabbar-gutter: 16px;
 
   /* ---- 材质：磨砂，不是液态玻璃 ---- */
   --material-blur: 24px;
@@ -2449,8 +2454,8 @@ html[data-style="miuix"] {
 html[data-style="miuix"][data-theme="dark"] {
   /* ---- 色板：深色 ---- */
   --bg: #1a1a1a;
-  --canvas: #000000;
-  --canvas-inset: #000000;
+  --canvas: var(--bg);
+  --canvas-inset: var(--bg);
   --border: rgba(255, 255, 255, .12);
   --border-muted: rgba(255, 255, 255, .07);
   --fg: #ffffff;
@@ -2495,10 +2500,8 @@ html[data-style="miuix"][data-theme="dark"] {
 /* ---------- 分组：更大的圆角、更松的行 ---------- */
 html[data-style="miuix"] .card,
 html[data-style="miuix"] .set-group,
-html[data-style="miuix"] .list { border-radius: var(--radius); }
-html[data-style="miuix"] .list-row,
-html[data-style="miuix"] .set-row,
-html[data-style="miuix"] .hist-row { min-height: 56px; }
+html[data-style="miuix"] .list,
+html[data-style="miuix"] .profile-head { border-radius: var(--radius); }
 /* 分隔线从 20px 起画（iOS 那套是 15px），且不再画到右边缘 */
 html[data-style="miuix"] .list-row::after,
 html[data-style="miuix"] .set-row::after,
@@ -2516,7 +2519,8 @@ html[data-style="miuix"][data-theme="dark"] #view {
    顺带把 backdrop-filter 关掉 —— 实色面底下再算一遍模糊是纯浪费。 */
 html[data-style="miuix"] .card,
 html[data-style="miuix"] .set-group,
-html[data-style="miuix"] .list {
+html[data-style="miuix"] .list,
+html[data-style="miuix"] .profile-head {
   background: var(--bg);
   box-shadow: 0 2px 12px rgba(24, 28, 36, .06);
   backdrop-filter: none;
@@ -2524,7 +2528,8 @@ html[data-style="miuix"] .list {
 }
 html[data-style="miuix"][data-theme="dark"] .card,
 html[data-style="miuix"][data-theme="dark"] .set-group,
-html[data-style="miuix"][data-theme="dark"] .list {
+html[data-style="miuix"][data-theme="dark"] .list,
+html[data-style="miuix"][data-theme="dark"] .profile-head {
   box-shadow: 0 2px 12px rgba(0, 0, 0, .38);
 }
 
