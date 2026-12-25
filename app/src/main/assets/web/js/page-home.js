@@ -518,14 +518,17 @@
       var chosen = {};
       homePicks().forEach(function (p) { chosen[p.gist ? 'gist:' + p.id : p.full_name] = true; });
 
-      /* 一行一个项目：勾选方块 + 标题（仓库全名 / Gist 首文件名）+ 右侧数字
-         （仓库星数 / Gist 更新时间）。勾选变了只重画这一行 —— 重画整个 body
-         会把顶上筛选框里正在输的关键词一起清掉。 */
+      /* 一行一个项目：勾选方块 + 标题（仓库全名 / **Gist 描述**）+ 右侧数字
+         （仓库星数 / Gist 文件数与更新时间）。勾选变了只重画这一行 —— 重画整个 body
+         会把顶上筛选框里正在输的关键词一起清掉。
+         Gist 的标题跟「我的 Gist」那张列表同一口径：Gist 没有名字，用户写的那句
+         描述就是它的名字；没写才退回第一个文件名（见 gistRow）。 */
       function titleOf(it) {
         var o = it.obj;
         if (!it.gist) return U.esc(o.full_name);
-        var first = Object.keys(o.files || {})[0] || 'Gist';
-        return U.esc(first) + ' <span class="chip" style="padding:0 6px">Gist</span>';
+        var first = Object.keys(o.files || {})[0] || '';
+        var name = String(o.description || '').trim() || first || window.I18n.t('无描述');
+        return U.esc(name) + ' <span class="chip" style="padding:0 6px">Gist</span>';
       }
       /* 右侧那一列：图标 + 数字。数字定宽右对齐（.opt-pk-num），星数从 9 到
          12 万位数不同，不定宽的话图标会跟着数字左右跑，一整列看着是歪的。 */

@@ -306,50 +306,23 @@
      *  长按不关弹层 —— 「点是选它，长按是去别处办事」的场景里，
      *  用户从浏览器回来还得能接着点。
      *
-     *  第 6 个参数 opt.search（可选，默认不开）：顶上挂一个筛选框，输入即过滤
-     *  （本地筛 label）。列表短也照样能用 —— 想找哪一项直接打一个字，
-     *  不用在几十行里扫。
+     *  没有筛选框：这版面只放几行固定选项（启动页、语言、主题这类），
+     *  加了输入框反而多一步。真要筛长列表，页面那边用 UI.listPanel 的 search。
      */
-    choose: function (title, items, current, onChange, onLong, opt) {
-      var searchable = !!(opt && opt.search);
+    choose: function (title, items, current, onChange, onLong) {
       var body = items.map(function (it) {
         /* '-' 是分隔线，和 UI.menu 一致：单选面板里也常要把「办事的入口」
            （比如「翻译引擎管理」）和「选哪一项」分开，不然它看起来像第 0 个选项。 */
         if (it === '-') return '<div class="sep-line"></div>';
-        /* data-q：这一行能被搜到的文字，就是 label 的小写 */
-        return '<button class="opt' + (it.key === current ? ' on' : '') + '" data-k="' + U.esc(it.key) +
-          '" data-q="' + U.esc(String(it.label).toLowerCase()) + '">' +
+        return '<button class="opt' + (it.key === current ? ' on' : '') + '" data-k="' + U.esc(it.key) + '">' +
           '<span class="opt-ico">' + window.icon(it.icon || 'dot', 18) + '</span><span>' + U.esc(it.label) + '</span>' +
           (it.key === current ? '<span class="opt-check">' + window.icon('check', 18) + '</span>' : '') + '</button>';
       }).join('');
       var root = document.getElementById('sheet-root');
       UI.sheet({
         title: title,
-        body: (searchable
-          ? UI.searchBox({ id: 'chq', placeholder: window.I18n.t("筛选…") })
-          : '') + body +
-          (searchable ? '<div class="muted small" id="chtip" style="padding:14px 4px;text-align:center" hidden>' +
-            window.I18n.t("没有匹配的项目") + '</div>' : ''),
+        body: body,
         onMount: function (bodyEl) {
-          if (searchable) {
-            var kw = '';
-            var tip = UI.$('#chtip', bodyEl);
-            var apply = function () {
-              var shown = 0;
-              UI.$$('.opt', bodyEl).forEach(function (el) {
-                var ok = !kw || (el.getAttribute('data-q') || '').indexOf(kw) >= 0;
-                el.style.display = ok ? '' : 'none';
-                if (ok) shown++;
-              });
-              /* 分隔线在筛选态下一律收起：两头都可能已经空了，留着是条孤零零的横线 */
-              UI.$$('.sep-line', bodyEl).forEach(function (el) {
-                el.style.display = kw ? 'none' : '';
-              });
-              if (tip) tip.hidden = shown > 0;
-            };
-            UI.onSearch(bodyEl, 'chq', { input: function (v) { kw = (v || '').trim().toLowerCase(); apply(); } });
-            apply();
-          }
           UI.$$('.opt', root).forEach(function (btn) {
             var wasLong = null;
             if (onLong) {

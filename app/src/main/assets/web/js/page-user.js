@@ -2619,8 +2619,7 @@
             { key: 'explore', label: L('settings.startTab.explore'), icon: 'telescope' },
             { key: 'search', label: L('settings.startTab.search'), icon: 'search' },
             { key: 'profile', label: L('settings.startTab.profile'), icon: 'person' }
-          ], s.startTab, function (v) { window.Store.set('startTab', v); window.Router.reload(); },
-            null, { search: true });
+          ], s.startTab, function (v) { window.Store.set('startTab', v); window.Router.reload(); });
           if (k === 'notifpoll') return window.App.notifPollSheet();
           if (k === 'lang') { if (window.I18n && window.I18n.chooseSheet) return window.I18n.chooseSheet(); return UI.toast(window.I18n.t('当前版本不支持')); }
           if (k === 'trmgr') {
