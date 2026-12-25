@@ -1499,7 +1499,14 @@
     "这个文件超过 1MB，内容没能取到；不动它就会原样保留在服务端。": "This file is over 1 MB, so its content wasn't loaded; leave it as is and the server copy is kept.",
     "复制克隆地址": "Copy clone URL",
     "复制单文件直链": "Copy file raw link",
-    "已复制单文件直链": "File raw link copied"
+    "已复制单文件直链": "File raw link copied",
+    "修改快捷按钮": "Edit shortcut",
+    "名称": "Name",
+    "链接": "Link",
+    "恢复默认": "Reset to default",
+    "已恢复默认": "Reset to default",
+    "留空保存即用默认值（GitLite → 本项目仓库）": "Leave empty to use the defaults (GitLite → this project's repo)",
+    "链接要以 http:// 或 https:// 开头": "The link must start with http:// or https://"
   };
   window.I18N_STRINGS = S;
 })();

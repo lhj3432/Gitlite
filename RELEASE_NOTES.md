@@ -1,3 +1,32 @@
+# GitLite v1.2.107（首页第一格改可自定义快捷按钮、注册时间去图标单行）
+
+> 两处：首页顶部卡片那格「头像 + 用户名」撤掉，换成一枚可自定义的快捷按钮
+> （默认 GitLite → 本项目仓库，点开走内置浏览器，长按改名 / 改链接）；
+> 「我的」页资料卡里注册时间去掉前面的时钟图标，改成单行省略。
+> 版本号 1.2.107 / versionCode 1002107。
+
+| 位置 | 改动 |
+| --- | --- |
+| 首页第一格 | 删掉 `头像 + 昵称 + @login` 那一行，换成 `<button id="homeshortcut">`：左侧链接图标、中间两行（名字 / 去掉协议的地址）、右侧箭头。点开 `window.openWeb`（内置浏览器）；长按 550ms 打开「修改快捷按钮」面板 |
+| 自定义 | 存 `home_shortcut`（`{label, url}`），默认 `GitLite` / `https://github.com/lhj3432/Gitlite`；面板两个输入框（名称、链接）+「恢复默认」「保存」，链接只收 `http(s)://`，留空保存即回到默认值 |
+| 清缓存 | `app.js` 的 `KEEP_KEYS` 增加 `home_shortcut` —— 它是用户自己填的，清缓存不许悄悄改回默认 |
+| 长按与点击 | `mousedown/touchstart` 起 550ms 计时，长按后紧接的那次 click 被吞掉（否则松手就顺带把链接打开了） |
+| 注册时间 | `加入于 YYYY-MM-DD` 去掉前面的时钟图标（这一列其它行都没有图标，只它顶一个反而把两行错开）；改 `display:block` + `nowrap` + 省略号，挤压时只会变省略号，不会多出一行把行距顶歪 |
+| `i18n-strings.js` | 补 7 条英文（修改快捷按钮 / 名称 / 链接 / 恢复默认 / 已恢复默认 / 留空提示 / 链接格式提示） |
+
+**验证**（无头 Chromium + 原生桩，31 个包内前端文件另由 `verify-apk-web.py` 核对）：
+
+| 断言 | 结果 |
+| --- | --- |
+| 首页 | 卡片里 `头像=false`、`@me=false`；按钮文本 `GitLite github.com/lhj3432/Gitlite` |
+| 长按 | 面板标题「修改快捷按钮」，输入框预填 `hslabel=GitLite`、`hsurl=https://github.com/lhj3432/Gitlite`，底栏「恢复默认 / 保存」 |
+| 点击 | `openWeb` 收到 `https://github.com/lhj3432/Gitlite` |
+| 我的页 | 注册时间显示 `加入于 2020-03-07`，无图标、单行 |
+| 包内前端 | 核对 31 个文件，0 个有问题 |
+
+包信息：`com.githublite.app` 1.2.107 / 1002107，APK 1 229 376 字节，SHA-256 `dc486699…84d34d0747`，
+SRC_SHA256 `c1de1512…0c4a5500f`，源码包 ZIP_SIZE_PLACEHOLDER 字节。
+
 # GitLite v1.2.106（资料卡统计重排 2+2+2+1、左侧信息行距拉齐）
 
 > 统计顺序按口径重排：粉丝 / 关注、被 Fork / Star、仓库 / Gist，「收到 Star」独占一行居中；

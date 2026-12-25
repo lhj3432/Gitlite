@@ -324,11 +324,7 @@
         host.innerHTML =
           '<div class="page">' +
           '<div class="card">' +
-          '<div class="list-row static" style="align-items:center">' +
-          UI.avatar(me.login, me.avatar_url, 40) +
-          '<div class="row-main"><div class="row-title">' + U.esc(me.name || me.login) + '</div>' +
-          '<div class="row-desc">@' + U.esc(me.login) + '</div></div>' +
-          '</div>' +
+          '<button class="home-shortcut" id="homeshortcut">' + shortcutInner() + '</button>' +
           quickGrid(me) +
           '</div>' +
           /*
@@ -353,6 +349,7 @@
               '<button class="btn primary block" id="pickrepo2">' + window.icon('star', 14) + ' ' +
               window.I18n.t("从 Star 列表挑选") + '</button></div>') +
           '</div>';
+        bindShortcut(host);
         ['#pickrepo', '#pickrepo2'].forEach(function (sel) {
           var b = UI.$(sel, host);
           if (b) b.onclick = pickRepos;
@@ -500,6 +497,110 @@
     }).catch(function (e) {
       closeRaw();
       UI.toast(window.I18n.t('读取 Star 列表失败：') + e.message);
+    });
+  }
+
+  /* ================= 首页顶部卡片的第一格 ================= */
+  /*
+    这一格原来是「头像 + 名字 + @login」。它跟「我的」页那张资料卡是同一份信息，
+    摆在首页占掉一整行却不干别的事，删掉头像和用户名之后这块就空出来了。
+    改成一枚可自定义的快捷按钮：默认是本项目的 GitHub 地址，点一下用内置浏览器打开，
+    长按改名/改链接。存 home_shortcut，清缓存不动它（app.js 的 KEEP_KEYS）。
+
+    为什么不留头像：想认「我是谁」看「我的」页；首页要的是「一进来能顺手点去哪」。
+  */
+  var HOME_BTN_KEY = 'home_shortcut';
+  var HOME_BTN_DEF = { label: 'GitLite', url: 'https://github.com/lhj3432/Gitlite' };
+
+  function homeShortcut() {
+    var v = window.Store.getJSON(HOME_BTN_KEY, null) || {};
+    return {
+      label: typeof v.label === 'string' && v.label.trim() ? v.label.trim() : HOME_BTN_DEF.label,
+      url: typeof v.url === 'string' && v.url.trim() ? v.url.trim() : HOME_BTN_DEF.url
+    };
+  }
+
+  /** 显示用的短地址：去掉协议与结尾斜杠，省一行宽度 */
+  function shortUrl(u) {
+    return String(u).replace(/^https?:\/\//i, '').replace(/\/+$/, '');
+  }
+
+  function shortcutInner() {
+    var hs = homeShortcut();
+    return '<span class="hs-ico">' + window.icon('link-external', 16) + '</span>' +
+      '<span class="hs-txt">' +
+      '<span class="hs-label">' + U.esc(hs.label) + '</span>' +
+      '<span class="hs-url">' + U.esc(shortUrl(hs.url)) + '</span></span>' +
+      '<span class="hs-chev">' + window.icon('chevron-right', 16) + '</span>';
+  }
+
+  function repaintShortcut(host) {
+    var b = UI.$('#homeshortcut', host);
+    if (b) b.innerHTML = shortcutInner();
+  }
+
+  /** 点开：内置浏览器；长按（550ms）：改名与链接 */
+  function bindShortcut(host) {
+    var b = UI.$('#homeshortcut', host);
+    if (!b) return;
+    var timer = null, longPressed = false;
+    var start = function () {
+      longPressed = false;
+      clearTimeout(timer);
+      timer = setTimeout(function () { longPressed = true; editShortcut(host); }, 550);
+    };
+    var stop = function () { clearTimeout(timer); };
+    b.addEventListener('touchstart', start, { passive: true });
+    b.addEventListener('touchend', stop);
+    b.addEventListener('touchcancel', stop);
+    b.addEventListener('mousedown', start);
+    b.addEventListener('mouseup', stop);
+    b.addEventListener('mouseleave', stop);
+    b.onclick = function (ev) {
+      ev.preventDefault();
+      if (longPressed) { longPressed = false; return; }
+      var hs = homeShortcut();
+      window.openWeb(hs.url, hs.label);
+    };
+  }
+
+  function editShortcut(host) {
+    var hs = homeShortcut();
+    UI.sheet({
+      title: window.I18n.t('修改快捷按钮'),
+      body:
+        '<div class="set-group-title" style="padding-left:0">' + window.I18n.t('名称') + '</div>' +
+        UI.input({ id: 'hslabel', value: hs.label, placeholder: HOME_BTN_DEF.label }) +
+        '<div class="set-group-title" style="padding-left:0">' + window.I18n.t('链接') + '</div>' +
+        UI.input({ id: 'hsurl', value: hs.url, placeholder: HOME_BTN_DEF.url, type: 'url' }) +
+        '<div class="muted tiny mt8">' + window.I18n.t('留空保存即用默认值（GitLite → 本项目仓库）') + '</div>',
+      foot: '<button class="btn" id="hsreset">' + window.I18n.t('恢复默认') + '</button>' +
+        '<button class="btn primary" id="hssave">' + window.I18n.t('保存') + '</button>',
+      onMount: function () {
+        UI.$('#hsreset').onclick = function () {
+          window.Store.setJSON(HOME_BTN_KEY, HOME_BTN_DEF);
+          UI.closeSheet();
+          UI.toast(window.I18n.t('已恢复默认'));
+          repaintShortcut(host);
+        };
+        UI.$('#hssave').onclick = function () {
+          var label = (UI.$('#hslabel').value || '').trim();
+          var url = (UI.$('#hsurl').value || '').trim();
+          /* 只收 http(s)：链接会长按后被 openWeb 直接丢给浏览器，
+             ftp://、javascript: 之类既打不开也没必要放开 */
+          if (url && !/^https?:\/\/\S+$/i.test(url)) {
+            UI.toast(window.I18n.t('链接要以 http:// 或 https:// 开头'));
+            return;
+          }
+          window.Store.setJSON(HOME_BTN_KEY, {
+            label: label || HOME_BTN_DEF.label,
+            url: url || HOME_BTN_DEF.url
+          });
+          UI.closeSheet();
+          UI.toast(window.I18n.t('已保存'));
+          repaintShortcut(host);
+        };
+      }
     });
   }
 

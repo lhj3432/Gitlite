@@ -1088,11 +1088,12 @@ html[data-theme="dark"] .toast { background: #30363d; }
 .profile-login { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* 注册时间：跟 @login、ID 一起挂在名字块最下面。
-   用块级 flex（不是 inline-flex）：ID 那一枚是 inline-flex，两者都行内的话
-   会挤在同一行变成「ID 1 🕐 加入于 …」 */
+   块级 + 单行省略：日期是定长文字，正常不会换行，真遇到挤压也只是省略号，
+   不会把这一列撑成两行（行距是 gap 给的，多出一行就会顶歪） */
 .profile-joined {
-  display: flex; align-items: center; gap: 4px; margin-top: 4px;
+  display: block; max-width: 100%; margin-top: 4px;
   font-size: calc(12px * var(--ui-scale, 1)); color: var(--fg-muted);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 /*
  * 用户名 + 右侧「复制主页地址」小按钮。
@@ -1218,6 +1219,26 @@ html[data-theme="dark"] .toast { background: #30363d; }
 }
 /* 格子没有自己的盒子了，按下反馈得落在子元素上 */
 .stat-grid a:active b, .stat-grid a:active span { opacity: .6; }
+
+/* 首页顶部卡片第一格：可自定义的快捷按钮（默认指向本项目仓库）。
+   两行字：名字在上、地址在下（去掉协议省宽度）。
+   长按改名/改链接，没有可见入口 —— 跟仓库行、议题行一样靠长按，不再多摆一个按钮 */
+.home-shortcut {
+  display: flex; align-items: center; gap: 10px; width: 100%; padding: 14px;
+  background: var(--bg); border: 0; border-bottom: 1px solid var(--border-muted);
+  color: var(--fg); text-align: left; cursor: pointer;
+}
+.home-shortcut:active { background: var(--bg-muted, rgba(127, 127, 127, .1)); }
+.home-shortcut .hs-ico, .home-shortcut .hs-chev { flex: none; color: var(--fg-muted); display: inline-flex; }
+.home-shortcut .hs-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.home-shortcut .hs-label {
+  font-size: calc(15px * var(--ui-scale, 1)); font-weight: 600;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.home-shortcut .hs-url {
+  font-size: calc(12px * var(--ui-scale, 1)); color: var(--fg-muted);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
 
 /* ============ 设置 ============ */
 .set-group { background: var(--bg); border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); }
