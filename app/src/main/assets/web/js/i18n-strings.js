@@ -1521,7 +1521,8 @@
     "邀请": "Invitations",
     "读取运行详情失败，已打开 Actions 列表": "Could not load the run; opened the Actions list instead",
     "登录状态、所有设置都会保留。": "Your login and every setting are kept.",
-    "在「我的 Star」里自建的收藏夹也会保留。": "Favourites you created under My Star are kept too."
+    "在「我的 Star」里自建的收藏夹也会保留。": "Favourites you created under My Star are kept too.",
+    "这一档还没有挑过项目": "Nothing picked in this tab yet"
   };
   window.I18N_STRINGS = S;
 })();

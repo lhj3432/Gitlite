@@ -335,21 +335,24 @@
             前 8 条、既不能筛也不能翻，放在这里反而是个半成品入口。
           */
           '<div class="section-title">' + window.icon('checklist', 14) + ' ' + window.I18n.t("快捷列表") +
-          (picks.length ? '<span class="chip" style="padding:0 6px;margin-left:6px">' + picks.length + '</span>' : '') +
+          (picks.length ? '<span class="chip" id="hpcount" style="padding:0 6px;margin-left:6px">' + picks.length + '</span>' : '') +
           '<button class="btn sm" style="margin-left:auto" id="pickrepo">' + window.icon('checklist', 13) + ' ' +
           window.I18n.t("选择") + '</button></div>' +
           (picks.length
-            ? '<div class="list">' + picks.map(function (r) {
-                /* 快照里带 gist:1 的走 gist 行（首页与「我的 Star」的 Gist 页同一套行），
-                   其余仍是仓库行 */
-                return r.gist ? window.gistRow(r) : window.repoRow(r, '', { time: repoActivity(r) });
-              }).join('') + '</div>'
+            ? /* 仓库 / Gist 两档（与「我的 Star」同一条切换条）：一屏里几个仓库夹着
+                 几个 Gist，混着滚不好找。切换只在本地筛，快照都在手里，不发请求。 */
+              '<div class="tabs-pad sec">' + UI.pairTabs('hpk', [
+                { key: 'repos', label: window.I18n.t('仓库') },
+                { key: 'gists', label: 'Gist' }
+              ], pickKind(picks)) + '</div>' +
+              '<div class="list" id="hpicklist"></div>'
             : '<div class="card" style="padding:14px"><div class="muted" style="margin-bottom:10px">' +
               window.I18n.t("首页还空着：从 Star 过的仓库或 Gist 里挑几个常看的放上来") + '</div>' +
               '<button class="btn primary block" id="pickrepo2">' + window.icon('star', 14) + ' ' +
               window.I18n.t("从 Star 列表挑选") + '</button></div>') +
           '</div>';
         bindShortcut(host);
+        bindPicks(host, picks);
         ['#pickrepo', '#pickrepo2'].forEach(function (sel) {
           var b = UI.$(sel, host);
           if (b) b.onclick = pickRepos;
@@ -390,6 +393,67 @@
         return r && (r.gist ? !!r.id : !!r.full_name);
       }) : [];
     } catch (e) { return []; }
+  }
+
+  /* 快捷列表当前停在哪一档（'repos' / 'gists'）。空串 = 还没选过，按「有内容
+     的那一档」开 —— 只挑了 Gist 的人不该每次进首页都先看见一个空列表。
+     只存内存：它是个看的位置，不是设置，不值得为它多写一个持久化键。 */
+  var homeKind = '';
+
+  function pickKindOf(r) { return r.gist ? 'gists' : 'repos'; }
+
+  /** 这一屏该落在哪一档：记着的还在就用它，否则落在有内容的那一档 */
+  function pickKind(picks) {
+    var has = function (k) {
+      for (var i = 0; i < picks.length; i++) if (pickKindOf(picks[i]) === k) return true;
+      return false;
+    };
+    if (homeKind && has(homeKind)) return homeKind;
+    return has('repos') ? 'repos' : 'gists';
+  }
+
+  /**
+   * 快捷列表的「仓库 / Gist」切换条。
+   *
+   * 切档只重画这一个容器（不发请求）：首页那些项目是挑的时候存下来的快照，
+   * 两档的数据本来都在手里。计数跟着当前这一档走，标题上那个小数字
+   * 因此等于「下面一共几条」。
+   */
+  function bindPicks(host, picks) {
+    var box = UI.$('#hpicklist', host);
+    var tabs = UI.$('#hpk', host);
+    if (!box || !tabs) return;
+    var kind = pickKind(picks);
+    var count = UI.$('#hpcount', host);
+
+    function paint() {
+      var list = picks.filter(function (r) { return pickKindOf(r) === kind; });
+      box.innerHTML = list.length
+        ? list.map(function (r) {
+            /* 快照里带 gist:1 的走 gist 行（首页与「我的 Star」的 Gist 页同一套行），
+               其余仍是仓库行 */
+            return r.gist ? window.gistRow(r) : window.repoRow(r, '', { time: repoActivity(r) });
+          }).join('')
+        : '<div class="list-row static"><span class="row-main">' +
+          '<span class="row-desc">' + window.I18n.t('这一档还没有挑过项目') + '</span></span></div>';
+      if (count) count.textContent = list.length;
+      UI.$$('button', tabs).forEach(function (b) {
+        b.classList.toggle('active', b.getAttribute('data-v') === kind);
+      });
+      /* 新画出来的行里还有英文简介，交给翻译模块（同首页其它位置） */
+      touchTran(box);
+    }
+
+    UI.$$('button', tabs).forEach(function (b) {
+      b.onclick = function () {
+        var k = b.getAttribute('data-v');
+        if (!k || k === kind) return;
+        kind = k;
+        homeKind = k;
+        paint();
+      };
+    });
+    paint();
   }
 
   function snapRepo(r) {

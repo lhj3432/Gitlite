@@ -831,10 +831,41 @@ html[data-theme="dark"] .toast { background: #30363d; }
   color: var(--fg-muted); font-size: calc(14px * var(--ui-scale, 1)); cursor: pointer; display: flex; align-items: center; gap: 6px;
 }
 .tabs button.active { color: var(--fg); font-weight: 600; border-bottom-color: #fd8c73; }
+/* 切换条外面那圈留白：左右跟筛选框对齐（两套形态的 .search-bar 内边距不同，
+   所以这里也得给一份 glass 的），上下给一点呼吸。包在 UI.pairTabs 外面用。 */
+.tabs-pad { padding: 10px 12px 8px; }
+html[data-nav="glass"] .tabs-pad { padding: 8px 16px 8px; }
+/* 挂在 .section-title 下面的那一条（首页快捷列表）：左右改成跟标题对齐 */
+.tabs-pad.sec { padding: 0 14px 10px; }
+html[data-nav="glass"] .tabs-pad.sec { padding: 2px 16px 10px; }
+
 /* 两档平分整行的切换条（仓库 / Gist，见 UI.pairTabs）。
-   贴顶吸顶留给仓库页那种真页签：这一条上面还有搜索框，它跟着内容一起滚。 */
-.tabs.pair { position: static; }
-.tabs.pair button { flex: 1 1 0; min-width: 0; justify-content: center; }
+   贴顶吸顶留给仓库页那种真页签：这一条上面还有筛选框，它跟着内容一起滚。
+
+   它不是页签，是一枚**分段控件**：底色退成一条浅槽，选中的那格浮起来。
+   所以这里要把 .tabs 带来的三样东西改掉 —— 贴顶、底部那条边线、
+   选中态那条橙色下划线；圆角统一取主题的 --radius，跟卡片 / 列表同一套。
+   左右留白不写在组件里：调用点各有各的容器（页面、弹层），由它们给。 */
+.tabs.pair {
+  position: static;
+  gap: 3px;
+  padding: 3px;
+  background: var(--btn-bg);
+  border: 1px solid var(--btn-border);
+  border-bottom: 1px solid var(--btn-border);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+.tabs.pair button {
+  flex: 1 1 0; min-width: 0; justify-content: center;
+  padding: 8px 10px; border: 0; border-bottom: 0;
+  border-radius: calc(var(--radius) - 3px);
+}
+.tabs.pair button.active {
+  background: var(--bg);
+  border-bottom: 0;
+  box-shadow: 0 1px 2px rgba(31, 35, 40, .12);
+}
 
 .tabs .cnt {
   background: var(--neutral-subtle); border-radius: 999px; padding: 1px 7px; font-size: calc(11px * var(--ui-scale, 1)); font-weight: 500;

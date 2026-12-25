@@ -4,7 +4,7 @@
 界面干净、不装更新器、不做遥测、不塞应用商店那套东西。
 
 - 包名：`com.githublite.app`　应用名：**GitLite**
-- 版本：`1.2.113`（versionCode `1002113`）
+- 版本：`1.2.114`（versionCode `1002114`）
 - 最低支持：Android 7.0（API 24）　编译/目标：API 34
 - 安装包：arm64-v8a（App 内无任何 `.so`，与架构无关，arm64 设备直接可装）
 
@@ -22,7 +22,10 @@
   议题 / 发布页…）直接进站内页、带登录态；Release 附件、codeload 源码包交给下载器（带令牌）；
   其余交内置浏览器；
 - 首页「快捷列表」：从**完整的 Star 列表**（仓库 + Gist，两端都翻页到底）里勾选要放在首页的项目，
-  存快照、一次请求都不用发；仓库行走 `repoRow`、Gist 行走 `gistRow`，与「我的 Star」同一套行；下面六个格子是我的仓库 / Star / 议题 / PR / Gist / 组织；
+  存快照、一次请求都不用发；仓库行走 `repoRow`、Gist 行走 `gistRow`，与「我的 Star」同一套行。
+  顶上一条「仓库 / Gist」切换条（与「我的 Star」同一个 `UI.pairTabs`，主题圆角）——一屏里几个仓库夹着
+  几个 Gist 混着滚不好找，切档只在本地筛、不发请求，标题旁的小数字跟着当前这一档走；
+  下面六个格子是我的仓库 / Star / 议题 / PR / Gist / 组织；
   正文只放「我挑出来的仓库」——议题统一去「我的议题」页（可切待处理 / 已完成 / 全部，可按标题、仓库名、`#编号` 本地筛选）；
   探索页：发现（热门仓库 / 精选列表）+ 活动
 - **活动流按勾选加载**：只取当前勾选的分类（公告 / 发行版 / 星标 / 仓库 / 关注 / 建议），
@@ -235,20 +238,20 @@ keytool -genkeypair -keystore keystore/gitlite-release.jks -storetype PKCS12 \
 
 ## 五、校验
 
-本版发布包（`GitLite-1.2.113-arm64-v8a.apk`，1 241 928 字节）：
+本版发布包（`GitLite-1.2.114-arm64-v8a.apk`，1 243 404 字节）：
 
 | 项目 | 值 |
 | --- | --- |
-| APK SHA-256 | `62b3930b65d8f3b928a9ed23d141db6099bb20d041864aa5aec9ff73300695a0` |
+| APK SHA-256 | `315eb277322233360f3be7facbeb13b8890a337c5082d36647c54f31835e3c91` |
 | 签名证书 SHA-256 | `d824a1d40864aafc7e423cc074de6be584b4ac92b19420996403847d4981dd88` |
 | 签名 Subject | `CN=GitLite, OU=Self Build, O=GitLite, L=Beijing, ST=Beijing, C=CN` |
-| 包内源码指纹 SRC_SHA256 | `fd2286f122301d18f9068287af9c182b1402325926b4367c44c29e478f97d1c7` |
+| 包内源码指纹 SRC_SHA256 | `bee0aad80379122adb5c3f84a67885a983dff15c9ccd793130e276365dcd4248` |
 
 自检：
 
 ```bash
-shasum -a 256 GitLite-1.2.113-arm64-v8a.apk
-apksigner verify --print-certs GitLite-1.2.113-arm64-v8a.apk
+shasum -a 256 GitLite-1.2.114-arm64-v8a.apk
+apksigner verify --print-certs GitLite-1.2.114-arm64-v8a.apk
 ```
 
 构建后建议顺手核一遍「包里的前端是不是最新的」（增量构建曾经把旧的 `page-user.js` 打进包里）：

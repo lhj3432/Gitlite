@@ -620,10 +620,11 @@
       '<div class="search-bar">' +
         UI.searchBox({ id: 'starkw', placeholder: window.I18n.t("筛选 Star 的仓库和 Gist…") }) +
       '</div>' +
+      '<div class="tabs-pad">' +
       UI.pairTabs('starked', [
         { key: 'repos', label: window.I18n.t('仓库') },
         { key: 'gists', label: 'Gist' }
-      ], 'repos') +
+      ], 'repos') + '</div>' +
       '<div id="starrepos"></div><div id="stargists" hidden></div>';
 
     var paneR = UI.$('#starrepos', box), paneG = UI.$('#stargists', box);
