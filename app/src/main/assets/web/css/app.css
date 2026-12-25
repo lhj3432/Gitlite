@@ -672,6 +672,22 @@ svg { display: block; }
 .opt .opt-desc { font-size: calc(12px * var(--ui-scale, 1)); line-height: 1.35; color: var(--fg-muted); }
 .opt .opt-ico { color: var(--fg-muted); display: flex; }
 .opt .opt-check { margin-left: auto; color: var(--accent); }
+/* 首页 →「选择」那张表的一行：勾选块 + 标题 + 右侧「图标 + 数字」。
+   右侧这一列的关键是**图标纵向对齐**：星数 9 / 128 / 1240 位数不同，若数字
+   不定宽，整块的右边缘对齐、图标就跟着数字左右漂。所以图标单独一格、数字
+   定宽（3em）右对齐，位数再多也是图标先对齐、数字往左长。 */
+.opt-pk-box {
+  width: 20px; height: 20px; border-radius: 4px; flex: none;
+  display: flex; align-items: center; justify-content: center;
+  border: 1.5px solid var(--border);
+}
+.opt-pk-box.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+.opt-pk-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.opt-pk-side { margin-left: auto; flex: none; display: inline-flex; align-items: center; gap: 4px; }
+.opt-pk-ico { display: inline-flex; flex: none; }
+.opt-pk-num { min-width: 3em; text-align: right; font-variant-numeric: tabular-nums; }
+/* Gist 行右侧是「N 个文件 · 5 天前」，文字本来就长，不再定宽 */
+.opt-pk-num-gist { min-width: 0; }
 .opt.on { font-weight: 600; }
 
 /* ============ 图片查看 ============ */

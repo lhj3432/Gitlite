@@ -527,22 +527,25 @@
         var first = Object.keys(o.files || {})[0] || 'Gist';
         return U.esc(first) + ' <span class="chip" style="padding:0 6px">Gist</span>';
       }
+      /* 右侧那一列：图标 + 数字。数字定宽右对齐（.opt-pk-num），星数从 9 到
+         12 万位数不同，不定宽的话图标会跟着数字左右跑，一整列看着是歪的。 */
       function sideOf(it) {
         var o = it.obj;
         if (it.gist) {
           var n = Object.keys(o.files || {}).length;
-          return window.icon('file-code', 12) + ' ' + n + ' · ' + U.timeAgo(o.updated_at);
+          return '<span class="opt-pk-ico">' + window.icon('file-code', 12) + '</span>' +
+            '<span class="opt-pk-num opt-pk-num-gist">' + n + ' · ' + U.timeAgo(o.updated_at) + '</span>';
         }
-        return window.icon('star', 12) + ' ' + U.num(o.stargazers_count || 0);
+        return '<span class="opt-pk-ico">' + window.icon('star', 12) + '</span>' +
+          '<span class="opt-pk-num">' + U.num(o.stargazers_count || 0) + '</span>';
       }
       function optInner(it) {
         var on = !!chosen[it.key];
-        var box = '<span class="opt-ico" style="width:20px;height:20px;border-radius:4px;display:flex;align-items:center;justify-content:center;' +
-          (on ? 'background:var(--accent);color:#fff' : 'border:1.5px solid var(--border)') + '">' +
+        var box = '<span class="opt-pk-box' + (on ? ' on' : '') + '">' +
           (on ? window.icon('check', 14) : '') + '</span>';
         return box +
-          '<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + titleOf(it) + '</span>' +
-          '<span class="muted tiny" style="margin-left:auto;flex:none">' + sideOf(it) + '</span>';
+          '<span class="opt-pk-title">' + titleOf(it) + '</span>' +
+          '<span class="opt-pk-side muted tiny">' + sideOf(it) + '</span>';
       }
       function optHtml(it) {
         return '<button class="opt" data-key="' + U.esc(it.key) + '" data-kind="' +
