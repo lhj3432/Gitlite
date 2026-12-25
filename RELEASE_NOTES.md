@@ -19,7 +19,7 @@
 
 **实测**（500×1084 无头，深色）：`channelsJson` 返回空表时，面板标题「下载通道管理」，正文是空态句，按钮只有「新增通道」「下载设置」，测速行在，行数 0（只剩测速那一行）；下载管理页说明已是新文案；九条路由冒烟全 `ERRS[0]`；包内前端 31 文件 0 问题；`gradle assembleRelease` 通过（Java 侧改动编译无错）。
 
-包信息：`com.githublite.app` 1.3.1 / 1003001，APK 1 247 352 字节，SHA-256 `3e8cd17e…2aff65d`，源码包 ZIP_SIZE_PLACEHOLDER，SRC_SHA256 `b61597a1…9ae71e1`。
+包信息：`com.githublite.app` 1.3.1 / 1003001，APK 1 247 352 字节，SHA-256 `3e8cd17e…2aff65d`，源码包 7 478 183，SRC_SHA256 `b61597a1…9ae71e1`。
 
 ---
 
