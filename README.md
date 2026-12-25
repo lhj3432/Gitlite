@@ -4,7 +4,7 @@
 界面干净、不装更新器、不做遥测、不塞应用商店那套东西。
 
 - 包名：`com.githublite.app`　应用名：**GitLite**
-- 版本：`1.2.90`（versionCode `1002090`）
+- 版本：`1.2.91`（versionCode `1002091`）
 - 最低支持：Android 7.0（API 24）　编译/目标：API 34
 - 安装包：arm64-v8a（App 内无任何 `.so`，与架构无关，arm64 设备直接可装）
 
@@ -36,6 +36,11 @@
   （分段 + 搜索 + 列表 + 骨架 / 空态 / 零命中提示，见 `UI.listPanel` / `UI.listState` /
   `UI.filterRows`）。切档一律 `Router.replace`，不压历史；看自己时不再铺头像、简介、
   关注按钮那整块资料卡，「编辑资料」入口收进右上角菜单
+- **我的仓库 / 我的 Star / 我的组织 / 我的粉丝 / 我的关注**：从「我的」页并列点进来的
+  五份列表，进去不再顶一排八个 tab（两层入口叠着），标题就是档名；返回一步回「我的」。
+  层级统一为「首页 / 我的 → 这一份列表 → 单条详情」，深度由 `Router.go` 记账，
+  裸 `<a href="#/…">` 这种绕过记账的入口已全部改掉；深度为 0（外部链接直达）时返回
+  落回「我的」而不是被甩回首页
 - 合并请求：文件级 diff、提交列表、评审、Checks（检查项逐条 + 外部链接）、合并 / 关闭
 - 其他子页：Actions、Releases、贡献者、分支、标签、Stargazers、Watchers、Forks、里程碑、协作者、仓库设置
 
@@ -171,20 +176,20 @@ keytool -genkeypair -keystore keystore/gitlite-release.jks -storetype PKCS12 \
 
 ## 五、校验
 
-本版发布包（`GitLite-1.2.90-arm64-v8a.apk`，1 218 197 字节）：
+本版发布包（`GitLite-1.2.91-arm64-v8a.apk`，1 218 937 字节）：
 
 | 项目 | 值 |
 | --- | --- |
-| APK SHA-256 | `9a0adb4c06d958ca673feebbaaeeb69ec4e5486c0930c74b51e88a8e6b2f264c` |
+| APK SHA-256 | `d8cad7d9a69e322a9833f2a02b51c3c278dbc14eae36dd1a05d005d627bf4a1a` |
 | 签名证书 SHA-256 | `d824a1d40864aafc7e423cc074de6be584b4ac92b19420996403847d4981dd88` |
 | 签名 Subject | `CN=GitLite, OU=Self Build, O=GitLite, L=Beijing, ST=Beijing, C=CN` |
-| 包内源码指纹 SRC_SHA256 | `3fbf46848863a0e6471d98fb42451dada5a06ecc6a37fd5974c32a0a7e7a4537` |
+| 包内源码指纹 SRC_SHA256 | `4221c437250e7de6eb7fcbadb969a8e97cb7acbeb2d00c564fe0fa22201c32df` |
 
 自检：
 
 ```bash
-shasum -a 256 GitLite-1.2.90-arm64-v8a.apk
-apksigner verify --print-certs GitLite-1.2.90-arm64-v8a.apk
+shasum -a 256 GitLite-1.2.91-arm64-v8a.apk
+apksigner verify --print-certs GitLite-1.2.91-arm64-v8a.apk
 ```
 
 构建后建议顺手核一遍「包里的前端是不是最新的」（增量构建曾经把旧的 `page-user.js` 打进包里）：

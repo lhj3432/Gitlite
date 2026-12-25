@@ -83,9 +83,16 @@
             return !(u.type === 'Organization' && (t.key === 'stars' || t.key === 'following' || t.key === 'gists'));
           }).map(function (t) {
             return '<button data-t="' + t.key + '" class="' + (t.key === tab ? 'active' : '') + '">' + t.label + '</button>';
-          }).join('') + '</div>' +
+          }).join('') + '</div>';
+
+        /* 这五档（我的仓库 / 我的 Star / 我的组织 / 粉丝 / 关注）都是从「我的」页
+           并列点进来的列表：进去只看这一份，头上不必再顶一排八个 tab（两层入口叠着）。
+           所以自己名下这五档不画 tab 条，标题也换成档名；返回一步就回「我的」。 */
+        var STRIP_TABS = { repos: '我的仓库', stars: '我的 Star', orgs: '我的组织', followers: '我的粉丝', following: '我的关注' };
+        var stripTab = isMe ? (STRIP_TABS[tab] || '') : '';
+        if (stripTab) window.App.title(window.I18n.t(stripTab), '');
+        host.innerHTML = (isMe ? '' : headHtml) + (stripTab ? '' : tabsHtml) +
           '<div id="ubody">' + UI.skeleton(4) + '</div>';
-        host.innerHTML = (isMe ? '' : headHtml) + tabsHtml;
 
         UI.$$('#utabs button', host).forEach(function (b) {
           /* 八个 tab 是同一页的切档，不是往里走一层：replace 掉当前这条历史，
@@ -1548,6 +1555,16 @@
         starCount(u.login).then(function (n) {
           var el = UI.$('#starcount', host);
           if (el) el.textContent = n === null ? '—' : U.num(n);
+        });
+        /* 统计行那几个数字（仓库 / 粉丝 / 关注 / Star）以前是裸 <a href="#/…">：
+           浏览器自己写一条 hash 历史，routeDepth 却停在 0 —— 于是进二级列表后
+           顶栏不认为「有上一层」，按返回可能直接退出。统一改走 Router.go，深度照常 +1。 */
+        UI.$$('.stat-row a', host).forEach(function (a) {
+          a.onclick = function (ev) {
+            ev.preventDefault();
+            var h = a.getAttribute('href') || '';
+            if (h.indexOf('#/') === 0) window.Router.go(h.slice(1));
+          };
         });
         var myuid = UI.$('#myuid', host);
         if (myuid) myuid.onclick = function () {

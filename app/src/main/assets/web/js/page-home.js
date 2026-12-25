@@ -479,7 +479,7 @@
       { icon: 'issue-opened', label: window.I18n.t('我的议题'), path: '/issues/mine' },
       { icon: 'git-pull-request', label: window.I18n.t("我的 PR"), path: '/pulls/mine' },
       { icon: 'code-square', label: window.I18n.t('我的 Gist'), path: '/gists' },
-      { icon: 'organization', label: window.I18n.t('组织'), path: '/' + me.login + '?tab=orgs' }
+      { icon: 'organization', label: window.I18n.t('我的组织'), path: '/' + me.login + '?tab=orgs' }
     ];
     return '<div style="display:grid;grid-template-columns:1fr 1fr 1fr;border-top:1px solid var(--border-muted)">' +
       items.map(function (it) {

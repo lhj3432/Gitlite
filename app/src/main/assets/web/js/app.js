@@ -1311,6 +1311,14 @@
            返回也是「按层级退一层」，而不是一下子跳到首页。 */
         var r = null;
         try { r = parseHash(location.hash || '#/'); } catch (e) { }
+        /* 自己名下那些并列列表（`/me?tab=repos|stars|orgs|followers|following`，
+           从「我的」点进来的）：没有纵向层级时退回「我的」，而不是甩回首页。
+           P.user 没有 tab 归属 —— 它既能看别人也能看自己，所以在这里按登录名判。 */
+        if (r && r.name === 'user' && r.ctx && window.Session && window.Session.user &&
+            r.ctx.login === window.Session.user.login) {
+          Router.go('/profile');
+          return true;
+        }
         var pg = r && (P[r.name] || null);
         var tabPath = pg && pg.tab ? TAB_PATH_OF[pg.tab] : '';
         if (tabPath && tabPath !== here) { Router.go(tabPath); return true; }
