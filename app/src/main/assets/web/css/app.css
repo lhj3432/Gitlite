@@ -635,10 +635,12 @@ svg { display: block; }
     也不用百分比：绝对定位子元素的 % 高度以包含块为基准，而 #sheet-root
     没有显式高度，% 会塌成内容高度。
   */
-  height: 86vh;
-  height: calc(var(--vvh, 100vh) * 0.9);
-  /* 九成高的普通弹层同样给顶部让位：小屏（vh≈640dp）时 10% 只剩 64px，
-     比「状态栏 + 顶栏」还矮，标题一样会顶到遮罩里去。 */ display: flex; flex-direction: column;
+  /* 高度随内容：以前是死板的 90%（四行选项面板下面拖着一大片空白），
+     现在只有上限 —— 内容多到放不下时才截断，里面 .sheet-body 自己滚。
+     --vvh 已扣掉键盘，这里不能再减 --kb（会双扣，输入框永远滚不出来）。 */
+  height: auto;
+  max-height: calc(var(--vvh, 100vh) - var(--sheet-top-gap));
+  display: flex; flex-direction: column;
   animation: up .26s cubic-bezier(.2,.8,.3,1);
   padding-bottom: calc(var(--kb, 0px) > 0px ? 8px : var(--safe-b));
 }
@@ -665,7 +667,10 @@ svg { display: block; }
   flex: none; display: flex; align-items: center; gap: 8px; background: var(--canvas); border-radius: 14px 14px 0 0;
 }
 .sheet-head h3 { margin: 0; flex: 1; }
-.sheet-body { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 14px 16px 16px; }
+/* flex-basis 用 auto（不是 flex:1 那个 0）：弹层高度现在是内容决定的，
+   basis:0 会让 body 在 auto 高度的容器里塌成 0；basis:auto 才「先按内容长，
+   长过头再收缩」，收缩的下限交给 min-height:0，滚动才会真的出现在 body 里。 */
+.sheet-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 14px 16px 16px; }
 /* 键盘已弹出时，底部安全区不再重复占位 */
 .sheet-body { padding-bottom: calc(var(--kb, 0px) > 0px ? 12px : calc(16px + var(--safe-b))); }
 .sheet-foot { flex: none; padding: 12px 16px calc(12px + var(--safe-b)); display: flex; gap: 8px; }
@@ -2556,3 +2561,110 @@ html[data-theme="dark"] .profile-head {
 .sheet { border-radius: 24px; }
 .sheet.full { border-radius: 24px 24px 0 0; }
 .sheet-head { font-weight: 600; }
+
+
+/* ============================================================
+   浮层与列表：按功能类型分三档（宽高随内容）
+   ------------------------------------------------------------
+   参考 Miuix（HyperOS 的 Flutter 组件库，pub.dev/packages/flutter_miuix）。
+   它在浮层上只认三种形态，这里把全应用的弹层收进同三档：
+
+     ① .sheet.menu     选项菜单 / 单选     —— 贴底、圆角 28、高度=行数
+     ② .sheet.dialog   确认框               —— 居中卡片、宽 min(340, 100%-56)
+     ③ .sheet.full     编辑器 / 详情 / 长列表 —— 仍占满（内容本来就长）
+
+   列表则是「分组卡片 + 大圆角 + 20px 起画的分隔线 + 更松的行」，
+   面用 --canvas，浮起来只靠一层薄影（HyperOS 不是玻璃，是磨砂实面）。
+   ============================================================ */
+
+/* ---------- 三档共用的面 ---------- */
+.sheet {
+  background: var(--canvas);
+  box-shadow: var(--overlay-shadow);
+  border-radius: 28px;
+}
+.sheet.full { border-radius: 24px 24px 0 0; }
+/* 标题条不再画一条横线：HyperOS 的浮层标题靠留白分组，不靠线 */
+.sheet-head { border-bottom: 0; padding: 18px 20px 10px; background: transparent; }
+.sheet-head h3 { font-size: calc(16px * var(--ui-scale, 1)); font-weight: 600; }
+.sheet-foot { border-top: 0; padding: 10px 16px calc(12px + var(--safe-b)); }
+.sheet-foot .btn { min-height: 46px; border-radius: 23px; font-size: calc(15px * var(--ui-scale, 1)); }
+
+/* ---------- ① 选项菜单：顶部把手 + 通栏行 + 20px 内缩分隔线 ---------- */
+.sheet.menu { padding-top: 12px; }
+.sheet.menu::before {
+  /* HyperOS 底部弹层那条短横：位置固定、纯装饰，不接手势。
+     ⚠️ .sheet::before 已经用掉了这个伪元素（噪点层：inset:0 + 极低 opacity），
+     这里必须把 inset / opacity / background-image 全部翻回来，否则短横会被
+     噪点那套值一起吃掉，画出来是一层看不见的透明膜。 */
+  content: "";
+  position: absolute; top: 8px; left: 50%; right: auto; bottom: auto;
+  width: 36px; height: 4px; border-radius: 2px;
+  background: var(--fg-subtle); background-image: none;
+  opacity: 1; z-index: 2;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+.sheet.menu .sheet-head { padding: 10px 20px 8px; }
+.sheet.menu .sheet-head h3 { text-align: center; color: var(--fg-muted); font-size: calc(14px * var(--ui-scale, 1)); }
+/* 标题行里不再需要那枚 ✕：点遮罩、按返回都能关，把手也暗示了「往下拖」 */
+.sheet.menu .sheet-head .icon-btn { display: none; }
+.sheet.menu .sheet-body { padding: 0 0 6px; }
+.menu-list { display: flex; flex-direction: column; }
+.sheet.menu .opt {
+  position: relative; background: transparent; border-bottom: 0;
+  padding: 14px 20px; min-height: 52px; gap: 14px;
+  font-size: calc(15px * var(--ui-scale, 1));
+}
+.sheet.menu .opt::after {
+  content: ""; position: absolute; left: 20px; right: 20px; bottom: 0; height: 1px;
+  /* 1px 实线，不再 scaleY(.5)：半像素在 OLED 上要么发灰要么消失，
+     菜单行之间就分不开了 */
+  background: var(--border);
+  pointer-events: none;
+}
+.sheet.menu .opt:last-child::after { display: none; }
+.sheet.menu .opt:active { background: var(--btn-bg-hover); }
+.sheet.menu .opt.opt-2line { padding-top: 12px; padding-bottom: 12px; }
+.sheet.menu .opt .opt-label { font-size: calc(15px * var(--ui-scale, 1)); }
+.sheet.menu .sep-line { height: 0; border-top: 8px solid var(--canvas-inset); }
+
+/* ---------- ② 确认框：居中、宽随内容、按钮平分 ---------- */
+.sheet.dialog {
+  top: 50%; left: 50%; right: auto; bottom: auto;
+  width: min(360px, calc(100% - 48px));
+  transform: translate(-50%, -50%);
+  max-height: calc(var(--vvh, 100vh) - 2 * var(--sheet-top-gap));
+  padding-bottom: 0;
+  border-radius: 28px;
+  animation: dlg-in .22s cubic-bezier(.2, .9, .3, 1);
+}
+@keyframes dlg-in {
+  from { opacity: 0; transform: translate(-50%, -50%) scale(.94); }
+  to   { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+}
+.sheet.dialog .sheet-body { padding: 26px 24px 6px; text-align: center; }
+.sheet.dialog .dlg-title {
+  font-size: calc(17px * var(--ui-scale, 1)); font-weight: 600;
+  color: var(--fg); margin-bottom: 8px;
+}
+.sheet.dialog .sheet-foot { padding: 18px 20px 20px; gap: 12px; }
+.sheet.dialog .sheet-foot .btn { min-height: 44px; border-radius: 22px; background: var(--btn-bg); border-color: transparent; }
+.sheet.dialog .sheet-foot .btn.primary { background: var(--accent); color: var(--on-accent); }
+.sheet.dialog .sheet-foot .btn.danger { background: var(--danger-subtle); color: var(--btn-danger-fg); }
+
+/* ---------- ③ 全高面板：只调标题条，正文留白沿用基础规则 ----------
+   ⚠️ 别在这儿写 .sheet.full .sheet-body 的 padding —— 基础规则里那条
+   padding-bottom 带着 --safe-b（键盘弹出时还要换成 12px），覆盖掉就会
+   让编辑器最后一行的按钮压进系统导航栏。 */
+.sheet.full .sheet-head { padding: 16px 20px 12px; }
+
+/* ---------- 列表：更大的圆角、更松的行、内缩分隔线 ---------- */
+.card, .set-group, .list, .profile-head { border-radius: 20px; }
+.list-row, .set-row, .hist-row { padding: 13px 20px; gap: 12px; }
+/* 分隔线用 --border（不用更淡的 muted）：深色下面 .12 的白线在 OLED 上几乎看不见，
+   行与行糊成一块。用户也提过「分隔线要更直观」。 */
+.list-row::after, .set-row::after, .hist-row::after { left: 20px; right: 20px; background: var(--border); }
+/* 行尾操作区不跟着标题上浮：行是 flex-start（多行文本要的），
+   动作按钮自己居中，跟行高对齐 */
+.row-side, .row-acts { align-self: center; }

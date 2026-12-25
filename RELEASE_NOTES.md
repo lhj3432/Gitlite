@@ -1,3 +1,23 @@
+# GitLite v1.2.134（浮层与列表按功能分三档，高度随内容）
+
+> 参考 Miuix（HyperOS 的 Flutter 组件库），把全应用的浮层收成三档：选项菜单（底部）、
+> 确认框（居中）、全高面板；高度一律随内容，不再一律占九成屏。列表面与行距同一套。
+> 版本号 1.2.134 / versionCode 1002134。
+
+| 位置 | 改动 |
+| --- | --- |
+| `css/app.css` · `.sheet` | `height: calc(--vvh * 0.9)` 改成 `height: auto` + `max-height`；`.sheet-body` 的 `flex:1`（basis 0）改 `flex:1 1 auto` + `min-height:0`，否则 auto 高度下 body 会塌成 0 |
+| `js/ui.js` · `sheet()` | 新增 `variant`：`menu`（底部菜单）与 `dialog`（居中确认框）；dialog 不渲染标题条，标题改由 `.dlg-title` 放在正文上方 |
+| `js/ui.js` · `menu` / `choose` | body 包一层 `.menu-list` 并走 `menu` 变体 |
+| `js/ui.js` · `confirm` | 走 `dialog` 变体：居中 360 宽小卡片、按钮胶囊平分 |
+| `css/app.css` · 新增段 | 三档共用面（`--canvas` + 28 圆角 + 浮影）；菜单把手（`::before`，须把噪点层那套 `inset/opacity/background-image` 翻回来）；菜单行 52 高 + 20px 内缩 1px 分隔线；确认框按钮胶囊；列表行内边距 20、卡片圆角 20、分隔线改用 `--border` |
+
+**实测**（500×1084 无头，深浅两色）：菜单三项 `sheet=484x221`、四行单选 `484x265`（原来恒占 90% 屏高），确认框 `340x192` 居中、按钮平分；选择面板 30 行撑到上限、列表内部滚、搜索框与切换条仍钉住；全高面板的正文底部留白仍带安全区；八条路由冒烟全 `ERRS[0]`；包内前端 31 文件 0 问题。
+
+包信息：`com.githublite.app` 1.2.134 / 1002134，APK 1 247 252 字节，SHA-256 `3b2c74e3…cef529`，源码包 ZIP_SIZE_PLACEHOLDER，SRC_SHA256 `27a9207a…b7d87aee`。
+
+---
+
 # GitLite v1.2.133（删除下载记录的面板改成三态）
 
 > 下载管理 → 历史记录里点垃圾桶，确认框现在有三个出口：「删除文件」连文件一起删；

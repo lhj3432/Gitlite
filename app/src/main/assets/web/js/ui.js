@@ -147,14 +147,21 @@
       // dismissible:false —— 用于「强制更新」这类必须做出选择的弹层：
       // 不渲染关闭按钮，点遮罩与 Esc 都无效，只能点下面的按钮。
       var lock = opt.dismissible === false;
+      /* variant:'dialog' —— 居中对话框（确认类）。Miuix 里这是和底部弹层
+         并列的另一种浮层：宽随内容，标题在正文上方，没有标题条那条分隔线，
+         也没有右上角 ✕（点遮罩等于放弃）。确认框走它，选项菜单还是底部弹层。 */
+      var dialog = opt.variant === 'dialog';
+      var variantCls = opt.variant ? ' ' + opt.variant : '';
 
       var layer = document.createElement('div');
-      layer.className = 'sheet-layer';
+      layer.className = 'sheet-layer' + (dialog ? ' sheet-layer-dialog' : '');
       layer.innerHTML = '<div class="sheet-mask"' + (lock ? '' : ' data-close="1"') + '></div>' +
-        '<div class="sheet' + full + '" role="dialog">' +
-        (opt.title !== undefined ? '<div class="sheet-head">' + (opt.icon ? '<span>' + window.icon(opt.icon, 20) + '</span>' : '') +
+        '<div class="sheet' + full + variantCls + '" role="dialog">' +
+        ((!dialog && opt.title !== undefined) ? '<div class="sheet-head">' + (opt.icon ? '<span>' + window.icon(opt.icon, 20) + '</span>' : '') +
           '<h3>' + U.esc(opt.title) + '</h3>' + (lock ? '' : '<button class="icon-btn" data-close="1" aria-label="' + window.I18n.t("关闭") + '">' + window.icon('x', 18) + '</button>') + '</div>' : '') +
-        '<div class="sheet-body">' + (opt.body || '') + '</div>' +
+        '<div class="sheet-body">' +
+          ((dialog && opt.title !== undefined) ? '<div class="dlg-title">' + U.esc(opt.title) + '</div>' : '') +
+          (opt.body || '') + '</div>' +
         (opt.foot ? '<div class="sheet-foot">' + opt.foot + '</div>' : '') +
         '</div>';
 
@@ -245,6 +252,7 @@
         var decided = false;
         UI.sheet({
           title: title,
+          variant: 'dialog',
           body: '<div style="font-size:14px;color:var(--fg-muted);line-height:1.6">' + U.esc(msg || '') + '</div>',
           foot: UI.sheetFoot({ ok: U.esc(okText || window.I18n.t('确定')), danger: danger }),
           onMount: function (body, close) {
@@ -285,7 +293,7 @@
         }).join('');
         var root = document.getElementById('sheet-root');
         UI.sheet({
-          title: title, body: body,
+          title: title, variant: 'menu', body: '<div class="menu-list">' + body + '</div>',
           onMount: function (b, close) {
             UI.$$('.opt', root).forEach(function (btn) {
               btn.onclick = function () {
@@ -321,7 +329,8 @@
       var root = document.getElementById('sheet-root');
       UI.sheet({
         title: title,
-        body: body,
+        variant: 'menu',
+        body: '<div class="menu-list">' + body + '</div>',
         onMount: function (bodyEl) {
           UI.$$('.opt', root).forEach(function (btn) {
             var wasLong = null;
