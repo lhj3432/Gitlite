@@ -13,7 +13,7 @@
 
 **实测**（500×1084 无头，深浅两色）：面板标题「删除下载记录」、正文两行、脚部「取消 / 删除文件」（删除为危险色）、右上角有 ✕；点「取消」发出 `{"action":"delete",…,"purgeFile":false}`；点 ✕ 一条 `downloadAction` 都没发；点「删除文件」发出 `"purgeFile":true`。`ERRS[0]`，包内前端 31 文件 0 问题。
 
-包信息：`com.githublite.app` 1.2.133 / 1002133，APK 1 245 092 字节，SHA-256 `d704f722…3090c`，源码包 ZIP_SIZE_PLACEHOLDER，SRC_SHA256 `3d9f4687…2f9785`。
+包信息：`com.githublite.app` 1.2.133 / 1002133，APK 1 245 092 字节，SHA-256 `d704f722…3090c`，源码包 7 470 795，SRC_SHA256 `3d9f4687…2f9785`。
 
 ---
 
