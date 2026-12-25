@@ -238,20 +238,20 @@ keytool -genkeypair -keystore keystore/gitlite-release.jks -storetype PKCS12 \
 
 ## 五、校验
 
-本版发布包（`GitLite-1.2.120-arm64-v8a.apk`，1 240 212 字节）：
+本版发布包（`GitLite-1.2.121-arm64-v8a.apk`，1 240 384 字节）：
 
 | 项目 | 值 |
 | --- | --- |
-| APK SHA-256 | `0ada1c29ae431c75782022b1de8592a8c08305cf6b1f92ccc8ddfc1aefd390cd` |
+| APK SHA-256 | `bfd61ce9fa0417f7c45f5ff82c7f8c055501b0080341c3712857a1afadfa6bb8` |
 | 签名证书 SHA-256 | `d824a1d40864aafc7e423cc074de6be584b4ac92b19420996403847d4981dd88` |
 | 签名 Subject | `CN=GitLite, OU=Self Build, O=GitLite, L=Beijing, ST=Beijing, C=CN` |
-| 包内源码指纹 SRC_SHA256 | `ac6a794df92f95101c5204bfa4ef6a7eb39bf854ed705559bb78bccc29fbf84a` |
+| 包内源码指纹 SRC_SHA256 | `e0cee42b3206f991a371df56d1e68154b7d47aa68c4e4c804b8b2e8f4380cc8b` |
 
 自检：
 
 ```bash
-shasum -a 256 GitLite-1.2.120-arm64-v8a.apk
-apksigner verify --print-certs GitLite-1.2.120-arm64-v8a.apk
+shasum -a 256 GitLite-1.2.121-arm64-v8a.apk
+apksigner verify --print-certs GitLite-1.2.121-arm64-v8a.apk
 ```
 
 构建后建议顺手核一遍「包里的前端是不是最新的」（增量构建曾经把旧的 `page-user.js` 打进包里）：
