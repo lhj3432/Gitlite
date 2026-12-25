@@ -35,7 +35,7 @@ data-style = ios | miuix      皮肤（色板 + 形状 + 材质）
 | 样式表 | tinycss2 解析 685 条规则、0 语法错误；包内前端 31 文件 0 问题 |
 
 包信息：`com.githublite.app` 1.2.117 / 1002117，APK 1 239 552 字节，SHA-256 `570d73c1…4f92e5bf`，
-SRC_SHA256 `d15bf978…0962deb0`，源码包 ZIP_SIZE_PLACEHOLDER 字节。
+SRC_SHA256 `d15bf978…0962deb0`，源码包 7 442 457 字节。
 
 # GitLite v1.2.116（首页选择面板右侧星标纵向对齐）
 
