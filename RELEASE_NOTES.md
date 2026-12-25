@@ -1,3 +1,28 @@
+# GitLite v1.2.125（选图没反应的真因：调错了对象）
+
+> 一件：设置页「选择本地图片」点下去毫无反应。上一版改的是原生意图，这轮找到真因 ——
+> 前端把桥方法挂在 `window.API` 上找，而选图那套方法一直在 `window.Native` 上。
+> 版本号 1.2.125 / versionCode 1002125。
+
+| 位置 | 改动 |
+| --- | --- |
+| 真因 | `bgSheet` 的能力判断是 `window.API.canPickDoc()`，`App.pickBackground` 是 `window.API.pickFile(...)` / `window.API.readImageBase64(...)`。这三个方法都只在 `window.Native`（api.js 的「原生桥」对象）上，`window.API` 只放网络与 GraphQL —— 于是 `canPickDoc` 取到 `undefined`，点一下直接 `return`（连原生都没调到），换掉这行还会再撞 `TypeError: window.API.pickFile is not a function` |
+| 修法 | 两条调用改成 `window.Native.*`；`pickBackground` 先判 `typeof N.pickFile === 'function'`，并把同步抛的异常翻成 rejected Promise，交给面板 `.catch` 出 toast。以后这个按钮要么选图、要么报错，不会再静默 |
+| 顺带修的两处同类错用 | `page-user.js` 的「下载 Gist ZIP」调 `window.API.downloadFile`（不存在）→ 改成 `window.Native.downloadFile`，按钮恢复可用；`md.js` 的 `headersFor` 调 `window.API.getToken`（不存在）→ 改成读 `window.Session.token`，私有仓库图片现在带得上 Authorization |
+| 原生候选顺序 | `launchFileBrowser` 改成**不点名优先**（与仓库页上传附件那条路逐字一致，那条路在各家 ROM 上都实测能起），抛异常才逐个点名 `com.google.android.documentsui` / `com.android.documentsui`，最后 `ACTION_GET_CONTENT`；四道全失败才 `failPick` |
+| 口径检查 | 加了一遍「`window.API.*` / `window.Native.*` 的每个被调用名字是否真的在那个对象上」的全量比对（先去注释再匹配）：现在 0 处不存在 |
+
+**验证**（无头 Chromium + 原生桩，500×1084）：
+
+| 断言 | 结果 |
+| --- | --- |
+| 选图全链路 | 桩里点「我的 → 设置 → 背景图 → 选择本地图片」：`pickFileDoc` → `_pick` → `readImageBase64` → `_img` → 写库 → `data-bg=photo`、`bgPhoto=true`、面板自动关闭、按钮 busy 复位，一段不落 |
+| 加载冒烟：六路由 × 深浅 | 12 次加载全部 `ERRS[0]`，0 个 JS 错误 |
+| 桥方法比对 | `window.API.*` / `window.Native.*` 未定义调用 0 处 |
+| 包内前端 | `verify-apk-web.py`：31 个文件，0 个有问题 |
+
+包信息：`GitLite-1.2.125-arm64-v8a.apk`，1 243 848 字节，SHA-256 `8333fa449d8649ad369ce367a71ee7919e43307d421dbbfd0ed75cb9a993a61e`，SRC `e94e1cf621ca38ae0f4b0c9f2f681353b580bf869582b65f1e0214c67656384f`，源码包 ZIP_SIZE_PLACEHOLDER 字节。
+
 # GitLite v1.2.124（只留一套观感、文件选择器点名 DocumentsUI）
 
 > 两件：把「iOS / Miuix」两套皮肤合成一套（Miuix），设置页那行「切换界面风格」开关删掉；

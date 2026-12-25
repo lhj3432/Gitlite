@@ -1714,7 +1714,7 @@
     var name = (owner + '-' + String(g.id).substring(0, 8) + '.zip').replace(/[^\w.-]/g, '_');
     var hdrs = {};
     if (window.Session.token) hdrs['Authorization'] = 'Bearer ' + window.Session.token;
-    window.API.downloadFile('https://gist.github.com/' + g.id + '/download', name,
+    window.Native.downloadFile('https://gist.github.com/' + g.id + '/download', name,
       { headers: hdrs, category: 'gist' });
   }
 
@@ -3147,7 +3147,7 @@
         var reset = root.querySelector('#bg-reset');
         if (pick) pick.onclick = function () {
           if (pick.getAttribute('data-busy') === '1') return;   // 连点两下别开两个选择器
-          if (!window.API || !window.API.canPickDoc()) { UI.toast(window.I18n.t('当前环境不支持选择图片')); return; }
+          if (!window.Native || !window.Native.canPickDoc()) { UI.toast(window.I18n.t('当前环境不支持选择图片')); return; }
           pick.setAttribute('data-busy', '1');
           var kEl = pick.querySelector('.k');
           var old = kEl.textContent;

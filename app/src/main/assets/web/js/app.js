@@ -234,19 +234,31 @@
      * @returns {Promise<boolean>} 换上了 true；用户在选择器里取消 false
      */
     pickBackground: function () {
-      return window.API.pickFile('image/*', { doc: true }).then(function (f) {
-        if (!f || !f.uri) return false;
-        /* 长边 1440：1080p 屏两倍图也够铺满，再大只是白占内存 */
-        return window.API.readImageBase64(f.uri, 1440, 82).then(function (b64) {
-          var url = 'data:image/jpeg;base64,' + b64;
-          return bgTx('readwrite', function (s) { return s.put(url, 'img'); })
-            .then(function () {
-              window.Store.set('bgPhoto', true);
-              App.applyBackground();
-              return true;
-            });
+      /* 选择器与图片解码都在 window.Native 上（api.js 的「原生桥」对象），
+         不在 window.API 上 —— API 只放网络与 GraphQL。以前这里写成
+         window.API.pickFile，取到的是 undefined，点一下直接抛 TypeError，
+         界面上就是「点了没反应」。 */
+      var N = window.Native || {};
+      if (typeof N.pickFile !== 'function') {
+        return Promise.reject(new Error(window.I18n.t('当前环境不支持选择图片')));
+      }
+      try {
+        return N.pickFile('image/*', { doc: true }).then(function (f) {
+          if (!f || !f.uri) return false;
+          /* 长边 1440：1080p 屏两倍图也够铺满，再大只是白占内存 */
+          return N.readImageBase64(f.uri, 1440, 82).then(function (b64) {
+            var url = 'data:image/jpeg;base64,' + b64;
+            return bgTx('readwrite', function (s) { return s.put(url, 'img'); })
+              .then(function () {
+                window.Store.set('bgPhoto', true);
+                App.applyBackground();
+                return true;
+              });
+          });
         });
-      });
+      } catch (e) {
+        return Promise.reject(e);
+      }
     },
 
     /** 恢复默认背景：抹掉图、关开关位、撤掉根节点上的属性 */

@@ -292,7 +292,7 @@
   function headersFor(url) {
     if (!/^https?:\/\/(?:[^\/]*\.)?(?:githubusercontent\.com|github\.com|github\.io)\//i.test(url))
       return null;
-    var t = (window.API && typeof window.API.getToken === 'function') ? window.API.getToken() : '';
+    var t = (window.Session && window.Session.token) || '';
     return t ? { Authorization: 'Bearer ' + t, Accept: '*/*' } : null;
   }
 

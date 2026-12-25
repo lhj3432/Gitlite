@@ -627,17 +627,22 @@ public class JsBridge {
     /**
      * 系统文件浏览器（DocumentsUI）。
      *
-     * 显式点名包名再起，而不是让系统自己找：部分定制 ROM 上不点名的
-     * ACTION_OPEN_DOCUMENT 会被拦下（点了按钮屏幕毫无反应，连取消回调都没有），
-     * 点名 DocumentsUI 反而正常。Android 11+ 的包可见性会让 resolveActivity()
-     * 恒返回 null，所以这里**不做预检**，直接 startActivityForResult，
-     * 抛异常就换下一个候选。
+     * 先按最普通的方式起意图，起不来再逐个点名包名兜底。Android 11+ 的包
+     * 可见性会让 resolveActivity() 恒返回 null，所以这里**不做预检**，
+     * 直接 startActivityForResult，抛异常就换下一个候选。
      *
-     * 候选顺序：Google DocumentsUI → AOSP DocumentsUI → 不点名 → ACTION_GET_CONTENT。
-     * 全挂了才 failPick —— 界面至少会给一句提示，不会静默。
+     * 候选顺序：先**不点名**（与仓库页上传附件那条路逐字一致 —— 那条路在各家
+     * ROM 上都实测能起来），不点名抛异常再逐个点名 DocumentsUI，最后
+     * ACTION_GET_CONTENT。全挂了才 failPick —— 界面至少给一句提示，不会静默。
      */
     private void launchFileBrowser(String accept) {
         String[] types = splitTypes(accept);
+        try {
+            activity.startActivityForResult(docIntent(types), FilePick.REQ_PICK);
+            return;
+        } catch (Exception e) {
+            Diag.caught(Diag.NATIVE, e);
+        }
         for (String pkg : new String[]{"com.google.android.documentsui", "com.android.documentsui"}) {
             try {
                 Intent i = docIntent(types);
@@ -647,12 +652,6 @@ public class JsBridge {
             } catch (Exception e) {
                 Diag.caught(Diag.NATIVE, e);
             }
-        }
-        try {
-            activity.startActivityForResult(docIntent(types), FilePick.REQ_PICK);
-            return;
-        } catch (Exception e) {
-            Diag.caught(Diag.NATIVE, e);
         }
         try {
             Intent i = new Intent(Intent.ACTION_GET_CONTENT);
