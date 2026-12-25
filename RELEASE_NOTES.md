@@ -24,7 +24,7 @@
 | 选择器 | 四道候选都有 `try/catch` 兜底，最后一道失败走 `failPick`（界面上一定有 toast） |
 | 包内前端 | `verify-apk-web.py`：31 个文件，0 个有问题 |
 
-包信息：`GitLite-1.2.124-arm64-v8a.apk`，1 243 656 字节，SHA-256 `ce446d52b06c77ff679e44b8c72f6f26a53fe057e0ac27b4c6af95d4f1a0149e`，SRC `8eb50b8bcc96f18aa76f8d4ef31717bef076ef99644ce8ea6c5745592006d587`，源码包 ZIP_SIZE_PLACEHOLDER 字节。
+包信息：`GitLite-1.2.124-arm64-v8a.apk`，1 243 656 字节，SHA-256 `ce446d52b06c77ff679e44b8c72f6f26a53fe057e0ac27b4c6af95d4f1a0149e`，SRC `8eb50b8bcc96f18aa76f8d4ef31717bef076ef99644ce8ea6c5745592006d587`，源码包 7 456 794 字节。
 
 # GitLite v1.2.123（背景图改用系统文件选择器，不再进相册）
 
