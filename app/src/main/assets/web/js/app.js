@@ -196,6 +196,62 @@
       document.documentElement.style.setProperty('--code-font', n + 'px');
     },
 
+    /* 阶段 AJ18 —— 自定义背景图。
+     *
+     * 只做一件事：把库里的图铺到 --bg-image 上，并给根节点盖 data-bg="photo"。
+     * CSS 那边认这个属性：三团色晕关掉、加一层随皮肤深浅变化的遮罩
+     * （见 app.css 的 html[data-bg="photo"] 一组）。没设过就一个属性都不写，
+     * 画布与默认状态逐像素一致。
+     *
+     * 读库是异步的，所以这里不能返回状态 —— 调用方（设置项文案）自己读
+     * Store.get('bgPhoto') 判断「默认／自定义」。 */
+    applyBackground: function () {
+      var root = document.documentElement;
+      var on = false;
+      try { on = !!window.Store.get('bgPhoto'); } catch (e) { on = false; }
+      if (!on) {
+        root.removeAttribute('data-bg');
+        root.style.removeProperty('--bg-image');
+        return;
+      }
+      bgTx('readonly', function (s) { return s.get('img'); }).then(function (v) {
+        /* 开关是 true 但库里没图（清过应用数据、装回来只恢复了设置）：
+           把开关位一起归零，别让设置里写着「自定义」却铺不出东西 */
+        if (!v || typeof v !== 'string') return App.clearBackground();
+        root.style.setProperty('--bg-image', 'url("' + v + '")');
+        root.setAttribute('data-bg', 'photo');
+      }).catch(function () { });
+    },
+
+    /**
+     * 选一张本地图片当背景。
+     * @returns {Promise<boolean>} 换上了 true；用户在相册里取消 false
+     */
+    pickBackground: function () {
+      return window.API.pickFile('image/*').then(function (f) {
+        if (!f || !f.uri) return false;
+        /* 长边 1440：1080p 屏两倍图也够铺满，再大只是白占内存 */
+        return window.API.readImageBase64(f.uri, 1440, 82).then(function (b64) {
+          var url = 'data:image/jpeg;base64,' + b64;
+          return bgTx('readwrite', function (s) { return s.put(url, 'img'); })
+            .then(function () {
+              window.Store.set('bgPhoto', true);
+              App.applyBackground();
+              return true;
+            });
+        });
+      });
+    },
+
+    /** 恢复默认背景：抹掉图、关开关位、撤掉根节点上的属性 */
+    clearBackground: function () {
+      window.Store.set('bgPhoto', false);
+      document.documentElement.removeAttribute('data-bg');
+      document.documentElement.style.removeProperty('--bg-image');
+      return bgTx('readwrite', function (s) { return s['delete']('img'); })
+        .catch(function () { });
+    },
+
     /* v1.2.20 —— 设备类型。优先用原生 Configuration.smallestScreenWidthDp
     /* 阶段 AJ17 —— 形态只有两种，不再给设备贴「平板 / 折叠屏」标签。
        用户口径：普通手机（含折叠屏合上）与普通手机逐像素一致，
@@ -2143,6 +2199,39 @@
     }, true);
   })();
 
+  /* ---------------- 自定义背景图的存放（IndexedDB） ----------------
+   *
+   * 为什么不塞进设置：Store.set 会同时写原生 SharedPreferences 和
+   * localStorage。一张缩过的背景图也有 200~500KB（data URL 还要再涨 1/3），
+   * 塞进 settings JSON 会让每次读写设置都拖着它走，更要命的是 localStorage
+   * 只有 5MB 配额 —— 撑爆之后设置会**静默存不上**（try/catch 吞掉），
+   * 用户改什么都不生效。IndexedDB 没这个压力。
+   *
+   * 也不放进「清除缓存」的清扫范围：它属于用户自己选的资料，
+   * 与「清缓存保留全部设置」是同一个口径。
+   */
+  var _bgDB = null;
+  function bgDb() {
+    if (_bgDB) return _bgDB;
+    _bgDB = new Promise(function (resolve, reject) {
+      var r;
+      try { r = indexedDB.open('gh_bg', 1); } catch (e) { reject(e); return; }
+      r.onupgradeneeded = function () { r.result.createObjectStore('kv'); };
+      r.onsuccess = function () { resolve(r.result); };
+      r.onerror = function () { reject(r.error || new Error('indexedDB')); };
+    }).catch(function (e) { _bgDB = null; throw e; });   // 失败不缓存，下次还能重试
+    return _bgDB;
+  }
+  function bgTx(mode, fn) {
+    return bgDb().then(function (db) {
+      return new Promise(function (resolve, reject) {
+        var req = fn(db.transaction('kv', mode).objectStore('kv'));
+        req.onsuccess = function () { resolve(req.result); };
+        req.onerror = function () { reject(req.error); };
+      });
+    });
+  }
+
   /* ---------------- 启动 ---------------- */
   /**
    * 清掉历史版本遗留在 localStorage 里的明文令牌。
@@ -2174,6 +2263,7 @@
     App.applyUiStyle();    // 皮肤（data-style）先定，applyTheme 才按皮肤算状态栏底色
     App.applyTheme();
     App.applyCodeFont();   // 代码字号：首帧前把变量钉在根节点
+    App.applyBackground(); // 自定义背景图：读 IndexedDB 是异步的，先发出去，图到了再铺
     App.applyDeviceClass(); // 平板 / 折叠屏识别：首帧前定下 data-device
     // 旋转屏幕 / 分屏 / 手势导航切换都会改变安全区，跟着重算
     window.addEventListener('resize', function () { App.applySafeInsets(); App.applyDeviceClass(); });

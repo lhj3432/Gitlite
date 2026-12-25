@@ -172,6 +172,7 @@
     /* ---------------- 文件能力（上传用） ---------------- */
     _pickCbs: Object.create(null),
     _readCbs: Object.create(null),
+    _imgCbs: Object.create(null),
 
     /** 是否有原生文件选择能力 */
     canPick: function () {
@@ -335,6 +336,43 @@
       var cb = this._readCbs[id];
       if (!cb) return;
       delete this._readCbs[id];
+      cb(b64, err);
+    },
+
+    /**
+     * 读取图片并缩成 JPEG 的 Base64（自定义背景图）。
+     *
+     * 缩放与编码在原生做：一张手机照片在 WebView 里解码就是几十 MB 的位图，
+     * canvas 缩一遍还要再来一份副本，中低端机会直接闪退。
+     *
+     * @param {string} uri      pickFile 返回的 uri
+     * @param {number} maxSide  长边像素上限（默认 1440）
+     * @param {number} quality  JPEG 质量（默认 82）
+     * @returns {Promise<string>} 不带 data: 前缀的 Base64
+     */
+    readImageBase64: function (uri, maxSide, quality) {
+      var self = this;
+      if (!(window.NativeBridge && typeof window.NativeBridge.readImageBase64 === 'function')) {
+        return Promise.reject(new Error(window.I18n.t('这个版本不支持读取图片')));
+      }
+      return new Promise(function (resolve, reject) {
+        var id = 'i' + (self.seq++);
+        self._imgCbs[id] = function (b64, err) {
+          if (err) reject(new Error(err)); else resolve(b64);
+        };
+        try {
+          window.NativeBridge.readImageBase64(id, uri, maxSide || 1440, quality || 82);
+        } catch (e) {
+          delete self._imgCbs[id];
+          reject(e);
+        }
+      });
+    },
+
+    _img: function (id, b64, err) {
+      var cb = this._imgCbs[id];
+      if (!cb) return;
+      delete this._imgCbs[id];
       cb(b64, err);
     },
 
@@ -787,6 +825,10 @@
     startTab: 'home',
     markdownZoom: false,
     lastUser: '',
+    /* 是否用自定义背景图。图片本体不在这里 —— 几百 KB 塞进设置 JSON
+       会拖着每次读写，还会撞 localStorage 的 5MB 配额，所以图存 IndexedDB，
+       这里只留一个开关位（见 App.applyBackground）。 */
+    bgPhoto: false,
     /* ⚠️ 这里的键是「新装用户拿到的默认值」，不是全部键 ——
        主题、字号、启动页这些都是一次性偏好，键没了就回落到这里。
        界面只有一套，没有「第二种形态」的键：老存档里残留的样式类设置
@@ -1808,7 +1850,7 @@
      * 拿输出的哈希对「设置 → 关于 → 源码指纹」里显示的那串，
      * 一致就说明手上的包确实来自这份源码。
      */
-    SRC_SHA256: 'e0cee42b3206f991a371df56d1e68154b7d47aa68c4e4c804b8b2e8f4380cc8b'
+    SRC_SHA256: '4c3276a4420836f3a5be5c397605e9d0b1a9526fe94ffa01dc8ccccb5ec5d668'
   };
 
   window.API = API;

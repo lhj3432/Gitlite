@@ -2291,29 +2291,35 @@
    * 「我的」页的「清除缓存」。
    *
    * 以前只有一句「已清除」，用户看不到到底清了多少 —— 而真机上「用户数据」
-   * 一直在涨，这句提示就是无从核对的。现在：先把账摊开（各块多少、合计多少），
+   * 一直在涨，这句提示就是无从核对的。现在：先把账摊开（总计 + 各块 + 其余），
    * 清完再报「这次真正少了多少」，数字来自原生 cacheStats 前后两次读数。
+   *
+   * 总计用的是**系统「用户数据」同一口径**（dataDir 整棵 + 外部私有目录 + 外部缓存），
+   * 面板上的总计 = 各行之和，能跟系统设置里的数字对上。
    *
    * 保留：登录状态（SecurePrefs 里的令牌）与所有设置项（白名单见 App.clearAllData）。
    */
   function clearCacheSheet() {
     var App = window.App;
     var fmt = (App && App.fmtBytes) ? App.fmtBytes : function (n) { return n + ' B'; };
-    /* 「能清的」和「留着的」分开算：
-       以前把「设置与记录」也算进「当前占用」的合计里，而它**永远不会变**，
-       于是用户清完再看剩余，怎么都对不上账（清得再干净也有那几十 KB）。
-       另外 app_webview 那一坨里只有 HTTP/Code/GPU 缓存能清（原生给的
-       webviewCache），Local Storage / IndexedDB 是网页存储，清了等于把
-       设置和登录痕迹一起抹掉 —— 所以它要算进「留着」，不能算进「可清理」，
-       否则「可清理 8.6MB」清完还剩 8.6MB，看着就像清了个寂寞。
-       现在只报两个数：可清理多少、保留多少。 */
+    /* 「能清的」和「留着的」分开算，且两者相加必须是总计：
+       app_webview 那一坨里只有 HTTP/Code/GPU 缓存能清（原生给的 webviewCache），
+       Local Storage / IndexedDB 是网页存储，清了等于把设置和登录痕迹一起抹掉 ——
+       所以它落在「保留」那侧，不能算进「可清理」，否则「可清理 8.6MB」清完还剩
+       8.6MB，看着就像清了个寂寞。 */
     function split(st) {
       if (!st) return null;
-      var wv = st.webview || 0;
-      var wvc = Math.min(wv, st.webviewCache || 0);
-      var keep = (st.prefs || 0) + (wv - wvc);
-      var reclaim = Math.max(0, (st.total || 0) - keep);
-      return { keep: keep, reclaim: reclaim, st: st };
+      /* total 是原生按**系统「用户数据」同口径**量的（dataDir 整棵 + 外部私有目录
+         + 外部缓存），分项只负责说明「这堆里哪些能清」。
+         以前 total 是几块能数出来的自己加起来，漏了 databases / code_cache /
+         filesDir 其余内容，于是面板报 6MB、系统设置写着 40MB。 */
+      var total = st.total || 0;
+      var reclaim = (st.webviewCache || 0) + (st.cache || 0) + (st.extCache || 0) +
+        (st.apks || 0) + (st.stage || 0) + (st.probe || 0);
+      /* 分项来自不同目录、总计来自整棵目录，理论上不会超过；真超了以总计为准，
+         否则「保留」会算出负数 */
+      if (reclaim > total) reclaim = total;
+      return { keep: total - reclaim, reclaim: reclaim, total: total, st: st };
     }
 
     function statsHtml(st) {
@@ -2321,6 +2327,7 @@
         return '<div class="ch-tip" style="margin-top:10px">' +
           window.I18n.t('这台设备读不到占用明细，清除功能本身不受影响。') + '</div>';
       }
+      var sum = split(st);
       var rows = [
         [window.I18n.t('网页缓存'), st.webviewCache || 0],
         [window.I18n.t('图片与临时文件'), (st.cache || 0) + (st.extCache || 0)],
@@ -2328,8 +2335,13 @@
         [window.I18n.t('下载残留'), st.stage || 0],
         [window.I18n.t('通道测速缓存'), st.probe || 0]
       ];
-      var sum = split(st);
+      /* 账要能自己加得起来：总计 = 上面五行 + 「其余应用数据」。
+         以前「设置与本地存储（会保留）」是把几块拼出来的近似值，跟总计对不上，
+         用户拿计算器一按就发现少了几个 MB。 */
       return '<div class="set-group" style="margin-top:6px">' +
+        '<div class="set-row static" style="padding:9px 12px">' +
+        '<span class="k" style="font-size:13px">' + window.I18n.t('总占用（与系统「用户数据」同口径）') + '</span>' +
+        '<span class="v"><b>' + fmt(sum.total) + '</b></span></div>' +
         rows.map(function (r) {
           return '<div class="set-row static" style="padding:9px 12px">' +
             '<span class="k" style="font-size:13px">' + U.esc(r[0]) + '</span>' +
@@ -2337,7 +2349,7 @@
         }).join('') +
         '<div class="set-row static" style="padding:9px 12px">' +
         '<span class="k" style="font-size:13px;color:var(--fg-subtle)">' +
-        window.I18n.t('设置与本地存储') + window.I18n.t('（会保留）') + '</span>' +
+        window.I18n.t('其余应用数据（会保留：登录、设置、离线存储）') + '</span>' +
         '<span class="v" style="color:var(--fg-subtle)">' + fmt(sum.keep) + '</span></div>' +
         '</div>' +
         '<div class="ch-tip" style="margin-top:8px">' +
@@ -2642,6 +2654,10 @@
       host.innerHTML =
         '<div class="set-group">' +
         setItem('paintbrush', L('settings.appearance'), themeText, 'theme') +
+        /* 背景图紧跟在主题下面：两者决定了「整个界面长什么样」，
+           换主题之后顺手想换张图，不用在几个分组之间来回找。 */
+        setItem('image', window.I18n.t('背景图'),
+          s.bgPhoto ? window.I18n.t('自定义图片') : window.I18n.t('默认'), 'bg') +
         /* 皮肤开关紧贴主题外观下面：两者是同一件事的两个轴（明暗 / 观感），
            放一起用户不用在两处之间找。默认关 = 现有的 iOS 观感。 */
         switchItem('stack', window.I18n.t('切换界面风格'), window.App.uiStyle() === 'miuix', 'uistyle') +
@@ -2702,6 +2718,7 @@
             { key: 'light', label: L('settings.appearance.light'), icon: 'sun' },
             { key: 'dark', label: L('settings.appearance.dark'), icon: 'moon' }
           ], s.theme, function (v) { window.Store.set('theme', v); window.App.applyTheme(); window.Router.reload(); });
+          if (k === 'bg') return bgSheet();
           if (k === 'uistyle') {
             /* 只切皮肤，不动明暗：data-theme 保持原样，所以「深色 + Miuix」
                这种组合能独立成立。整页 reload 是为了让按钮圆角这类
@@ -3107,6 +3124,66 @@
         };
         if (input) input.onkeydown = function (e) {
           if (e.key === 'Enter') { e.preventDefault(); save(input.value); }
+        };
+      }
+    });
+  }
+
+  /**
+   * 设置页的「背景图」面板。
+   *
+   * 只有两件事：从相册换一张、恢复默认。图片的处理与存放全在
+   * App.pickBackground（原生缩图 → IndexedDB），这里只管交互。
+   *
+   * 为什么换完要 Router.reload()：设置项右侧写的是「默认 / 自定义图片」，
+   * 它是 render 时算的快照，不重画就还挂着旧值。
+   */
+  function bgSheet() {
+    var on = !!window.Store.get('bgPhoto');
+    var body =
+      '<div class="set-group" style="margin-top:6px">' +
+        '<button class="set-row" id="bg-pick">' + window.icon('image', 16) +
+          '<span class="k">' + window.I18n.t('选择本地图片') + '</span>' +
+          '<span class="v">' + window.I18n.t('相册') + '</span></button>' +
+        (on ? '<button class="set-row" id="bg-reset">' + window.icon('history', 16) +
+          '<span class="k">' + window.I18n.t('恢复默认背景') + '</span></button>' : '') +
+        '</div>';
+    UI.sheet({
+      title: window.I18n.t('背景图'), icon: 'image', body: body,
+      foot: UI.sheetFoot({ cancel: window.I18n.t('关闭') }),
+      onMount: function () {
+        var root = document.getElementById('sheet-root');
+        if (!root) return;
+        var no = root.querySelector('[data-no]');
+        if (no) no.onclick = function () { UI.closeSheet(); };
+        var pick = root.querySelector('#bg-pick');
+        var reset = root.querySelector('#bg-reset');
+        if (pick) pick.onclick = function () {
+          if (pick.getAttribute('data-busy') === '1') return;   // 连点两下别开两个相册
+          if (!window.API || !window.API.canPick()) { UI.toast(window.I18n.t('当前环境不支持选择图片')); return; }
+          pick.setAttribute('data-busy', '1');
+          var kEl = pick.querySelector('.k');
+          var old = kEl.textContent;
+          kEl.textContent = window.I18n.t('处理中…');
+          window.App.pickBackground().then(function (ok) {
+            pick.removeAttribute('data-busy');
+            kEl.textContent = old;
+            if (!ok) return;                   // 相册里点了返回，不用报「失败」
+            UI.closeSheet();
+            window.Router.reload();
+            UI.toast(window.I18n.t('背景图已更换'));
+          }).catch(function (e) {
+            pick.removeAttribute('data-busy');
+            kEl.textContent = old;
+            UI.toast(window.I18n.t('换背景图失败：') + ((e && e.message) || ''));
+          });
+        };
+        if (reset) reset.onclick = function () {
+          window.App.clearBackground().then(function () {
+            UI.closeSheet();
+            window.Router.reload();
+            UI.toast(window.I18n.t('已恢复默认背景'));
+          });
         };
       }
     });

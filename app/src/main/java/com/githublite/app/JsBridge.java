@@ -9,7 +9,11 @@ import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.res.Resources;
 import android.database.Cursor;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.Insets;
+import android.graphics.Matrix;
+import android.media.ExifInterface;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Environment;
@@ -937,6 +941,111 @@ public class JsBridge {
                         + JSONObject.quote(msg) + ")");
             }
         });
+    }
+
+    /**
+     * 把选中的图片解码成**缩小后的 JPEG Base64**（自定义背景图用）。
+     *
+     * 为什么不在前端用 canvas 缩：一张 12MP 的手机照片在 WebView 里解码
+     * 就是 48MB 的位图，加上 canvas 的副本和 toDataURL 的字符串，中低端机
+     * 直接 OOM 闪退。原生这边先用 inJustDecodeBounds 量尺寸、按 2 的幂做
+     * inSampleSize 预缩（解码阶段就不分配全尺寸位图），再精确缩到长边
+     * maxSide，最后压成质量 quality 的 JPEG —— 峰值内存只有目标尺寸那一张。
+     *
+     * 返回的 Base64 会拼成一行 JS 灌给 WebView，所以上限同样按
+     * READ_B64_MAX 压着：这里产出的是几十到几百 KB，离上限很远。
+     */
+    @JavascriptInterface
+    public void readImageBase64(String id, String uriStr, int maxSide, int quality) {
+        pool.execute(() -> {
+            Bitmap bmp = null;
+            try {
+                Uri uri = Uri.parse(uriStr);
+                int side = maxSide > 0 ? Math.min(maxSide, 4096) : 1440;
+                int q = quality > 0 ? Math.min(quality, 95) : 82;
+
+                BitmapFactory.Options probe = new BitmapFactory.Options();
+                probe.inJustDecodeBounds = true;
+                try (InputStream in = FilePick.open(activity, uri)) {
+                    BitmapFactory.decodeStream(in, null, probe);
+                }
+                if (probe.outWidth <= 0 || probe.outHeight <= 0) throw new Exception("这不像是图片");
+                int sample = 1;
+                /* 只缩到「2 倍目标」以内就停：inSampleSize 只管 2 的幂，
+                   再往上会明显锯齿，剩下的零头交给 createScaledBitmap */
+                while (Math.max(probe.outWidth, probe.outHeight) / (sample * 2) >= side) sample *= 2;
+
+                BitmapFactory.Options opt = new BitmapFactory.Options();
+                opt.inSampleSize = sample;
+                opt.inPreferredConfig = Bitmap.Config.ARGB_8888;
+                try (InputStream in = FilePick.open(activity, uri)) {
+                    bmp = BitmapFactory.decodeStream(in, null, opt);
+                }
+                if (bmp == null) throw new Exception("这张图解码失败");
+
+                int w = bmp.getWidth(), h = bmp.getHeight();
+                int longSide = Math.max(w, h);
+                if (longSide > side) {
+                    float k = side / (float) longSide;
+                    Bitmap small = Bitmap.createScaledBitmap(bmp,
+                            Math.max(1, Math.round(w * k)), Math.max(1, Math.round(h * k)), true);
+                    if (small != bmp) {
+                        bmp.recycle();
+                        bmp = small;
+                    }
+                }
+                bmp = applyExifRotation(bmp, uri);
+
+                ByteArrayOutputStream bo = new ByteArrayOutputStream();
+                bmp.compress(Bitmap.CompressFormat.JPEG, q, bo);
+                String b64 = android.util.Base64.encodeToString(bo.toByteArray(),
+                        android.util.Base64.NO_WRAP);
+                runJs("window.Native._img(" + JSONObject.quote(String.valueOf(id)) + ","
+                        + JSONObject.quote(b64) + ",\"\")");
+            } catch (Throwable t) {
+                Diag.caught(Diag.NATIVE, t);
+                String msg = t.getMessage();
+                if (msg == null) msg = t.getClass().getSimpleName();
+                runJs("window.Native._img(" + JSONObject.quote(String.valueOf(id)) + ",null,"
+                        + JSONObject.quote(msg) + ")");
+            } finally {
+                if (bmp != null && !bmp.isRecycled()) bmp.recycle();
+            }
+        });
+    }
+
+    /**
+     * 按 EXIF 的 Orientation 把位图摆正。
+     *
+     * 手机拍的照片像素是横着存的，方向信息写在 EXIF 里 —— 不转的话
+     * 竖着拍的照片铺到背景上会歪 90°。镜像那几种（2/4/5/7）前摄偶尔会写，
+     * 统一按「先水平翻再转」还原。
+     */
+    private Bitmap applyExifRotation(Bitmap src, Uri uri) {
+        int orientation = ExifInterface.ORIENTATION_NORMAL;
+        try (InputStream in = FilePick.open(activity, uri)) {
+            orientation = new ExifInterface(in).getAttributeInt(
+                    ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL);
+        } catch (Throwable ignored) { }
+        int deg = 0;
+        boolean flip = false;
+        switch (orientation) {
+            case ExifInterface.ORIENTATION_ROTATE_90: deg = 90; break;
+            case ExifInterface.ORIENTATION_ROTATE_180: deg = 180; break;
+            case ExifInterface.ORIENTATION_ROTATE_270: deg = 270; break;
+            case ExifInterface.ORIENTATION_FLIP_HORIZONTAL: flip = true; break;
+            case ExifInterface.ORIENTATION_FLIP_VERTICAL: flip = true; deg = 180; break;
+            case ExifInterface.ORIENTATION_TRANSPOSE: flip = true; deg = 90; break;
+            case ExifInterface.ORIENTATION_TRANSVERSE: flip = true; deg = 270; break;
+            default: break;
+        }
+        if (deg == 0 && !flip) return src;
+        Matrix m = new Matrix();
+        if (flip) m.postScale(-1, 1);
+        if (deg != 0) m.postRotate(deg);
+        Bitmap out = Bitmap.createBitmap(src, 0, 0, src.getWidth(), src.getHeight(), m, true);
+        if (out != src) src.recycle();
+        return out;
     }
 
     /**
@@ -7974,9 +8083,16 @@ public class JsBridge {
     /**
      * 当前各块的占用，给「清除缓存」面板摊账用。
      *
-     * 单位都是字节。webview 那一块是估的：整个 app_webview 目录里既有缓存
-     * 也有本地存储（登录态在 SecurePrefs 里，不在这儿），所以它只会被
-     * 「顺手清一下」，真正删不干净的部分不会影响登录。
+     * 单位都是字节。total 用的是**系统「用户数据」那一套口径**：
+     * dataDir 整棵（cache / files / databases / code_cache / no_backup /
+     * shared_prefs / app_webview…）+ 外部私有目录 + 外部缓存。
+     *
+     * 以前 total 只把「我们自己数得出来的几块」加起来（apks / stage /
+     * cache / extCache / prefs / app_webview / probe），漏了 filesDir 的其余
+     * 内容、databases、code_cache、no_backup 和外部私有目录里的其他文件 ——
+     * 于是面板报 6MB、系统设置里同样的应用写着 40MB，用户第一反应就是
+     * 「这统计是假的」。现在总计直接量目录，与系统读数对得上；
+     * 分项只负责说明「这堆里哪些能清」。
      */
     @JavascriptInterface
     public String cacheStats() {
@@ -7986,36 +8102,34 @@ public class JsBridge {
             long stage = bytesOf(stageDir());
             long cache = bytesOf(activity.getCacheDir());
             long extCache = 0;
+            long extFiles = 0;
             try {
                 File e = activity.getExternalCacheDir();
                 if (e != null) extCache = bytesOf(e);
             } catch (Throwable ignored) { }
-            long prefs = 0;
             try {
-                prefs = new File(activity.getApplicationInfo().dataDir,
-                        "shared_prefs/hub_prefs.xml").length();
+                File e = activity.getExternalFilesDir(null);
+                if (e != null) extFiles = bytesOf(e);
             } catch (Throwable ignored) { }
-            long webview = 0;
+            long dataDir = 0;
             try {
-                webview = bytesOf(webviewDir());
+                dataDir = bytesOf(new File(activity.getApplicationInfo().dataDir));
             } catch (Throwable ignored) { }
-            /* 上面那坨里的「能清的部分」单列：WebView 的 HTTP/代码/GPU 缓存。
+            /* app_webview 里「能清的部分」单列：WebView 的 HTTP/代码/GPU 缓存。
                剩下的 Local Storage / IndexedDB 是网页存储，清缓存不动它，
                所以面板上要分开报 —— 否则「可清理 8.6MB」清完还是 8.6MB。 */
             long webviewCache = 0;
             try {
                 webviewCache = sumWebviewCache(webviewDir());
             } catch (Throwable ignored) { }
+            long probe = probeCacheBytes();
             o.put("apks", apks);
             o.put("stage", stage);
             o.put("cache", cache);
             o.put("extCache", extCache);
-            long probe = probeCacheBytes();
-            o.put("prefs", prefs);
-            o.put("webview", webview);
             o.put("webviewCache", webviewCache);
             o.put("probe", probe);
-            o.put("total", apks + stage + cache + extCache + prefs + webview + probe);
+            o.put("total", dataDir + extFiles + extCache);
         } catch (Throwable ignored) { }
         return o.toString();
     }
