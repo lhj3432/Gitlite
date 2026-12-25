@@ -79,14 +79,13 @@
     'me.repos': '我的仓库',
     'me.stars': '我的 Star',
     'me.issues': '我的议题',
-    'me.prs': '我的拉取请求',
+    'me.prs': '我的 PR',
     'me.orgs': '我的组织',
     'me.notifications': '我的通知',
     'me.settings': '设置',
     'me.appSettings': '应用设置',
     'me.gists': '我的 Gist',
     'me.notSet': '未设置',
-    'me.overview': '数据概览',
 
     /* ---- 统计 ---- */
     'stats.repos': '仓库',
@@ -163,14 +162,13 @@
     'me.repos': 'My Repositories',
     'me.stars': 'My Stars',
     'me.issues': 'My Issues',
-    'me.prs': 'My Pull Requests',
+    'me.prs': 'My PRs',
     'me.orgs': 'My Organizations',
     'me.notifications': 'My Notifications',
     'me.settings': 'Settings',
     'me.appSettings': 'App Settings',
     'me.gists': 'My Gists',
     'me.notSet': 'Not set',
-    'me.overview': 'Statistics',
 
     /* ---- Stats ---- */
     'stats.repos': 'Repositories',

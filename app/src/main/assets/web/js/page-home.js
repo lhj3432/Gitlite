@@ -328,8 +328,7 @@
           UI.avatar(me.login, me.avatar_url, 40) +
           '<div class="row-main"><div class="row-title">' + U.esc(me.name || me.login) + '</div>' +
           '<div class="row-desc">@' + U.esc(me.login) + '</div></div>' +
-          '<button class="btn sm" id="editme" aria-label="' + U.esc(window.I18n.t('编辑资料')) + '" title="' +
-          U.esc(window.I18n.t('编辑资料')) + '">' + window.icon('pencil', 14) + '</button></div>' +
+          '</div>' +
           quickGrid(me) +
           '</div>' +
           /*
@@ -354,14 +353,6 @@
               '<button class="btn primary block" id="pickrepo2">' + window.icon('star', 14) + ' ' +
               window.I18n.t("从 Star 列表挑选") + '</button></div>') +
           '</div>';
-        /* 这一行右边原来是「›」，点进我的主页 —— 跟底部「我的」tab 完全同一件事，
-           摆在这里只是重复入口。换成本人最常做的那件事：改资料。
-           面板是 page-user.js 里那一份（window.editProfileSheet），
-           两边共用，不另写一套表单。 */
-        var em = UI.$('#editme', host);
-        if (em) em.onclick = function () {
-          window.editProfileSheet(me, function () { window.Router.render(); });
-        };
         ['#pickrepo', '#pickrepo2'].forEach(function (sel) {
           var b = UI.$(sel, host);
           if (b) b.onclick = pickRepos;

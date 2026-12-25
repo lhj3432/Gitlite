@@ -1146,8 +1146,12 @@ html[data-theme="dark"] .toast { background: #30363d; }
 .profile-meta { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 10px; font-size: calc(13px * var(--ui-scale, 1)); color: var(--fg-muted); }
 .profile-meta span { display: inline-flex; align-items: center; gap: 4px; }
 .stat-row { display: flex; gap: 0; margin-top: 12px; }
-.stat-row a { flex: 1; text-align: center; color: var(--fg-muted); font-size: calc(12px * var(--ui-scale, 1)); }
+/* a 与 span 同一套排版：span 是「收到 Star / 被 Fork」这种没有目标页的数字 */
+.stat-row a, .stat-row span { flex: 1; text-align: center; color: var(--fg-muted); font-size: calc(12px * var(--ui-scale, 1)); }
 .stat-row b { display: block; color: var(--fg); font-size: calc(15px * var(--ui-scale, 1)); }
+/* 统计现在分两行（第一行 仓库/收到 Star/被 Fork，第二行 社交与收藏），
+   第二行只留 6px：两行都 12px 会把资料卡撑太高 */
+.stat-row + .stat-row { margin-top: 8px; }
 
 /* ============ 设置 ============ */
 .set-group { background: var(--bg); border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); }

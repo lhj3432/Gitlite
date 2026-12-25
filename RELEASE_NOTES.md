@@ -1,3 +1,33 @@
+# GitLite v1.2.100（资料卡补「收到 Star / 被 Fork」，数据概览整页删除）
+
+> 四件事：面板里那条「我的拉取请求」按用户口径改叫「我的 PR」；资料卡加两项聚合数字并修仓库计数；
+> 首页那段铅笔按钮撤掉；「数据概览」整页（含 Star 总数趋势）删除。版本号 1.2.100 / versionCode 1002100。
+
+| 位置 | 改动 |
+| --- | --- |
+| 管理我的 GitHub 面板 | 那条 `/pulls/mine` 的入口确实一直在（`setRow('git-pull-request', …)`），只是文案叫「我的拉取请求」；按用户口径改成 **「我的 PR」/ "My PRs"**，与首页那格同名 |
+| 我的页资料卡 | 统计拆成两行：第一行 **仓库 / 收到 Star / 被 Fork**，第二行 粉丝 / 关注 / Star / Gist。七项挤一行会把中文标签压成两行 |
+| 收到 Star / 被 Fork | 新增 `repoStarsForks(login)`：GraphQL 按页累加自己名下仓库的 `stargazerCount`、`forkCount`（`ownerAffiliations:OWNER`、`isFork:false`，与个人页口径一致），最多 5 页（500 个仓库）；失败就是「—」，不写假的 0 |
+| 仓库计数 | 原来只数 `public_repos`，私有仓库全漏。新增 `repoCount(u) = public_repos + total_private_repos`（`/user` 才带后者），我的页与别人主页共用 |
+| 首页 | 撤掉上一版那个铅笔按钮（编辑资料入口），资料行回到「头像 + 名字 + @login」；随之作废的 `window.editProfileSheet` 导出也删了 |
+| 数据概览 | `page-stats.js` 整文件删除（365 行：环形图、语言分布、**Star 总数趋势**、每日快照 `stats_snap`）、`index.html` 引用、`app.js` 的 `case 'stats'` 与 `RESERVED` 里的 `'stats'`、面板里的「数据概览」行、`i18n.js` 的 `me.overview`。`i18n-strings.js` 清掉 15 条只服务这一页的死键 |
+| 文案口径 | 上一版删掉「更换头像」行后，`i18n-strings.js` 里「需网页端」成了死键，一并删除 |
+
+注意：`#/stats` 这条路由随之消失，旧书签会落到「用户 stats」的 404 页（不再有数据概览）。
+
+**验证**（无头 Chromium + 原生桩）：
+
+| 断言 | 结果 |
+| --- | --- |
+| 首页用户行 | 只有头像 + 名字 + `@me`，无按钮；顶栏只有 `Downloads`、翻译开关 |
+| 统计行 | 2 行；`row1 = 5 Repositories / 120 Stars received / 7 Forked by`（stub 给 `public_repos=3`、`total_private_repos=2`，两个仓库 100+20 star、4+3 fork），`row2 = 2 Followers / 1 Following / 12 Star / 4 Gist` |
+| 管理面板 | 8 行：Repositories / Stars / Issues / **My PRs** / Gists / Organizations / Notifications / Recent activity（数据概览已不在） |
+| 点「我的 PR」 | hash→`#/pulls/mine`，标题 `My pull requests` |
+| 包内前端 | 核对 31 个文件（少一个 page-stats.js），0 个有问题 |
+
+包信息：`com.githublite.app` 1.2.100 / 1002100，APK 1 220 460 字节，SHA-256 `7b1afb43…4cef54`，
+SRC_SHA256 `2a5f127a…23787115`，源码包 ZIP_SIZE_PLACEHOLDER 字节。
+
 # GitLite v1.2.99（下载图标长按直达通道管理，我的页九项收进一个面板）
 
 > 四件小事一起做：下载图标长按；首页那一行的「›」换成编辑资料；我的页加「新建 Gist」、

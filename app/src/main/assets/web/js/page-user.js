@@ -23,6 +23,11 @@
     return v || '';
   }
 
+  /** 资料卡上的「仓库」数：/user 会带 total_private_repos，别只数公开的 */
+  function repoCount(u) {
+    return (u.public_repos || 0) + (u.total_private_repos || 0);
+  }
+
   /** 用户名 + 右边一个「复制主页地址」小按钮 */
   function nameCell(u, label) {
     var url = homeUrl(u);
@@ -110,7 +115,7 @@
           (u.created_at ? '<span>' + window.icon('clock', 14) + window.I18n.t("加入于 ") + U.date(u.created_at) + '</span>' : '') +
           '</div>' +
           '<div class="stat-row">' +
-          '<a href="#/' + U.esc(login) + '?tab=repos"><b>' + U.num(u.public_repos) + '</b>仓库</a>' +
+          '<a href="#/' + U.esc(login) + '?tab=repos"><b>' + U.num(repoCount(u)) + '</b>' + window.I18n.t('仓库') + '</a>' +
           (u.type === 'Organization'
             ? '<a href="#/' + U.esc(login) + '?tab=followers"><b>' + U.num(u.followers) + '</b>成员</a>'
             : '<a href="#/' + U.esc(login) + '?tab=followers"><b>' + U.num(u.followers) + '</b>粉丝</a>' +
@@ -1523,8 +1528,17 @@
         '</div>' +
         '</div>' +
         (u.bio ? '<div class="profile-bio">' + U.esc(u.bio) + '</div>' : '') +
+        /* 统计分两行：第一行是「我产出了什么」（仓库 / 收到 Star / 被 Fork），
+           第二行是「社交与收藏」。七项挤一行放不下 —— 中文标签会被压成两行。
+           仓库数用 repoCount：/user 会给 total_private_repos，只数公开的会少。
+           收到 Star / 被 Fork 需要把每个仓库的数字加起来，同步拿不到，
+           先占位「—」，由下面 repoStarsForks() 回填。 */
         '<div class="stat-row">' +
-        '<a href="#/' + U.esc(u.login) + '?tab=repos"><b>' + U.num(u.public_repos) + '</b>' + L('stats.repos') + '</a>' +
+        '<a href="#/' + U.esc(u.login) + '?tab=repos"><b>' + U.num(repoCount(u)) + '</b>' + L('stats.repos') + '</a>' +
+        '<span><b id="gotstars">—</b>' + window.I18n.t('收到 Star') + '</span>' +
+        '<span><b id="gotforks">—</b>' + window.I18n.t('被 Fork') + '</span>' +
+        '</div>' +
+        '<div class="stat-row">' +
         '<a href="#/' + U.esc(u.login) + '?tab=followers"><b>' + U.num(u.followers) + '</b>' + L('stats.followers') + '</a>' +
         '<a href="#/' + U.esc(u.login) + '?tab=following"><b>' + U.num(u.following) + '</b>' + L('stats.following') + '</a>' +
         '<a href="#/' + U.esc(u.login) + '?tab=stars"><b id="starcount">—</b>Star</a>' +
@@ -1540,9 +1554,10 @@
            而 Gist 的入口原先只藏在我的 Gist 列表页的浮动按钮里。 */
         '<button class="set-row" id="newgist"><span class="ico">' + window.icon('plus', 16) + '</span>' +
         '<span class="k">' + L('me.newGist') + '</span><span class="v">' + window.icon('chevron-right', 16) + '</span></button>' +
-        /* 我的仓库 / Star / 议题 / 拉取请求 / Gist / 组织 / 通知 / 数据概览 / 最近动态
-           九项原来铺成一大片，把「设置」那组挤到很下面。收进一个面板，
-           页面上只留一个入口 —— 面板里仍是原来那九个 set-row，功能一个没少。 */
+        /* 我的仓库 / Star / 议题 / 我的 PR / Gist / 组织 / 通知 / 最近动态
+           原来铺成一大片，把「设置」那组挤到很下面。收进一个面板，
+           页面上只留一个入口 —— 面板里仍是原来那几条 set-row，功能一个没少。
+           （「数据概览」整页已按用户要求删除，不在面板里。） */
         '<button class="set-row" id="managegh"><span class="ico">' + window.icon('repo', 16) + '</span>' +
         '<span class="k">' + L('me.manage') + '</span>' +
         window.icon('chevron-right', 16) + '</button>' +
@@ -1567,6 +1582,11 @@
         starCount(u.login).then(function (n) {
           var el = UI.$('#starcount', host);
           if (el) el.textContent = n === null ? '—' : U.num(n);
+        });
+        repoStarsForks(u.login).then(function (t) {
+          var a = UI.$('#gotstars', host), b = UI.$('#gotforks', host);
+          if (a) a.textContent = t ? U.num(t.stars) : '—';
+          if (b) b.textContent = t ? U.num(t.forks) : '—';
         });
         /* 统计行那几个数字（仓库 / 粉丝 / 关注 / Star）以前是裸 <a href="#/…">：
            浏览器自己写一条 hash 历史，routeDepth 却停在 0 —— 于是进二级列表后
@@ -1623,6 +1643,41 @@
       });
     }
   };
+
+  /**
+   * 「我的」资料卡上「收到 Star / 被 Fork」的数字：把自己名下每个仓库的
+   * stargazerCount、forkCount 加总。GitHub 没有现成的聚合字段，只能翻页累加。
+   *
+   * 走 GraphQL 而不是 REST：只取两个计数字段，一页 100 个仓库也就几 KB；
+   * REST /user/repos 一页要返回 100 个完整仓库对象（几百 KB），只为数两个数。
+   * 最多 5 页（500 个仓库）—— 到顶就按已有部分报，不为了凑精确把手机拖住。
+   *
+   * ownerAffiliations: OWNER 只算自己名下的（不含组织和别人的）；isFork: false
+   * 与 GitHub 个人页「仓库数」口径一致，fork 来的项目不算自己的产出。
+   * 任何一步失败返回 null，调用方显示「—」，不写假的 0。
+   */
+  function repoStarsForks(login) {
+    var API = window.API;
+    if (!API || typeof API.graphql !== 'function') return Promise.resolve(null);
+    var q = 'query($l:String!,$c:String){user(login:$l){repositories(first:100,after:$c,' +
+      'ownerAffiliations:OWNER,isFork:false){pageInfo{hasNextPage endCursor}' +
+      'nodes{stargazerCount forkCount}}}}';
+    var acc = { stars: 0, forks: 0 };
+
+    function page(cursor, depth) {
+      return API.graphql(q, { l: String(login), c: cursor || null }).then(function (d) {
+        var rs = d && d.user && d.user.repositories;
+        if (!rs || !rs.nodes) throw new Error('no data');
+        rs.nodes.forEach(function (n) {
+          acc.stars += (n && n.stargazerCount) || 0;
+          acc.forks += (n && n.forkCount) || 0;
+        });
+        if (rs.pageInfo && rs.pageInfo.hasNextPage && depth < 5) return page(rs.pageInfo.endCursor, depth + 1);
+        return acc;
+      });
+    }
+    return page(null, 0).catch(function () { return null; });
+  }
 
   /* 统计某用户的 Star 总数。
      GitHub 的 /users/{login} 不含 star 计数；/starred 的 Link 响应头会给出尾页页码。
@@ -1829,9 +1884,9 @@
   }
 
   /**
-   * 「管理我的 GitHub」：我的仓库 / Star / 议题 / 拉取请求 / Gist / 组织 / 通知 /
-   * 数据概览 / 最近动态 —— 原来九行直接铺在「我的」页上，把「设置」那一组顶到
-   * 屏幕之外；现在收进这张面板。
+   * 「管理我的 GitHub」：我的仓库 / Star / 议题 / 我的 PR / Gist / 组织 / 通知 /
+   * 最近动态 —— 原来这些行直接铺在「我的」页上，把「设置」那一组顶到屏幕之外；
+   * 现在收进这张面板（「数据概览」整页已删，不在此列）。
    *
    * 返回逻辑（这块唯一要小心的东西）：
    *  · 面板本身是 UI.sheet，不写历史 —— 按返回只是 closeSheet，落回「我的」页；
@@ -1852,9 +1907,6 @@
       setRow('code-square', L('me.gists'), '/gists') +
       setRow('organization', L('me.orgs'), '/' + login + '?tab=orgs') +
       setRow('bell', L('me.notifications'), '/notifications') +
-      /* 数据概览排在「通知」正下方 —— 两者都是「看汇总」，放一起顺手；
-         API 配额这一项按用户要求整条删除，配额详情仍可在 设置 里看。 */
-      setRow('graph', L('me.overview'), '/stats') +
       /* 最近动态：官方 /users/{login}/events/public，公开接口、无需额外权限。
          和「通知」是一对——通知是「别人对我做了什么」，动态是「我做了什么」。 */
       '<button class="set-row" id="myevents"><span class="ico">' + window.icon('pulse', 16) + '</span>' +
@@ -1986,9 +2038,6 @@
       }
     });
   }
-
-  /* 首页（page-home.js）的资料卡也用这一张面板，别在那边再写一份表单 */
-  window.editProfileSheet = editProfile;
 
   /* ============ 设置 ============ */
   /** 语言项的当前取值：'' = 跟随系统 */

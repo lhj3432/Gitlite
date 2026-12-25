@@ -9,7 +9,7 @@
 #   1. app/build.gradle —— 构建时会读本文件比对，对不上直接构建失败
 #   2. build-apk.sh / release.sh —— 传别的版本号会被拒绝
 #
-# 本库当前锁定：1.2.99（versionCode 1002099）
+# 本库当前锁定：1.2.100（versionCode 1002100）
 #
 # 确需发新版（用户明确要求改版本号时）才动这里，顺序是：
 #   1. 改下面的 version / versionCode
@@ -17,5 +17,5 @@
 #   3. 防护链已整体删除（Guard / GuardKeys / BlockedActivity / assets/guard 都不在了），
 #      原先的 gen-guard.py 也已删除，不需要再跑任何防护链生成脚本
 #   4. 更新 version.json
-version=1.2.99
-versionCode=1002099
+version=1.2.100
+versionCode=1002100

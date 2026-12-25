@@ -4,7 +4,7 @@
 界面干净、不装更新器、不做遥测、不塞应用商店那套东西。
 
 - 包名：`com.githublite.app`　应用名：**GitLite**
-- 版本：`1.2.99`（versionCode `1002099`）
+- 版本：`1.2.100`（versionCode `1002100`）
 - 最低支持：Android 7.0（API 24）　编译/目标：API 34
 - 安装包：arm64-v8a（App 内无任何 `.so`，与架构无关，arm64 设备直接可装）
 
@@ -105,8 +105,9 @@
 
 ### 8. 我的 / 设置
 
-- 资料编辑（昵称、简介、公司、地区、博客、社交账号）、头像入口
-- 新建仓库、数据概览、**最近动态**（推送 / Star / Fork / 建删分支 / 议题 / PR …）
+- 资料卡：仓库（含私有）、**收到 Star**、**被 Fork**、粉丝、关注、Star、Gist；用户名旁可复制主页地址
+- 资料编辑（昵称、简介、公司、地区、博客、社交账号）、新建仓库、新建 Gist
+- 「管理我的 GitHub」面板：我的仓库 / Star / 议题 / 我的 PR / Gist / 组织 / 通知 / **最近动态**（推送 / Star / Fork / 建删分支 / 议题 / PR …）
 - **清除缓存**：面板先摊开账目（可清理多少 / 保留多少），点清除后原地刷新数字；只清「后加载的数据」，
   **保留登录态与所有设置项**（翻译引擎 Key、下载设置、活动窗口天数这类都算设置）
 - 设置：主题（跟随系统 / 亮 / 暗）、语言（中 / 英）、翻译、下载、API 配额查看
@@ -176,20 +177,20 @@ keytool -genkeypair -keystore keystore/gitlite-release.jks -storetype PKCS12 \
 
 ## 五、校验
 
-本版发布包（`GitLite-1.2.99-arm64-v8a.apk`，1 226 269 字节）：
+本版发布包（`GitLite-1.2.100-arm64-v8a.apk`，1 220 460 字节）：
 
 | 项目 | 值 |
 | --- | --- |
-| APK SHA-256 | `1c9bd4c964e8d8d26d3a0813a143980c50041d2e80238be9534a55fca6fc3737` |
+| APK SHA-256 | `7b1afb431d1d822cd636260e3dc7327eefd27935f753727729794944ec4cef54` |
 | 签名证书 SHA-256 | `d824a1d40864aafc7e423cc074de6be584b4ac92b19420996403847d4981dd88` |
 | 签名 Subject | `CN=GitLite, OU=Self Build, O=GitLite, L=Beijing, ST=Beijing, C=CN` |
-| 包内源码指纹 SRC_SHA256 | `9d239e01a0d1bd5be515e09524590a21dfc7afd85c6f8e1df238eb0405e89567` |
+| 包内源码指纹 SRC_SHA256 | `2a5f127a8ab6c3504b2c87722338973b1535ad5037fdb0b07e45298323787115` |
 
 自检：
 
 ```bash
-shasum -a 256 GitLite-1.2.99-arm64-v8a.apk
-apksigner verify --print-certs GitLite-1.2.99-arm64-v8a.apk
+shasum -a 256 GitLite-1.2.100-arm64-v8a.apk
+apksigner verify --print-certs GitLite-1.2.100-arm64-v8a.apk
 ```
 
 构建后建议顺手核一遍「包里的前端是不是最新的」（增量构建曾经把旧的 `page-user.js` 打进包里）：
