@@ -113,6 +113,8 @@
 - **候选顺序固定**：官方直连打头、镜像兜底；「通道策略」三档（镜像优先 / 官方优先 / 只走官方）已移除
 - 断点续传、失败自动换通道、下载进度通知
 - **下载管理页实时显示进行中的任务**：进度百分比、当前通道、可取消（含 App 自取的 Release 附件）
+- **选项菜单右上角有 ✕**：下拉到一半想退出时，比找遮罩省事；标题仍按整条中线居中
+- **不可逆动作标红**：菜单项带 `danger` 时整行（连同图标）用危险色，和普通项分开
 - **浮层按功能分三档（参考 Miuix / HyperOS）**：选项菜单是底部弹层（顶部一条把手、
   标题灰小字居中、行 52 高、分隔线 20px 内缩、标题行右上角一枚 ✕）；确认框是居中小卡片
   （宽 360 以内、按钮胶囊平分）；编辑器与详情仍是全高面板。三档高度都随内容，只有上限，
@@ -274,20 +276,20 @@ keytool -genkeypair -keystore keystore/gitlite-release.jks -storetype PKCS12 \
 
 ## 五、校验
 
-本版发布包（`GitLite-1.2.135-arm64-v8a.apk`，1 247 324 字节）：
+本版发布包（`GitLite-1.2.136-arm64-v8a.apk`，1 247 184 字节）：
 
 | 项目 | 值 |
 | --- | --- |
-| APK SHA-256 | `bc6e5d1a2399493ecb672194e4a887bf3b894a38d64835cd00ddc166434390e1` |
+| APK SHA-256 | `61567688e35960a55eeee1fe6534acc45de3909d02b235848eea93a708c6fd66` |
 | 签名证书 SHA-256 | `d824a1d40864aafc7e423cc074de6be584b4ac92b19420996403847d4981dd88` |
 | 签名 Subject | `CN=GitLite, OU=Self Build, O=GitLite, L=Beijing, ST=Beijing, C=CN` |
-| 包内源码指纹 SRC_SHA256 | `1f3ade9217c41aa4d3477049192bbf9c66c88ad8a784abbfa4341e37b1d5afec` |
+| 包内源码指纹 SRC_SHA256 | `d4e5e565f57e3b2f118e961d6188ce81d33455ba1d638d75b3bfc6a3028e04eb` |
 
 自检：
 
 ```bash
-shasum -a 256 GitLite-1.2.135-arm64-v8a.apk
-apksigner verify --print-certs GitLite-1.2.135-arm64-v8a.apk
+shasum -a 256 GitLite-1.2.136-arm64-v8a.apk
+apksigner verify --print-certs GitLite-1.2.136-arm64-v8a.apk
 ```
 
 构建后建议顺手核一遍「包里的前端是不是最新的」（增量构建曾经把旧的 `page-user.js` 打进包里）：

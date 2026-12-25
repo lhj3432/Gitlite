@@ -1,3 +1,25 @@
+# GitLite v1.2.136（删除下载记录改成列表，右上角补 ✕）
+
+> 「删除下载记录」不再是一张居中的两按钮小卡片，改成和其它选项一样的底部列表：
+> 两行各说一件事 —— 只删记录（文件留在下载目录）、记录和文件一起删（标红）。
+> 说明文案整段撤掉，行文字自己就把后果说清了。列表选择面板的 ✕ 同时补实：
+> 以前它虽然渲染了，却用最淡的一档灰色，深色下几乎看不见。
+> 版本号 1.2.136 / versionCode 1002136。
+
+| 位置 | 改动 |
+| --- | --- |
+| `js/page-downloads.js` · `delHistory` | 从 `variant:'dialog'` + `sheetFoot` 改成 `UI.menu` 两行：`file`「只删记录，文件留在下载目录」、`trash`「记录和文件一起删」（`danger`）；`.then` 里按 key 发 `purgeFile:false / true`，点 ✕ 或遮罩则一条都不发 |
+| `js/ui.js` · `menu` | 菜单项新认 `danger` 字段，整行加 `danger` 类（图标与文字都吃 `currentColor`） |
+| `css/app.css` · `.sheet.menu .sheet-head .icon-btn` | 颜色从 `--fg-subtle` 换成 `--fg-muted`，尺寸 40 收到 36 并垂直居中（`top:50% / margin-top:-18px`），深色下能看清 |
+| `css/app.css` · 新增 | `.sheet.menu .opt.danger` 用 `--btn-danger-fg` |
+| `js/i18n-strings.js` | 新增「只删记录，文件留在下载目录」「记录和文件一起删」 |
+
+**实测**（500×1084 无头，深浅两色）：面板 `cls="sheet menu"`、`484x161`，两行，第二行带 `danger`，无脚部按钮，✕ `36x36 @444,842`（面板顶 828）、标题仍居中；点第 1 行发 `{"action":"delete",…,"purgeFile":false}`、点第 2 行发 `"purgeFile":true`、点遮罩 `acts=[]`；八条路由冒烟全 `ERRS[0]`；包内前端 31 文件 0 问题。
+
+包信息：`com.githublite.app` 1.2.136 / 1002136，APK 1 247 184 字节，SHA-256 `61567688…c6fd66`，源码包 ZIP_SIZE_PLACEHOLDER，SRC_SHA256 `d4e5e565…028e04eb`。
+
+---
+
 # GitLite v1.2.135（列表选择面板补 ✕，删除记录只剩两个按钮）
 
 > 上一版把底部列表的 ✕ 去掉之后，选项多、列表滚到一半时想退出去只能点遮罩。
