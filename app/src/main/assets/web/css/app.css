@@ -1,36 +1,36 @@
 /* ============ 设计令牌 ============ */
 :root {
   --bg: #ffffff;
-  --canvas: #f6f8fa;
-  --canvas-inset: #f6f8fa;
-  --border: #d0d7de;
-  --border-muted: #d8dee4;
-  --fg: #1f2328;
-  --fg-muted: #59636e;
-  --fg-subtle: #818b98;
-  --accent: #0969da;
-  --accent-emphasis: #0969da;
-  --accent-subtle: #ddf4ff;
-  --btn-bg: #f6f8fa;
-  --btn-bg-hover: #eef1f4;
-  --btn-border: rgba(31,35,40,0.15);
-  --btn-primary-bg: #1f883d;
-  --btn-primary-hover: #1a7f37;
+  --canvas: #f2f2f7;
+  --canvas-inset: #f2f2f7;
+  --border: rgba(60, 60, 67, .18);
+  --border-muted: rgba(60, 60, 67, .13);
+  --fg: #000000;
+  --fg-muted: rgba(60, 60, 67, .60);
+  --fg-subtle: rgba(60, 60, 67, .35);
+  --accent: #007aff;
+  --accent-emphasis: #007aff;
+  --accent-subtle: rgba(0, 122, 255, .12);
+  --btn-bg: #ffffff;
+  --btn-bg-hover: #e5e5ea;
+  --btn-border: rgba(60, 60, 67, .18);
+  --btn-primary-bg: #007aff;
+  --btn-primary-hover: #0060df;
   --btn-primary-fg: #ffffff;
-  --btn-danger-fg: #cf222e;
-  --success: #1a7f37;
-  --success-emphasis: #1f883d;
-  --success-subtle: #dafbe1;
-  --danger: #cf222e;
-  --danger-subtle: #ffebe9;
-  --attention: #9a6700;
-  --attention-subtle: #fff8c5;
-  --done: #8250df;
-  --done-subtle: #fbefff;
-  --neutral-subtle: #eaeef2;
-  --neutral-emphasis: #6e7781;
-  --overlay-shadow: 0 8px 24px rgba(31,35,40,0.12);
-  --header-bg: #ffffff;
+  --btn-danger-fg: #ff3b30;
+  --success: #34c759;
+  --success-emphasis: #34c759;
+  --success-subtle: rgba(52, 199, 89, .15);
+  --danger: #ff3b30;
+  --danger-subtle: rgba(255, 59, 48, .12);
+  --attention: #ff9500;
+  --attention-subtle: rgba(255, 149, 0, .14);
+  --done: #af52de;
+  --done-subtle: rgba(175, 82, 222, .14);
+  --neutral-subtle: rgba(142, 142, 147, .16);
+  --neutral-emphasis: #8e8e93;
+  --overlay-shadow: 0 8px 28px rgba(0, 0, 0, .14);
+  --header-bg: rgba(255, 255, 255, .78);
   --tabbar-bg: #ffffff;
   /* ⚠️ 这一版是照真机样板重做的，之前的思路错了两次，记在这免得再走回去：
        错误一：纠结「面该多白」。把 alpha 压到 .30 → 白上加白，一片纯白。
@@ -107,7 +107,7 @@
      挪到字形上之后，底栏整体保持轻的，颜色反而更跳。 */
   --nav-accent: #6a5cae;
   --nav-sat: 2.1;
-  --skeleton: #eaeef2;
+  --skeleton: #e5e5ea;
   --code-bg: #f6f8fa;
   --diff-add-bg: #e6ffec;
   --diff-add-gutter: #ccffd8;
@@ -125,16 +125,12 @@
   /* 底栏离屏幕底边的距离单独抽一条，不和 --safe-b 混着用。
 
      ⚠️ 为什么要分开：--safe-b 是「整页底部要避开系统条多少」，底栏那一条
-     另有一层语义 —— 它要不要离开屏幕底边，**由样式形态决定**，不是由系统
-     条决定。
-       · 玻璃（glass）：本来就是浮在半空的胶囊，抬起来是设计的一部分；
-       · 朴素（classic）：语义就是「贴着屏幕底边的一条实心栏」，不该抬。
+     另有一层语义 —— 它要不要离开屏幕底边，是**这一套界面自己的设计**决定的，
+     不是由系统条决定的：底栏是浮在半空的胶囊，抬起来本来就是设计的一部分。
 
-     混着写的后果（「有的手机上底栏离家出走」）：classic 下 --nav-lift 是 0，
-     #tabbar 的 bottom 就等于整个 --safe-b，于是**所有误差都直接变成
-     「底栏到屏幕底边的那条缝」**。而 glass 有 14px 抬升垫着，同样的误差混在
-     悬浮感里根本看不出来 —— 所以同一个 bug 只在朴素样式下、只在部分机器上
-     看得见。详见 JsBridge.bottomInsetPx()。 */
+     混着写（把抬升量也算进安全区）的后果是「底栏到屏幕底边那条缝」会随着
+     各家 ROM 报回来的安全区误差一起抖。抬升量单独一条，误差就只影响那 14px
+     以内的观感。详见 JsBridge.bottomInsetPx()。 */
   --nav-bottom: var(--safe-b);
   /* 左右安全区：横屏时刘海/挖孔在侧边，曲面屏左右本来就有弧面。
      竖屏下恒为 0，不影响排版（用法见文件末尾「全机型适配」一节）。 */
@@ -150,42 +146,55 @@
   --tabbar-gutter: 16px;  /* 左右留白 */
   --tabbar-max: 520px;    /* 平板/宽屏下不再整条拉通 */
 
-  --radius: 8px;
+  --radius: 12px;
   --font: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", Helvetica, Arial, sans-serif;
   --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
-}
+
+  --nav-radius: calc(var(--tabbar-h) / 2);
+  --nav-lift: var(--tabbar-lift);
+  --nav-gutter: var(--tabbar-gutter);
+  --nav-pad: 4px;
+  --nav-ring-inset: 2px;
+  --nav-blur: saturate(var(--nav-sat, 1.8)) blur(22px);
+  --ios-noise: url("data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20width%3D'200'%20height%3D'200'%3E%3Cfilter%20id%3D'n'%20x%3D'0'%20y%3D'0'%20width%3D'100%25'%20height%3D'100%25'%3E%3CfeTurbulence%20type%3D'fractalNoise'%20baseFrequency%3D'0.8'%20numOctaves%3D'4'%20stitchTiles%3D'stitch'%2F%3E%3CfeColorMatrix%20type%3D'saturate'%20values%3D'0'%2F%3E%3C%2Ffilter%3E%3Crect%20width%3D'200'%20height%3D'200'%20filter%3D'url(%23n)'%2F%3E%3C%2Fsvg%3E");
+  --ios-noise-size: 100px 100px;
+  --ios-noise-opacity: .06;
+  --material-blur: 20px;
+  --material-blur-liquid: 3px;
+  --material-sat: 180%;
+  --material-veil: .30;}
 html[data-theme="dark"] {
-  --bg: #0d1117;
-  --canvas: #010409;
-  --canvas-inset: #010409;
-  --border: #30363d;
-  --border-muted: #21262d;
-  --fg: #e6edf3;
-  --fg-muted: #8b949e;
-  --fg-subtle: #6e7681;
-  --accent: #4493f8;
-  --accent-emphasis: #1f6feb;
-  --accent-subtle: rgba(56,139,253,0.15);
-  --btn-bg: #21262d;
-  --btn-bg-hover: #30363d;
-  --btn-border: rgba(240,246,252,0.1);
-  --btn-primary-bg: #238636;
-  --btn-primary-hover: #2ea043;
+  --bg: #1c1c1e;
+  --canvas: #000000;
+  --canvas-inset: #000000;
+  --border: rgba(84, 84, 88, .65);
+  --border-muted: rgba(84, 84, 88, .45);
+  --fg: #ffffff;
+  --fg-muted: rgba(235, 235, 245, .60);
+  --fg-subtle: rgba(235, 235, 245, .30);
+  --accent: #0a84ff;
+  --accent-emphasis: #0a84ff;
+  --accent-subtle: rgba(10, 132, 255, .18);
+  --btn-bg: #2c2c2e;
+  --btn-bg-hover: #3a3a3c;
+  --btn-border: rgba(84, 84, 88, .65);
+  --btn-primary-bg: #0a84ff;
+  --btn-primary-hover: #3395ff;
   --btn-primary-fg: #ffffff;
-  --btn-danger-fg: #f85149;
-  --success: #3fb950;
-  --success-emphasis: #238636;
-  --success-subtle: rgba(46,160,67,0.15);
-  --danger: #f85149;
-  --danger-subtle: rgba(248,81,73,0.15);
-  --attention: #d29922;
-  --attention-subtle: rgba(210,153,34,0.15);
-  --done: #ab7df8;
-  --done-subtle: rgba(163,113,247,0.15);
+  --btn-danger-fg: #ff453a;
+  --success: #30d158;
+  --success-emphasis: #30d158;
+  --success-subtle: rgba(48, 209, 88, .18);
+  --danger: #ff453a;
+  --danger-subtle: rgba(255, 69, 58, .18);
+  --attention: #ff9f0a;
+  --attention-subtle: rgba(255, 159, 10, .18);
+  --done: #bf5af2;
+  --done-subtle: rgba(191, 90, 242, .18);
   --neutral-subtle: rgba(110,118,129,0.4);
-  --neutral-emphasis: #6e7681;
-  --overlay-shadow: 0 8px 24px rgba(1,4,9,0.6);
-  --header-bg: #010409;
+  --neutral-emphasis: #8e8e93;
+  --overlay-shadow: 0 8px 28px rgba(0, 0, 0, .5);
+  --header-bg: rgba(28, 28, 30, .76);
   --tabbar-bg: #010409;
   /* 深色同样照样板重做。之前压到近黑是错的：深色下玻璃面本身没有亮度差，
      唯一能交代「这是一块玻璃」的就是边缘折射高光和背景透出。
@@ -220,7 +229,7 @@ html[data-theme="dark"] {
       inset 0 0 0 1px rgba(255,255,255,.14),
       0 2px 6px rgba(0,0,0,.45);
   --nav-sat: 1.5;
-  --skeleton: #21262d;
+  --skeleton: #2c2c2e;
   --code-bg: #161b22;
   --diff-add-bg: rgba(46,160,67,0.15);
   --diff-add-gutter: rgba(46,160,67,0.25);
@@ -256,13 +265,11 @@ svg { display: block; }
 /* ============ 应用骨架 ============ */
 #app { display: flex; flex-direction: column; height: 100dvh; }
 #appbar {
-  flex: none; background: var(--header-bg); border-bottom: 1px solid var(--border);
-  padding-top: var(--safe-t); position: relative; z-index: 30;
+  flex: none;
 }
-.appbar-inner { height: var(--appbar-h); display: flex; align-items: center; gap: 4px; padding: 0 6px; }
+.appbar-inner { height: var(--appbar-h); display: flex; align-items: center; gap: 4px; }
 .appbar-title {
-  flex: 1; min-width: 0; font-size: calc(16px * var(--ui-scale, 1)); font-weight: 600; text-align: left;
-  padding-left: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .appbar-actions { display: flex; align-items: center; gap: 2px; }
 /* 顶栏未读通知图标右上角那颗小红点：只表示「有未读」，
@@ -278,7 +285,7 @@ svg { display: block; }
      在「52px 顶栏放得下」和「手指点得到」之间的折中。
      之前是 36，在高分屏（魅族 20 这类 DPR≈3 的机器）上视觉只有指甲盖大。 */
   width: 40px; height: 40px; display: inline-flex; align-items: center; justify-content: center;
-  background: none; border: 0; border-radius: 6px; color: var(--fg-muted); cursor: pointer; flex: none;
+  background: none; border: 0; color: var(--fg-muted); cursor: pointer; flex: none;
 }
 .icon-btn:active { background: var(--btn-bg-hover); }
 .icon-btn[hidden] { display: none; }
@@ -305,7 +312,7 @@ svg { display: block; }
   background: var(--canvas);
   /* 底栏已脱离文档流悬浮，这里必须自己让出「胶囊总高 + 抬升 + 底栏离底距离」。
      ⚠️ 最后一项必须跟 #tabbar 的 bottom 用同一个量（--nav-bottom），
-     否则 classic 下会出现「底栏贴住了底、内容却多空出一截」的错位。 */
+     否则会出现「底栏贴住了底、内容却多空出一截」的错位。 */
   padding-bottom: calc(var(--tabbar-h) + var(--nav-lift) + var(--nav-bottom) + 8px);
 }
 #view.no-tabbar { padding-bottom: 24px; }
@@ -327,24 +334,20 @@ svg { display: block; }
   display: flex; align-items: stretch;
   border-radius: var(--nav-radius);
   background: var(--nav-surface);
-  box-shadow: var(--nav-shadow), var(--nav-liquid);
   /* 底栏整体接管横向拖动，禁掉浏览器的原生手势（否则横划会被当成滚动/缩放） */
   touch-action: none;
   /*
-    底栏风格开关。一层留给 glass 的取值：
-      · --nav-blur 由「底栏风格」那节按 data-nav 赋值；
-      · classic 下两者是 none / 1，等于没有玻璃。
+    模糊量来自主题块里的 --nav-blur；老 WebView 不支持 backdrop-filter 时
+    由 data-glass-support="0" 那组兜底改成不透明面。
     ⚠️ 顺序不能换：标准属性必须写在 -webkit- 前缀**前面**。
        倒过来的话，认标准的引擎会把前缀声明重置成 none（上一轮 #appbar 就是
        这么把玻璃写没了），而只认前缀的老 WebView 又会丢掉模糊。
   */
-  backdrop-filter: var(--nav-blur);
-  -webkit-backdrop-filter: var(--nav-blur);
 }
 #tabbar[hidden] { display: none; }
 /* 内部亮线：玻璃「厚度」的唯一来源，独立伪元素画在内容下面 */
 #tabbar::before {
-  content: ''; position: absolute; inset: 0; border-radius: inherit;
+  content: ""; position: absolute; inset: 0; border-radius: inherit;
   background: var(--nav-inner); pointer-events: none;
 }
 /* 指示器 —— 从「一层色块」改成「两个同心圆」，这是对着样板放大图才看出来的。
@@ -374,7 +377,7 @@ svg { display: block; }
 /* 外层玻璃环：向外扩 6px，负 inset 让它在两个方向上同时超出本体，
    得到样板那种「圆头比长条更高」的凸出感。 */
 .tab-ind::before {
-  content: ''; position: absolute; inset: calc(-1 * var(--nav-ring-inset));
+  content: ""; position: absolute; inset: calc(-1 * var(--nav-ring-inset));
   border-radius: 999px;
   background: var(--nav-ring-bg);
   box-shadow: var(--nav-ring-edge);
@@ -410,10 +413,6 @@ svg { display: block; }
   box-shadow: 0 4px 12px rgba(31,35,40,.28); cursor: pointer;
 }
 .fab[hidden] { display: none; }
-.fab:active { transform: scale(.94); }
-
-/* ============ 通用块 ============ */
-.page { padding: 8px 0 4px; }
 .section { margin: 0 0 12px; }
 .section-title {
   display: flex; align-items: center; justify-content: space-between; gap: 8px;
@@ -424,7 +423,7 @@ svg { display: block; }
   background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius);
   margin: 0 12px 12px; overflow: hidden;
 }
-.card.flat { border-radius: 0; margin-left: 0; margin-right: 0; border-left: 0; border-right: 0; }
+.card.flat { border-left: 0; border-right: 0; }
 .list { background: var(--bg); border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); }
 .list-row {
   display: flex; gap: 10px; padding: 12px 14px; border-bottom: 1px solid var(--border-muted);
@@ -450,26 +449,23 @@ svg { display: block; }
 /* ============ 按钮 ============ */
 .btn {
   display: inline-flex; align-items: center; justify-content: center; gap: 6px;
-  padding: 6px 12px; border-radius: 6px; border: 1px solid var(--btn-border);
-  background: var(--btn-bg); color: var(--fg); font-size: calc(14px * var(--ui-scale, 1)); font-weight: 500;
+  padding: 6px 12px; border: 1px solid var(--btn-border); color: var(--fg); font-size: calc(14px * var(--ui-scale, 1));
   cursor: pointer; min-height: 32px; white-space: nowrap;
   max-width: 100%; overflow: hidden;
 }
 /* 允许长文本按钮换行（如消息、提示中的长文案） */
 .btn.wrap { white-space: normal; text-align: left; word-break: break-word; }
 .btn:active { background: var(--btn-bg-hover); }
-.btn.primary { background: var(--btn-primary-bg); border-color: rgba(31,35,40,.15); color: var(--btn-primary-fg); }
-.btn.primary:active { background: var(--btn-primary-hover); }
+
 .btn.danger { color: var(--btn-danger-fg); }
 .btn.block { display: flex; width: 100%; }
 .btn.sm { padding: 3px 8px; min-height: 26px; font-size: calc(12px * var(--ui-scale, 1)); }
 .btn.lg { padding: 10px 16px; min-height: 44px; font-size: calc(15px * var(--ui-scale, 1)); }
 .btn[disabled] { opacity: .55; pointer-events: none; }
 
-.seg { display: flex; background: var(--btn-bg); border: 1px solid var(--btn-border); border-radius: 6px; overflow: hidden; }
+.seg { display: flex; overflow: hidden; }
 .seg button {
-  flex: 1; padding: 6px 8px; background: none; border: 0; border-right: 1px solid var(--border-muted);
-  font-size: calc(13px * var(--ui-scale, 1)); color: var(--fg-muted); cursor: pointer; min-height: 32px;
+  flex: 1; padding: 6px 8px; background: none; border-right: 1px solid var(--border-muted); cursor: pointer;
   /* ⚠️ 不能省。排序那一栏（仓库 / 我的 Star）是「排序段控件 + 收藏夹段控件」
      并排一行，按钮多、字也长。省掉这句，窄屏上 flex 会把按钮压窄，
      中文就折成两行 —— 「收藏夹」竖着排成三个字，看着像坏了。
@@ -487,43 +483,37 @@ svg { display: block; }
 .filterbar::-webkit-scrollbar { display: none; }
 .filterbar > .seg { flex: none; }
 .filterbar > .btn { flex: none; }
-.seg button.active { background: var(--bg); color: var(--fg); font-weight: 600; box-shadow: inset 0 -2px 0 var(--accent); }
+.seg button.active { color: var(--fg); }
 
 .chip {
-  display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 999px;
-  border: 1px solid var(--border); font-size: calc(12px * var(--ui-scale, 1)); color: var(--fg-muted); background: var(--bg);
+  display: inline-flex; align-items: center; gap: 4px; font-size: calc(12px * var(--ui-scale, 1)); color: var(--fg-muted);
 }
-.chip.active { background: var(--accent-emphasis); border-color: var(--accent-emphasis); color: #fff; }
-.chips { display: flex; gap: 6px; overflow-x: auto; padding: 8px 12px; scrollbar-width: none; }
+
+.chips { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; }
 .chips::-webkit-scrollbar { display: none; }
 .chips .chip { flex: none; white-space: nowrap; }
 
 /* 搜索结果页：排序说明 / 实际搜索式 */
 .fnote {
-  display: flex; align-items: center; gap: 5px; padding: 6px 12px;
-  font-size: calc(12px * var(--ui-scale, 1)); color: var(--fg-muted); background: var(--bg-subtle, var(--bg));
-  border-bottom: 1px solid var(--border-muted);
+  display: flex; align-items: center; gap: 5px;
+  font-size: calc(12px * var(--ui-scale, 1)); color: var(--fg-muted);
 }
 .fnote .mono { word-break: break-all; }
 .fnote svg { flex: none; }
-
-/* 筛选面板：一组可选值 */
-.ffield { padding: 4px 12px 8px; border-top: 1px solid var(--border-muted); }
 .ffield > label {
   display: block; font-size: calc(12px * var(--ui-scale, 1)); font-weight: 600; color: var(--fg-muted); padding: 6px 0 0;
 }
 .ffield .chips { padding: 4px 0 0; }
 
 .label {
-  display: inline-block; padding: 0 8px; border-radius: 999px; font-size: calc(11px * var(--ui-scale, 1)); font-weight: 500;
+  display: inline-block; padding: 0 8px; font-size: calc(11px * var(--ui-scale, 1)); font-weight: 500;
   line-height: 18px; border: 1px solid transparent;
 }
 
 .input, .textarea, .select {
-  width: 100%; padding: 8px 12px; border-radius: 6px; border: 1px solid var(--border);
+  width: 100%;
   background: var(--bg); color: var(--fg); outline: none;
 }
-.input:focus, .textarea:focus { border-color: var(--accent-emphasis); box-shadow: 0 0 0 3px var(--accent-subtle); }
 .textarea { min-height: 120px; resize: vertical; font-family: var(--mono); font-size: calc(13px * var(--ui-scale, 1)); line-height: 1.6; }
 /* 新建议题的正文框（议题 #36 后续反馈：「内容这个框太小了」）。
    全局 .textarea 只有 120px，通用分类 / 仓库模板的骨架动辄 20+ 行，
@@ -556,7 +546,6 @@ svg { display: block; }
 
 /* ============ 头像 ============ */
 .avatar { border-radius: 50%; flex: none; background: var(--skeleton); display: block; }
-.avatar.sq { border-radius: 6px; }
 .av-20 { width: 20px; height: 20px; } .av-24 { width: 24px; height: 24px; }
 .av-32 { width: 32px; height: 32px; } .av-40 { width: 40px; height: 40px; }
 .av-48 { width: 48px; height: 48px; } .av-64 { width: 64px; height: 64px; }
@@ -564,8 +553,8 @@ svg { display: block; }
 
 /* ============ 状态徽章 ============ */
 .state {
-  display: inline-flex; align-items: center; gap: 4px; padding: 4px 12px; border-radius: 999px;
-  font-size: calc(12px * var(--ui-scale, 1)); font-weight: 600; color: #fff;
+  display: inline-flex; align-items: center; gap: 4px;
+  font-size: calc(12px * var(--ui-scale, 1)); color: #fff;
 }
 .state.open { background: var(--success-emphasis); }
 .state.closed { background: var(--done); }
@@ -578,7 +567,7 @@ svg { display: block; }
 .empty svg { margin: 0 auto 12px; opacity: .5; }
 .empty .t { font-size: calc(16px * var(--ui-scale, 1)); font-weight: 600; color: var(--fg); margin-bottom: 6px; }
 .empty .d { font-size: calc(13px * var(--ui-scale, 1)); }
-.skel { background: var(--skeleton); border-radius: 6px; animation: shimmer 1.4s infinite linear; }
+.skel { background: var(--skeleton); animation: shimmer 1.4s infinite linear; }
 @keyframes shimmer { 0%{opacity:1} 50%{opacity:.55} 100%{opacity:1} }
 .skel-row { height: 16px; margin: 10px 14px; }
 .skel-row.w60 { width: 60%; } .skel-row.w40 { width: 40%; } .skel-row.w80 { width: 80%; }
@@ -590,11 +579,9 @@ svg { display: block; }
 
 /* ============ 提示条 ============ */
 #toast-root { position: fixed; left: 0; right: 0; bottom: calc(var(--tabbar-h) + var(--nav-lift) + var(--nav-bottom) + 12px); z-index: 200; pointer-events: none; display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 0 24px; }
-.toast {
-  background: #1f2328; color: #fff; padding: 10px 16px; border-radius: 8px; font-size: calc(13px * var(--ui-scale, 1));
+.toast { color: #fff;
   max-width: 100%; box-shadow: var(--overlay-shadow); animation: rise .22s ease-out;
 }
-html[data-theme="dark"] .toast { background: #30363d; }
 /* 确认类提示（带绿勾的成功反馈）：多个绿勾，其余行为与普通提示一致 */
 .toast-ok { display: inline-flex; align-items: center; gap: 6px; padding-left: 13px; }
 .toast-ok .toast-ico { display: inline-flex; align-items: center; color: #3fb950; flex: 0 0 auto; }
@@ -613,11 +600,10 @@ html[data-theme="dark"] .toast { background: #30363d; }
 .sheet-layer { position: absolute; inset: 0; }
 /* 返回上层时不再重放入场动画，否则看着像又新开了一个 */
 .sheet-layer.no-anim, .sheet-layer.no-anim .sheet, .sheet-layer.no-anim .sheet-mask { animation: none !important; }
-.sheet-mask { position: absolute; inset: 0; background: rgba(31,35,40,.5); animation: fade .2s; }
+.sheet-mask { position: absolute; inset: 0; animation: fade .2s; }
 @keyframes fade { from { opacity: 0 } to { opacity: 1 } }
 .sheet {
-  position: absolute; left: 0; right: 0;
-  bottom: var(--kb, 0px);
+  position: absolute;
   /*
     高度基准统一用 --vvh（visualViewport 高度），app.js 里它已经扣除了键盘。
     绝不能再减一次 --kb —— 会双重扣减：键盘 320px 时弹层只剩 196px，
@@ -629,9 +615,7 @@ html[data-theme="dark"] .toast { background: #30363d; }
   height: 86vh;
   height: calc(var(--vvh, 100vh) * 0.9);
   /* 九成高的普通弹层同样给顶部让位：小屏（vh≈640dp）时 10% 只剩 64px，
-     比「状态栏 + 顶栏」还矮，标题一样会顶到遮罩里去。 */
-  max-height: calc(var(--vvh, 100vh) - var(--sheet-top-gap));
-  background: var(--canvas); border-radius: 14px 14px 0 0; display: flex; flex-direction: column;
+     比「状态栏 + 顶栏」还矮，标题一样会顶到遮罩里去。 */ display: flex; flex-direction: column;
   animation: up .26s cubic-bezier(.2,.8,.3,1);
   padding-bottom: calc(var(--kb, 0px) > 0px ? 8px : var(--safe-b));
 }
@@ -652,18 +636,16 @@ html[data-theme="dark"] .toast { background: #30363d; }
 */
 .sheet.full {
   height: calc(var(--vvh, 100vh) - var(--sheet-top-gap));
-  max-height: calc(var(--vvh, 100vh) - var(--sheet-top-gap));
 }
 @keyframes up { from { transform: translateY(100%) } to { transform: none } }
 .sheet-head {
-  flex: none; display: flex; align-items: center; gap: 8px; padding: 14px 16px 10px;
-  border-bottom: 1px solid var(--border); background: var(--canvas); border-radius: 14px 14px 0 0;
+  flex: none; display: flex; align-items: center; gap: 8px; background: var(--canvas); border-radius: 14px 14px 0 0;
 }
-.sheet-head h3 { margin: 0; font-size: calc(16px * var(--ui-scale, 1)); flex: 1; }
+.sheet-head h3 { margin: 0; flex: 1; }
 .sheet-body { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 14px 16px 16px; }
 /* 键盘已弹出时，底部安全区不再重复占位 */
 .sheet-body { padding-bottom: calc(var(--kb, 0px) > 0px ? 12px : calc(16px + var(--safe-b))); }
-.sheet-foot { flex: none; padding: 12px 16px calc(12px + var(--safe-b)); border-top: 1px solid var(--border); display: flex; gap: 8px; }
+.sheet-foot { flex: none; padding: 12px 16px calc(12px + var(--safe-b)); display: flex; gap: 8px; }
 .sheet-foot .btn { flex: 1; }
 
 /*
@@ -739,7 +721,7 @@ html[data-theme="dark"] .toast { background: #30363d; }
   padding: .2em .4em; border-radius: 6px;
 }
 .md pre {
-  background: var(--code-bg); padding: 12px; border-radius: 6px; overflow-x: auto;
+  background: var(--code-bg); padding: 12px; border-radius: 10px; overflow-x: auto;
   margin: 0 0 12px; border: 1px solid var(--border-muted);
 }
 .md pre code { background: none; padding: 0; font-size: var(--code-font, 12.5px); line-height: 1.5; }
@@ -831,13 +813,8 @@ html[data-theme="dark"] .toast { background: #30363d; }
   color: var(--fg-muted); font-size: calc(14px * var(--ui-scale, 1)); cursor: pointer; display: flex; align-items: center; gap: 6px;
 }
 .tabs button.active { color: var(--fg); font-weight: 600; border-bottom-color: #fd8c73; }
-/* 切换条外面那圈留白：左右跟筛选框对齐（两套形态的 .search-bar 内边距不同，
-   所以这里也得给一份 glass 的），上下给一点呼吸。包在 UI.pairTabs 外面用。 */
-.tabs-pad { padding: 10px 12px 8px; }
-html[data-nav="glass"] .tabs-pad { padding: 8px 16px 8px; }
-/* 挂在 .section-title 下面的那一条（首页快捷列表）：左右改成跟标题对齐 */
-.tabs-pad.sec { padding: 0 14px 10px; }
-html[data-nav="glass"] .tabs-pad.sec { padding: 2px 16px 10px; }
+.tabs-pad { padding: 8px 16px 8px; }
+.tabs-pad.sec { padding: 2px 16px 10px; }
 
 /* 两档平分整行的切换条（仓库 / Gist，见 UI.pairTabs）。
    贴顶吸顶留给仓库页那种真页签：这一条上面还有筛选框，它跟着内容一起滚。
@@ -924,7 +901,7 @@ html[data-nav="glass"] .tabs-pad.sec { padding: 2px 16px 10px; }
 .clone-box { margin-top: 14px; border-top: 1px solid var(--border-muted); padding-top: 12px; }
 .clone-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
 .clone-head .t { font-size: calc(13px * var(--ui-scale, 1)); font-weight: 600; }
-.clone-seg { display: flex; border: 1px solid var(--btn-border); border-radius: 6px; overflow: hidden; margin-bottom: 8px; }
+.clone-seg { display: flex; border: 1px solid var(--btn-border); border-radius: 9px; overflow: hidden; margin-bottom: 8px; }
 .clone-seg button {
   flex: 1; padding: 5px 8px; background: var(--btn-bg); border: 0; border-right: 1px solid var(--btn-border);
   font-size: calc(12px * var(--ui-scale, 1)); color: var(--fg-muted); cursor: pointer; min-height: 30px; white-space: nowrap;
@@ -944,7 +921,7 @@ html[data-nav="glass"] .tabs-pad.sec { padding: 2px 16px 10px; }
 .upload-list { margin-top: 10px; }
 .upload-item {
   display: flex; align-items: center; gap: 10px; padding: 8px 10px;
-  background: var(--btn-bg); border: 1px solid var(--border-muted); border-radius: 6px; margin-bottom: 6px;
+  background: var(--btn-bg); border: 1px solid var(--border-muted); border-radius: 10px; margin-bottom: 6px;
 }
 .upload-item:last-child { margin-bottom: 0; }
 .upload-item .fi { flex: none; color: var(--fg-muted); display: flex; }
@@ -953,7 +930,7 @@ html[data-nav="glass"] .tabs-pad.sec { padding: 2px 16px 10px; }
 .upload-item .icon-btn { width: 28px; height: 28px; }
 
 /* 新建仓库表单 */
-.newrepo-radio { display: flex; align-items: flex-start; gap: 10px; padding: 12px; border: 1px solid var(--border); border-radius: 6px; margin-bottom: 8px; cursor: pointer; }
+.newrepo-radio { display: flex; align-items: flex-start; gap: 10px; padding: 12px; border: 1px solid var(--border); border-radius: 10px; margin-bottom: 8px; cursor: pointer; }
 .newrepo-radio.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
 .newrepo-radio .dot { flex: none; width: 16px; height: 16px; border-radius: 50%; border: 4px solid transparent; background: var(--btn-bg); box-shadow: inset 0 0 0 1px var(--border); margin-top: 2px; }
 .newrepo-radio.on .dot { background: var(--accent); box-shadow: none; }
@@ -1027,7 +1004,7 @@ html[data-nav="glass"] .tabs-pad.sec { padding: 2px 16px 10px; }
  * 现在和代码预览（page-repo.js）统一成 .crow：一行一个 div，
  * 行号 .ln 就在这一行里，换行时仍钉在逻辑行首，不会错位。
  */
-.md-code { margin: 10px 0; padding: 0; background: var(--bg); border: 1px solid var(--border-muted); border-radius: 6px; overflow: hidden; }
+.md-code { margin: 10px 0; padding: 0; background: var(--bg); border: 1px solid var(--border-muted); border-radius: 10px; overflow: hidden; }
 .md-code .code-lines { overflow-x: auto; tab-size: 4; -moz-tab-size: 4; }
 /* 行号列：粘性吸左，横向滚动时不会跟着代码跑掉 */
 .md-rows .crow .ln { flex: none; box-sizing: border-box; width: 3.6em; text-align: right; padding: 0 10px 0 8px; color: var(--fg-subtle); user-select: none; position: sticky; left: 0; background: var(--bg); }
@@ -1039,12 +1016,12 @@ html[data-nav="glass"] .tabs-pad.sec { padding: 2px 16px 10px; }
 
 /* 编辑器：透明的 textarea 叠在高亮层上；两者字体 / 内边距 / 行高必须完全一致，
    否则输入的文字和高亮底纹会对不齐。行号在高亮层里，跟着一起滚。 */
-.editor { position: relative; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); font-family: var(--mono); font-size: var(--code-font, 13px); line-height: 1.6; tab-size: 4; -moz-tab-size: 4; }
+.editor { position: relative; border: 1px solid var(--border); border-radius: 10px; background: var(--bg); font-family: var(--mono); font-size: var(--code-font, 13px); line-height: 1.6; tab-size: 4; -moz-tab-size: 4; }
 .editor .ed-hl { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
 .editor .ed-inner { padding: 10px 12px 10px 0; will-change: transform; }
 .editor .crow .ln { position: static; }
 .editor .crow .lc { padding: 0; }
-.editor .ed-ta { position: relative; display: block; width: 100%; box-sizing: border-box; min-height: 300px; max-height: 62vh; resize: vertical; padding: 10px 12px 10px 4em; border: 0; border-radius: 6px; background: transparent; color: transparent; caret-color: var(--fg); outline: none; overflow: auto; font-family: var(--mono); font-size: inherit; line-height: inherit; white-space: pre; }
+.editor .ed-ta { position: relative; display: block; width: 100%; box-sizing: border-box; min-height: 300px; max-height: 62vh; resize: vertical; padding: 10px 12px 10px 4em; border: 0; border-radius: 10px; background: transparent; color: transparent; caret-color: var(--fg); outline: none; overflow: auto; font-family: var(--mono); font-size: inherit; line-height: inherit; white-space: pre; }
 .editor.wrap .crow .lc { white-space: pre-wrap; word-break: break-word; }
 .editor.wrap .ed-ta { white-space: pre-wrap; word-break: break-word; overflow-x: hidden; }
 .sheet-body .editor .ed-ta:focus { scroll-margin-bottom: 96px; }
@@ -1076,9 +1053,9 @@ html[data-nav="glass"] .tabs-pad.sec { padding: 2px 16px 10px; }
 .diff-body { overflow-x: auto; font-family: var(--mono); font-size: var(--code-font, 12px); line-height: 1.5; }
 .diff-body div { white-space: pre; padding: 0 10px; min-height: 1.5em; }
 .diff-body .add { background: var(--diff-add-bg); }
-.diff-body .add::before { content: '+'; position: sticky; left: 4px; }
+.diff-body .add::before { content: "+"; position: sticky; left: 4px; }
 .diff-body .del { background: var(--diff-del-bg); }
-.diff-body .del::before { content: '-'; position: sticky; left: 4px; }
+.diff-body .del::before { content: "-"; position: sticky; left: 4px; }
 .diff-body .hunk { background: var(--diff-hunk-bg); color: var(--fg-muted); }
 
 /* ============ 事件流 ============ */
@@ -1301,7 +1278,7 @@ html[data-nav="glass"] .tabs-pad.sec { padding: 2px 16px 10px; }
 .set-row.danger .k { color: var(--danger); }
 .set-row.static { cursor: default; }
 .set-row.static:active { background: var(--bg); }
-.set-note { padding: 8px 14px 12px; font-size: calc(12px * var(--ui-scale, 1)); color: var(--fg-muted); background: var(--bg); border-bottom: 1px solid var(--border-muted); }
+.set-note { color: var(--fg-muted); border-bottom: 1px solid var(--border-muted); }
 .set-group-title { padding: 14px 14px 8px; font-size: calc(12px * var(--ui-scale, 1)); font-weight: 600; color: var(--fg-muted); }
 
 /* 开关行（右侧是一枚会滑动的开关，不是箭头）
@@ -1315,10 +1292,9 @@ html[data-nav="glass"] .tabs-pad.sec { padding: 2px 16px 10px; }
 }
 .switch .knob {
   position: absolute; top: 2px; left: 2px; width: 18px; height: 18px; border-radius: 50%;
-  background: var(--bg); box-shadow: 0 1px 2px rgba(31,35,40,.28);
+  background: var(--bg);
   transition: transform .18s cubic-bezier(.2,.9,.2,1);
 }
-.switch.on { background: var(--btn-primary-bg); border-color: var(--btn-primary-bg); }
 .switch.on .knob { transform: translateX(16px); }
 
 /* ============ 登录 ============ */
@@ -1331,22 +1307,16 @@ html[data-nav="glass"] .tabs-pad.sec { padding: 2px 16px 10px; }
 .login-alt button { background: none; border: 0; color: var(--accent); font-size: calc(13px * var(--ui-scale, 1)); cursor: pointer; padding: 6px; }
 
 /* ============ 搜索 ============ */
-.search-bar { display: flex; align-items: center; gap: 8px; padding: 10px 12px; background: var(--bg); border-bottom: 1px solid var(--border); position: sticky; top: 0; z-index: 10; }
+.search-bar { display: flex; align-items: center; gap: 8px; position: sticky; top: 0; z-index: 10; }
 /* 槽自己不留内边距：框线就是最外层，铺满给它的那块空间；文字的内边距交给 input */
 .search-input {
-  flex: 1; min-width: 0; display: flex; align-items: center; padding: 0;
-  min-height: 40px; border-radius: 8px; position: relative;
-  border: 1px solid var(--border); background: var(--canvas);
+  flex: 1; min-width: 0; display: flex; align-items: center; position: relative;
   overflow: hidden;
 }
 /* 左边不再留图标位：文字从 input 自己的左内边距开始 */
 .search-input input {
-  flex: 1; border: 0; background: none; outline: none; min-width: 0;
-  font-size: calc(16px * var(--ui-scale, 1));
-  padding: 9px 12px; align-self: stretch;
+  flex: 1; background: none; outline: none; min-width: 0;
 }
-/* 清除按钮浮在输入框内部右侧 —— 给文字让出右边一段，不吃掉整格宽度 */
-.search-input.has-clear input { padding-right: 30px; }
 /* 清除按钮也要够大才点得中 */
 .search-input .clear {
   position: absolute; right: 6px; top: 50%; transform: translateY(-50%);
@@ -1354,10 +1324,6 @@ html[data-nav="glass"] .tabs-pad.sec { padding: 2px 16px 10px; }
   display: flex; align-items: center; justify-content: center; cursor: pointer; flex: none;
 }
 .search-input .clear[hidden] { display: none; }
-/* 「搜索」按钮：flex:none 是关键。
-   默认 flex-shrink 是 1，而 .search-input 的 flex-basis 是 0 —— 空间不够时
-   永远是被压缩的那一方，窄屏（魅族/小屏机）上就被挤成一条细缝。 */
-.search-bar > .btn { flex: none; min-height: 40px; padding: 8px 18px; font-size: calc(15px * var(--ui-scale, 1)); }
 .hist-row { display: flex; align-items: center; gap: 8px; padding: 10px 14px; background: var(--bg); border-bottom: 1px solid var(--border-muted); width: 100%; text-align: left; border-left: 0; border-right: 0; border-top: 0; cursor: pointer; font-size: calc(14px * var(--ui-scale, 1)); }
 
 /* 搜索框里贴进来的 GitHub 链接：一条「直接打开」的提示
@@ -1391,9 +1357,8 @@ html[data-nav="glass"] .tabs-pad.sec { padding: 2px 16px 10px; }
 .rowflex { display: flex; align-items: center; gap: 8px; }
 .wrap { flex-wrap: wrap; }
 .grow { flex: 1; min-width: 0; }
-.pad { padding: 0 14px; }
 [hidden] { display: none !important; }
-.sep-line { height: 8px; background: var(--canvas); border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); }
+.sep-line { border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); }
 
 /* ============ 删除仓库确认 ============ */
 /* 明确展示「要删的是谁」，避免用户不知道要输入什么 */
@@ -1432,7 +1397,7 @@ html[data-nav="glass"] .tabs-pad.sec { padding: 2px 16px 10px; }
 .notif.sel { background: var(--accent-subtle); }
 .notif.sel .notif-pick { background: var(--accent); border-color: var(--accent); }
 .notif.sel .notif-pick::after {
-  content: ''; width: 4px; height: 8px;
+  content: ""; width: 4px; height: 8px;
   border: solid #fff; border-width: 0 2px 2px 0;
   transform: rotate(45deg) translateY(-1px);
 }
@@ -1514,217 +1479,28 @@ html[data-nav="glass"] .tabs-pad.sec { padding: 2px 16px 10px; }
 }
 
 /* ============================================================
-   底栏风格：玻璃 / classic
+   这里是全套 iOS 观感（唯一一套，没有可切换的第二形态）
    ------------------------------------------------------------
-   轴的划分（别混）：
-     data-theme = "light" | "dark"   深浅模式
-     data-nav   = "glass" | "classic" 底栏形态（设置页的开关）
+   轴的划分：data-theme = "light" | "dark"（深浅），除此之外没有别的轴。
 
-   为什么把玻璃做成**可关**的：
-     1. backdrop-filter 在部分 ROM 的 WebView 上会整页卡顿（模糊要逐帧重算
-        它覆盖的那块背景），这不是审美问题，是能不能用的问题；
-     2. 玻璃是「一眼看到」的取向，有人就想要朴素的一条 —— 偏好没必要统一。
+   颜色与几何量（毛玻璃面、厚度、悬浮投影、圆角、模糊）全部躺在
+   :root 与 html[data-theme="dark"] 里，也就是主题的默认值本身；
+   文件后半段只剩「顶栏 / 底栏 / 分组 / 控件」这些成组的结构样式。
 
-   默认 glass（打开）。这里只覆盖**与 classic 不同的那几项**，
-   其余（高度、分格、图标、选中色）两种风格共用，这样开关不会把别的东西一起改掉。
+   ⚠️ 分隔线不能用 border-bottom 改颜色了事。iOS 的 inset separator
+      从文字左侧（约 15px）起画、末行不画，用 border 做不到，得用伪元素；
+      改成伪元素就要把原来的 border-bottom 去掉，否则会出现两条线。
    ============================================================ */
 
-/*
-  classic（关）——「玻璃那套出现之前」的原样：贴底的实体栏。
-
-  ⚠️ 这套值必须写成 data-nav 的**覆盖层**，不能塞进 :root 的默认值里。
-     之前就是塞进了浅色主题块（还排在玻璃原值之后），于是轴的逻辑被搞反了：
-     glass 得反过来去「抢回」被盖掉的值，而末尾只写了几何量和 blur，
-     结果浅色玻璃丢了观感 —— 面变成不透明纯白、厚度高光和悬浮投影全没，
-     只剩圆角和模糊，看上去是块白板而不是玻璃。
-     玻璃既然是默认打开的，就该让它稳稳躺在主题块里，由 classic 来覆盖。
-*/
-html[data-nav="classic"] {
-  --nav-surface: var(--bg);
-  --nav-blur: none;
-  --nav-inner: none;
-  --nav-liquid: none;
-  --nav-shadow: 0 1px 0 var(--border);
-  /* ⚠️ 这里必须是「一个看不见的阴影」，不能写 none。
-     #tabbar 是 `box-shadow: var(--nav-shadow), var(--nav-liquid)` —— 逗号列表里
-     只要有一项是 none，整条声明就不合法，连上面那条分隔线也一起没了。
-     （单值用的 --nav-indicator-edge / --nav-ring-edge 才可以安全地写 none。） */
-  --nav-liquid: 0 0 0 0 transparent;
-  --nav-indicator: rgba(31,35,40,.08);
-  --nav-indicator-edge: none;
-  --nav-ring-bg: transparent;
-  --nav-ring-edge: none;
-  --nav-ring-inset: 0px;
-  /* 悬浮感相关的三样也一并收进变量：classic 要的是「贴着屏幕底边的一条」，
-     不是浮在半空的胶囊。 */
-  --nav-radius: 0px;
-  --nav-lift: 0px;
-  --nav-gutter: 0px;
-  --nav-pad: 0px;
-  /* ⚠️ 朴素样式这一条要的就是「紧贴屏幕底边」—— 不要再把系统条的高度
-     加进来把它抬起来。
-     这是「恢复朴素样式之后底栏却还离屏幕底边一大截」的直接修法：
-     classic 下 --nav-lift 已经是 0，底栏到屏幕底边的距离就等于
-     --nav-bottom 一个数，把它钉成 0，无论原生报回来的 --safe-b 是多少、
-     报得准不准、甚至完全报不出来，底栏都稳稳贴在屏幕最底。
-
-     会不会被系统条压住？只有在「页面真的铺到屏幕最底 + 三键导航」时才可能，
-     而这时系统条是浮在页面之上的一层（MainActivity 已把导航栏设为透明），
-     底栏主体仍然是完整的；相比之下「离底一大截」是实实在在的错位，
-     两者不在一个量级上。 */
-  --nav-bottom: 0px;
-}
-/* 深色 classic 只需再改这一项：指示器是「浅灰斑」，深色下看不见，
-   得换成「浅色斑」。面/分隔线用的是 var(--bg)、var(--border)，跟着主题走，
-   不用在这里重写。 */
-html[data-nav="classic"][data-theme="dark"] {
-  --nav-indicator: rgba(255,255,255,.10);
-}
-
-html[data-nav="glass"] {
-  --nav-radius: calc(var(--tabbar-h) / 2);   /* 胶囊 */
-  --nav-lift: var(--tabbar-lift);            /* 离底抬升 */
-  --nav-gutter: var(--tabbar-gutter);        /* 左右留白 */
-  --nav-pad: 4px;                            /* 内衬 */
-  /* 外层玻璃环向外扩的量。
-     ⚠️ 这个值不能大于内衬（--nav-pad = 4px）的一半以上：外环是「本体向外扩
-        inset」，本体已经顶到内容区（高 64 - 4×2 = 56），再向外扩 6px 就是
-        68px —— 比胶囊本身的 64px 还高，上下各穿出 2px，选中态看着像从胶囊里
-        溢出来了（第一格还会往左边穿出 2px，正好压在圆角上，最明显）。
-        取 2px：外环 60px，比内容区凸出 4px（保留原设计那种「圆头比长条更高」
-        的凸出感），上下左右又都还留在胶囊里。 */
-  --nav-ring-inset: 2px;
-
-  /*
-    saturate 深浅两套取值不同（各主题块里已定义 --nav-sat）：
-      浅色要 2.1 提纯 ——「发灰发脏」的直接原因是背景色彩在模糊过程中被摊平，
-      violet_Box 有 vibrancy() 专做这步，CSS 里只有 saturate() 能对应；
-      深色要降到 1.5 —— 深色背景亮度极低，饱和度一拉高，亮部会被一起推上去，
-      底栏就比内容亮了，那正是「灰雾」的来源。
-  */
-  --nav-blur: saturate(var(--nav-sat, 1.8)) blur(22px);
-}
-
-/* ============================================================
-   iOS 风格（由设置里的「iOS风格」开关控制，开关的 data-s 仍是 glass）
-
-   开关打开 = glass = iOS 那一套：毛玻璃导航栏、inset 分组列表、
-   iOS 系统色、圆角胶囊控件。关掉就回到朴素的安卓样式。
-
-   ⚠️ 层叠顺序是这里最要紧的事，写错过一次，记下来免得再犯：
-      同特异性下后写覆盖先写。`html[data-theme="dark"]`（在文件前部）的
-      特异性是 (0,1,1)，如果 iOS 的深色值也只写成
-      `html[data-nav="glass"]`，同样 (0,1,1)，谁在后谁赢 —— 深色会被
-      浅色值盖掉，变成「深色模式下顶栏是白的」。所以深色那套必须
-      多带一个属性选择器，特异性 (0,2,1) 才压得住：
-
-        html[data-nav="glass"]                     浅色 iOS
-        html[data-nav="glass"][data-theme="dark"]  深色 iOS
-
-   ⚠️ 第二件要紧事：分隔线不能用 border-bottom 直接改颜色了事。
-      iOS 的 inset separator 是从文字左侧（约 15px）起画、末行不画的，
-      用 border 做不到，得改成伪元素。改了伪元素就得把原来的
-      border-bottom 去掉，否则会出现两条线。
-   ============================================================ */
-
-/* ---------- 浅色：iOS 系统色 ---------- */
-html[data-nav="glass"] {
-  /* iOS 系统色板（与 Xcode 的 System Colors 对齐） */
-  --accent: #007aff;
-  --accent-emphasis: #007aff;
-  --accent-subtle: rgba(0, 122, 255, .12);
-  --success: #34c759;
-  --success-emphasis: #34c759;
-  --success-subtle: rgba(52, 199, 89, .15);
-  --danger: #ff3b30;
-  --danger-subtle: rgba(255, 59, 48, .12);
-  --attention: #ff9500;
-  --attention-subtle: rgba(255, 149, 0, .14);
-  --done: #af52de;
-  --done-subtle: rgba(175, 82, 222, .14);
-  --neutral-emphasis: #8e8e93;
-  --neutral-subtle: rgba(142, 142, 147, .16);
-
-  /* 面：iOS 的分组背景是 #f2f2f7，卡片是纯白，靠这层灰把卡片托出来 */
-  --canvas: #f2f2f7;
-  --canvas-inset: #f2f2f7;
-  --bg: #ffffff;
-
-  /* 线：iOS 的 separator 是半透明黑，不是实色灰 —— 压在白底和灰底上都能看 */
-  --border: rgba(60, 60, 67, .18);
-  --border-muted: rgba(60, 60, 67, .13);
-
-  /* 字：iOS 的 Label / Secondary Label / Tertiary Label */
-  --fg: #000000;
-  --fg-muted: rgba(60, 60, 67, .60);
-  --fg-subtle: rgba(60, 60, 67, .35);
-
-  --btn-bg: #ffffff;
-  --btn-bg-hover: #e5e5ea;
-  --btn-border: rgba(60, 60, 67, .18);
-  --btn-primary-bg: #007aff;
-  --btn-primary-hover: #0060df;
-  --btn-danger-fg: #ff3b30;
-
-  --skeleton: #e5e5ea;
-  --overlay-shadow: 0 8px 28px rgba(0, 0, 0, .14);
-
-  /* 顶栏：iOS 的导航栏是毛玻璃，不是实色。alpha 别给满 ——
-     满 alpha 就没有「透过玻璃看见下面内容」这回事了。 */
-  --header-bg: rgba(255, 255, 255, .78);
-
-  /* iOS 的分组圆角是 10~12，比原来那套 8 更圆 */
-  --radius: 12px;
-}
-
-/* ---------- 深色：iOS 系统色（Dark Mode）---------- */
-html[data-nav="glass"][data-theme="dark"] {
-  --accent: #0a84ff;
-  --accent-emphasis: #0a84ff;
-  --accent-subtle: rgba(10, 132, 255, .18);
-  --success: #30d158;
-  --success-emphasis: #30d158;
-  --success-subtle: rgba(48, 209, 88, .18);
-  --danger: #ff453a;
-  --danger-subtle: rgba(255, 69, 58, .18);
-  --attention: #ff9f0a;
-  --attention-subtle: rgba(255, 159, 10, .18);
-  --done: #bf5af2;
-  --done-subtle: rgba(191, 90, 242, .18);
-  --neutral-emphasis: #8e8e93;
-
-  /* iOS 深色下：页面底是纯黑，卡片是 #1c1c1e（比底亮一点，靠明度分层） */
-  --canvas: #000000;
-  --canvas-inset: #000000;
-  --bg: #1c1c1e;
-
-  --border: rgba(84, 84, 88, .65);
-  --border-muted: rgba(84, 84, 88, .45);
-
-  --fg: #ffffff;
-  --fg-muted: rgba(235, 235, 245, .60);
-  --fg-subtle: rgba(235, 235, 245, .30);
-
-  --btn-bg: #2c2c2e;
-  --btn-bg-hover: #3a3a3c;
-  --btn-border: rgba(84, 84, 88, .65);
-  --btn-primary-bg: #0a84ff;
-  --btn-primary-hover: #3395ff;
-  --btn-danger-fg: #ff453a;
-
-  --skeleton: #2c2c2e;
-  --overlay-shadow: 0 8px 28px rgba(0, 0, 0, .5);
-  --header-bg: rgba(28, 28, 30, .76);
-}
 
 /* ---------- 顶栏：毛玻璃 + 左对齐标题 ---------- */
-html[data-nav="glass"] #appbar {
+#appbar {
   background: var(--header-bg);
   -webkit-backdrop-filter: saturate(180%) blur(20px);
   backdrop-filter: saturate(180%) blur(20px);
   border-bottom: 1px solid var(--border-muted);
 }
-html[data-nav="glass"] .appbar-title {
+.appbar-title {
   /* 标题统一靠左。
      之前照 iOS 规范写成了居中，但真机上「居中」是相对于「标题还剩多少空间」
      算的 —— 右上角每多一个按钮，标题就往左偏一点，五个标签页的标题各偏各的，
@@ -1736,13 +1512,11 @@ html[data-nav="glass"] .appbar-title {
   font-weight: 600;
   letter-spacing: -.2px;
 }
-html[data-nav="glass"] .appbar-inner { padding: 0 8px; }
-html[data-nav="glass"] .icon-btn { border-radius: 50%; }
+.appbar-inner { padding: 0 8px; }
+.icon-btn { border-radius: 50%; }
 
 /* ---------- 分组容器：inset 圆角卡片 ---------- */
-html[data-nav="glass"] .card,
-html[data-nav="glass"] .set-group,
-html[data-nav="glass"] .list {
+.card, .set-group, .list {
   margin-left: 16px;
   margin-right: 16px;
   border-radius: var(--radius);
@@ -1774,9 +1548,7 @@ html[data-nav="glass"] .list {
   backdrop-filter: url(#lens-soft) saturate(160%) blur(4px);
   -webkit-backdrop-filter: url(#lens-soft) saturate(160%) blur(4px);
 }
-html[data-nav="glass"][data-theme="dark"] .card,
-html[data-nav="glass"][data-theme="dark"] .set-group,
-html[data-nav="glass"][data-theme="dark"] .list {
+html[data-theme="dark"] .card, html[data-theme="dark"] .set-group, html[data-theme="dark"] .list {
   /* 深色下的纱必须更厚：薄纱等于让背景决定玻璃的颜色 ——
      背后暗就死黑、背后亮就发飘。厚一点，玻璃才有自己的底色。 */
   background: rgba(28, 28, 30, .68);
@@ -1786,25 +1558,21 @@ html[data-nav="glass"][data-theme="dark"] .list {
     0 10px 30px rgba(0, 0, 0, .34);
 }
 /* .flat 是「有意通栏」的（比如代码 diff），别把它也变成卡片 */
-html[data-nav="glass"] .card.flat {
+.card.flat {
   margin-left: 0;
   margin-right: 0;
   border-radius: 0;
 }
-html[data-nav="glass"] .card { margin-bottom: 12px; }
-html[data-nav="glass"] .set-group { margin-bottom: 12px; }
+.card { margin-bottom: 12px; }
+.set-group { margin-bottom: 12px; }
 
 /* ---------- 行：iOS 的 inset 分隔线 ---------- */
-html[data-nav="glass"] .list-row,
-html[data-nav="glass"] .set-row,
-html[data-nav="glass"] .hist-row {
+.list-row, .set-row, .hist-row {
   position: relative;
   border-bottom: 0;
 }
-html[data-nav="glass"] .list-row::after,
-html[data-nav="glass"] .set-row::after,
-html[data-nav="glass"] .hist-row::after {
-  content: '';
+.list-row::after, .set-row::after, .hist-row::after {
+  content: "";
   position: absolute;
   left: 15px;
   right: 0;
@@ -1817,64 +1585,59 @@ html[data-nav="glass"] .hist-row::after {
   pointer-events: none;
 }
 /* 末行不画线 —— iOS 的分组最后一行是干净的 */
-html[data-nav="glass"] .list-row:last-child::after,
-html[data-nav="glass"] .set-row:last-child::after,
-html[data-nav="glass"] .hist-row:last-child::after { display: none; }
+.list-row:last-child::after, .set-row:last-child::after, .hist-row:last-child::after { display: none; }
 
 /* 行按压反馈：iOS 是「闪一下灰」，不是安卓的水波纹 */
-html[data-nav="glass"] .list-row:active,
-html[data-nav="glass"] .set-row:active {
+.list-row:active, .set-row:active {
   background: var(--btn-bg-hover);
   transition: none;
 }
-html[data-nav="glass"] .list-row.static:active,
-html[data-nav="glass"] .set-row.static:active { background: var(--bg); }
+.list-row.static:active, .set-row.static:active { background: var(--bg); }
 
 /* ---------- 分组标题 ---------- */
-html[data-nav="glass"] .section-title,
-html[data-nav="glass"] .set-group-title {
+.section-title, .set-group-title {
   padding: 16px 16px 7px;
   font-size: calc(13px * var(--ui-scale, 1));
   font-weight: 400;
   color: var(--fg-muted);
 }
-html[data-nav="glass"] .set-note {
+.set-note {
   background: transparent;
   border: 0;
   padding: 7px 20px 12px;
   font-size: calc(13px * var(--ui-scale, 1));
   line-height: 1.45;
 }
-html[data-nav="glass"] .sep-line { background: transparent; border: 0; height: 8px; }
+.sep-line { background: transparent; border: 0; height: 8px; }
 
 /* ---------- 控件 ---------- */
 /* 开关：iOS 的 on 是系统绿，不是按钮绿 */
-html[data-nav="glass"] .switch.on {
+.switch.on {
   background: var(--success);
   border-color: var(--success);
 }
-html[data-nav="glass"] .switch .knob { box-shadow: 0 3px 8px rgba(0, 0, 0, .15), 0 1px 1px rgba(0, 0, 0, .16); }
+.switch .knob { box-shadow: 0 3px 8px rgba(0, 0, 0, .15), 0 1px 1px rgba(0, 0, 0, .16); }
 
 /* 按钮：iOS 的圆角更钝，字更重 */
-html[data-nav="glass"] .btn {
+.btn {
   border-radius: 10px;
   font-weight: 600;
   border-color: transparent;
   background: var(--btn-bg);
 }
-html[data-nav="glass"] .btn.primary { background: var(--accent); color: #fff; }
-html[data-nav="glass"] .btn.primary:active { background: var(--btn-primary-hover); }
-html[data-nav="glass"] .btn.sm { border-radius: 8px; }
+.btn.primary { background: var(--accent); color: #fff; }
+.btn.primary:active { background: var(--btn-primary-hover); }
+.btn.sm { border-radius: 8px; }
 
 /* 分段控件：iOS 那枚是浅灰槽 + 白色滑块，滑块带阴影 */
-html[data-nav="glass"] .seg {
+.seg {
   background: rgba(118, 118, 128, .12);
   border: 0;
   border-radius: 9px;
   padding: 2px;
   gap: 0;
 }
-html[data-nav="glass"] .seg button {
+.seg button {
   border: 0;
   border-radius: 7px;
   font-size: calc(13px * var(--ui-scale, 1));
@@ -1882,43 +1645,40 @@ html[data-nav="glass"] .seg button {
   color: var(--fg);
   min-height: 28px;
 }
-html[data-nav="glass"] .seg button.active {
+.seg button.active {
   background: var(--bg);
   font-weight: 600;
   box-shadow: 0 3px 8px rgba(0, 0, 0, .12), 0 1px 1px rgba(0, 0, 0, .04);
 }
 
 /* 输入框：iOS 的圆角输入框，聚焦是蓝边而不是外发光 */
-html[data-nav="glass"] .input,
-html[data-nav="glass"] .textarea,
-html[data-nav="glass"] .select {
+.input, .textarea, .select {
   border-radius: 10px;
   border: 1px solid var(--border-muted);
   padding: 10px 12px;
 }
-html[data-nav="glass"] .input:focus,
-html[data-nav="glass"] .textarea:focus {
+.input:focus, .textarea:focus {
   border-color: var(--accent);
   box-shadow: 0 0 0 3px var(--accent-subtle);
 }
 
 /* 搜索框：iOS 的搜索栏是「没有边框的圆角灰槽」 */
-html[data-nav="glass"] .search-bar { background: transparent; border-bottom: 0; padding: 8px 16px; }
-html[data-nav="glass"] .search-input {
+.search-bar { background: transparent; border-bottom: 0; padding: 8px 16px; }
+.search-input {
   background: rgba(118, 118, 128, .12);
   border: 0;
   border-radius: 12px;
   padding: 0;
   min-height: 44px;
 }
-html[data-nav="glass"] .search-input input { font-size: calc(17px * var(--ui-scale, 1)); }
-/* 内边距归 input（槽是 0）：这一条必须写在 `html[data-nav="glass"] .input` 之后 ——
-   那条也设 padding 且权重打平，写在前面会被它盖回去。 */
-html[data-nav="glass"] .search-input input { padding: 11px 12px; align-self: stretch; }
-html[data-nav="glass"] .search-input.has-clear input { padding-right: 30px; }
+.search-input input { font-size: calc(17px * var(--ui-scale, 1)); }
+/* 内边距归 input（槽是 0）：这一条必须写在 `.input` 那条之后 ——
+   那边也设 padding 且权重相同，写在前面会被它盖回去。 */
+.search-input input { padding: 11px 12px; align-self: stretch; }
+.search-input.has-clear input { padding-right: 30px; }
 /* iOS 的搜索栏右侧是「蓝色文字按钮」，不是描边方块。
    去掉边框 + 用 accent 色 + 字号跟输入框一致，高度对齐后不再显得被挤扁。 */
-html[data-nav="glass"] .search-bar > .btn {
+.search-bar > .btn {
   flex: none;
   min-height: 44px;
   padding: 10px 14px;
@@ -1929,21 +1689,21 @@ html[data-nav="glass"] .search-bar > .btn {
   color: var(--accent);
   border-radius: 12px;
 }
-html[data-nav="glass"] .search-bar > .btn:active { background: var(--accent-subtle); }
+.search-bar > .btn:active { background: var(--accent-subtle); }
 
 /* 芯片：iOS 没有这种描边胶囊，做成浅灰圆角块更贴 */
-html[data-nav="glass"] .chip {
+.chip {
   border: 0;
   background: rgba(118, 118, 128, .12);
   border-radius: 10px;
   padding: 5px 10px;
   font-weight: 500;
 }
-html[data-nav="glass"] .chip.active { background: var(--accent); color: #fff; }
+.chip.active { background: var(--accent); color: #fff; }
 
 /* ---------- 弹层：iOS 的 Action Sheet ---------- */
-html[data-nav="glass"] .sheet-mask { background: rgba(0, 0, 0, .4); }
-html[data-nav="glass"] .sheet {
+.sheet-mask { background: rgba(0, 0, 0, .4); }
+.sheet {
   /* iOS 13+ 的 sheet 是「左右留 8、圆角 14、离底一小段」的浮起卡片，
      不是贴着屏幕边缘的通栏抽屉 */
   left: 8px;
@@ -1954,7 +1714,7 @@ html[data-nav="glass"] .sheet {
   overflow: hidden;
 }
 /* .full 是「就要占满」的那些（编辑器、详情页），别动 */
-html[data-nav="glass"] .sheet.full {
+.sheet.full {
   left: 0;
   right: 0;
   bottom: var(--kb, 0px);
@@ -1962,15 +1722,15 @@ html[data-nav="glass"] .sheet.full {
   /* 顶部同样让位（见文件开头 .sheet.full 那段注释），这里只放宽高度上限 */
   max-height: calc(var(--vvh, 100vh) - var(--sheet-top-gap));
 }
-html[data-nav="glass"] .sheet-head {
+.sheet-head {
   border-bottom: 1px solid var(--border-muted);
   padding: 14px 16px;
 }
-html[data-nav="glass"] .sheet-head h3 { font-size: calc(17px * var(--ui-scale, 1)); font-weight: 600; text-align: center; }
-html[data-nav="glass"] .sheet-foot { border-top: 1px solid var(--border-muted); }
+.sheet-head h3 { font-size: calc(17px * var(--ui-scale, 1)); font-weight: 600; text-align: center; }
+.sheet-foot { border-top: 1px solid var(--border-muted); }
 
 /* ---------- 提示条：iOS 是胶囊形 + 毛玻璃 ---------- */
-html[data-nav="glass"] .toast {
+.toast {
   border-radius: 999px;
   /* 从 .82 薄到 .68：不薄一点，折射进来的东西根本看不见 */
   background: rgba(0, 0, 0, .68);
@@ -1984,27 +1744,27 @@ html[data-nav="glass"] .toast {
   font-size: calc(14px * var(--ui-scale, 1));
   padding: 11px 18px;
 }
-html[data-nav="glass"][data-theme="dark"] .toast {
+html[data-theme="dark"] .toast {
   background: rgba(58, 58, 60, .68);
 }
 
 /* ---------- 头像：iOS 的方形头像是连续圆角，不是 6px 硬切 ---------- */
-html[data-nav="glass"] .avatar.sq { border-radius: 22%; }
+.avatar.sq { border-radius: 22%; }
 
 /* ---------- 状态徽章：iOS 的字重更轻、圆角更钝 ---------- */
-html[data-nav="glass"] .state { border-radius: 8px; font-weight: 500; padding: 3px 9px; }
-html[data-nav="glass"] .label { border-radius: 6px; }
+.state { border-radius: 8px; font-weight: 500; padding: 3px 9px; }
+.label { border-radius: 6px; }
 
 /* ---------- 骨架屏 / 加载 ---------- */
-html[data-nav="glass"] .skel { border-radius: 8px; }
-html[data-nav="glass"] .spinner { border-width: 2.5px; }
+.skel { border-radius: 8px; }
+.spinner { border-width: 2.5px; }
 
 /* ---------- 页面留白：iOS 的页面边距是 16，不是 12 ---------- */
-html[data-nav="glass"] .page { padding: 4px 0 8px; }
-html[data-nav="glass"] .pad { padding: 0 16px; }
-html[data-nav="glass"] .chips { padding: 8px 16px; }
-html[data-nav="glass"] .fnote { background: transparent; padding: 8px 16px; border-bottom: 0; }
-html[data-nav="glass"] .ffield { padding: 4px 16px 8px; border-top: 0; }
+.page { padding: 4px 0 8px; }
+.pad { padding: 0 16px; }
+.chips { padding: 8px 16px; }
+.fnote { background: transparent; padding: 8px 16px; border-bottom: 0; }
+.ffield { padding: 4px 16px 8px; border-top: 0; }
 
 /* ---------- 动态响应：「液」的最后一块 ----------
    玻璃画得再像，按下去是硬的就还是一块塑料 —— 水的手感是**回弹**。
@@ -2016,16 +1776,12 @@ html[data-nav="glass"] .ffield { padding: 4px 16px 8px; border-top: 0; }
       .list-row **不加** —— 它在 overflow:hidden 的卡片里，缩放会被裁
       出一道白边；而且一行的缩放会顶着相邻行，整列看着像在抖。
       列表行保持原来的换底色反馈，那本来就是 iOS 列表的做法。 */
-html[data-nav="glass"] .fab,
-html[data-nav="glass"] .btn,
-html[data-nav="glass"] .icon-btn,
-html[data-nav="glass"] .tab-ico,
-html[data-nav="glass"] .tab-label {
+.fab, .btn, .icon-btn, .tab-ico, .tab-label {
   transition: transform .34s cubic-bezier(.34, 1.56, .64, 1);
 }
-html[data-nav="glass"] .fab:active { transform: scale(.93); }
-html[data-nav="glass"] .btn:active { transform: scale(.95); }
-html[data-nav="glass"] .icon-btn:active { transform: scale(.90); }
+.fab:active { transform: scale(.93); }
+.btn:active { transform: scale(.95); }
+.icon-btn:active { transform: scale(.90); }
 
 
 /* ============================================================
@@ -2054,68 +1810,10 @@ html[data-nav="glass"] .icon-btn:active { transform: scale(.90); }
    ============================================================ */
 
 /* 噪点图：分形噪声 + 去色。做成变量，多处材质共用 */
-html[data-nav="glass"] {
-  /* ⚠️ 这里踩过两个大坑，都记一下：
 
-     坑一：tile 太小 + opacity 太低 → 真机上根本看不见。
-     原来写的是 140×140 tile、opacity .045。DPR=1 的桌面上有颗粒，但真机
-     （DPR 2.75~3）上噪声点被放大成 3×3 物理像素、高频直接被抹平，
-     加上 .045 的白噪声对比度不到 1 级 —— 眼睛和相机都分辨不出来。
-
-     坑二：mix-blend-mode: overlay → 把颗粒压没了。
-     overlay 在接近白色的底上输出恒等于白（公式：底>0.5 时走 screen 分支，
-     越白越放大），而顶栏面罩本来就是白的，于是噪点全被吃掉。
-     实测对比（背后纯灰、DPR 2.75）：
-        overlay  .13  → 颗粒感 1.166
-        normal   .13  → 颗粒感 1.166
-        overlay  .30  → 颗粒感 1.358
-        normal   .30  → 颗粒感 3.106   ← 用这个
-     结论：噪点就该老老实实 normal 混合，别想着「叠加」。
-
-     最终参数：baseFrequency=0.8、tile 200、opacity .22
-     （DPR 2.75 下实测颗粒感 2.79，肉眼刚好是「磨砂」而不是「噪点噪」）。 */
-  --ios-noise: url("data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20width%3D'200'%20height%3D'200'%3E%3Cfilter%20id%3D'n'%20x%3D'0'%20y%3D'0'%20width%3D'100%25'%20height%3D'100%25'%3E%3CfeTurbulence%20type%3D'fractalNoise'%20baseFrequency%3D'0.8'%20numOctaves%3D'4'%20stitchTiles%3D'stitch'%2F%3E%3CfeColorMatrix%20type%3D'saturate'%20values%3D'0'%2F%3E%3C%2Ffilter%3E%3Crect%20width%3D'200'%20height%3D'200'%20filter%3D'url(%23n)'%2F%3E%3C%2Fsvg%3E");
-  --ios-noise-size: 100px 100px;
-  /* ⚠️ 液态档把噪点从 .22 压到 .06 —— 这不是随手调的。
-     毛玻璃里噪点是灵魂（它打散了大幅模糊挤出来的色带）；
-     液态玻璃里噪点是敌人：水面之所以看着是水，全靠背后那块
-     扭曲的图案**看得清**。铺一层颗粒上去，等于给这块图案蒙上一层雾，
-     位移滤镜每帧照旧算，但肉眼再也看不见波纹。留 .06 只是为了让
-     大面积纯色区域不出现渐变色带，够用了。 */
-  --ios-noise-opacity: .06;
-  /* ===== 材质的厚度 =====
-     ⚠️ 上一版这里的目标是「毛玻璃」，这一版换成了「液态玻璃」，
-        两者逻辑相反，改任何数字之前请先把这段读完：
-
-     毛玻璃（原）：**大模糊 + 厚面罩**。它要的是把背景「揉掉」——
-        背景内容只提供颜色和亮度，本身不需要看清。blur 30、veil .62。
-     液态玻璃（现）：**几乎不模糊 + 极薄面罩**。它要的是背景保持清晰，
-        只在**边缘附近被折弯**——看得见的形变才是「水」，看不见形变就
-        只是一次昂贵的模糊。
-
-        正因为要「看得清」，面罩也不能厚：薄到看得见背景，才谈得上
-        「看背景被扭」。veil 从 .62 降到 .30。
-
-     ⚠️ 最关键的一条：blur 是折射的天敌，一旦超过约 6px，位移出来的
-        形变立刻被抹平。所以 --material-blur-liquid 只能是 2~4px。
-        谁要是觉得「不够柔」把它提回去，会得到最坏的组合：
-        滤镜还在、GPU 照旧每帧重算位移，屏幕上却什么都看不到。 */
-  --material-blur: 20px;        /* 回落值：给不认 url() 滤镜的 WebView */
-  --material-blur-liquid: 3px;  /* 液态档：必须 ≤ 4px，这条线不能碰 */
-  --material-sat: 180%;
-  /* 面罩的 alpha。
-     ⚠️ 这个值是「两边都能看」的折中，别按纯液态的 .10~.15 去写。
-        为什么不能只取一边：面罩写在 background 上，而 CSS 无法按
-        「设备认不认 backdrop-filter 的 url()」来分流 background ——
-        取 .12 的话，不支持折射的那批老 WebView 会拿到「几乎不糊的
-        一层纱」，背后内容直接穿透顶栏，标题就没法读了。
-        .30 是实测的安全线：认的设备上仍能看清背景在被折弯，
-        不认的设备上是一块标准的 iOS thin material。 */
-  --material-veil: .30;
-}
 
 /* ---------- 顶栏：改成浮层，让内容从下面穿过 ---------- */
-html[data-nav="glass"] #appbar {
+#appbar {
   position: fixed;
   top: 0;
   left: 0;
@@ -2154,12 +1852,12 @@ html[data-nav="glass"] #appbar {
   -webkit-backdrop-filter: url(#lens) saturate(var(--material-sat)) blur(var(--material-blur-liquid));
 }
 /* 深色下换个面罩颜色，alpha 跟浅色一致 */
-html[data-nav="glass"][data-theme="dark"] #appbar {
+html[data-theme="dark"] #appbar {
   background: rgba(28, 28, 30, calc(var(--material-veil) + .10));
 }
 /* 噪点：铺在毛玻璃之上、文字之下。黑噪 + 白噪两层，才是「磨砂」而不是「提亮」 */
-html[data-nav="glass"] #appbar::before {
-  content: '';
+#appbar::before {
+  content: "";
   position: absolute;
   inset: 0;
   background-image: var(--ios-noise);
@@ -2170,7 +1868,7 @@ html[data-nav="glass"] #appbar::before {
 /* 内容区让出顶栏的空间。用 padding 而不是 margin ——
    padding 会随内容一起滚走，滚起来之后内容就从顶栏下面穿过去了，
    这正是 iOS 导航栏的行为。 */
-html[data-nav="glass"] #view {
+#view {
   padding-top: calc(var(--appbar-h) + var(--safe-t));
 }
 
@@ -2194,7 +1892,7 @@ html[data-nav="glass"] #view {
       卡片从它上面滚过去时，背后的图案相对卡片是在移动的 ——
       这才是「内容从水面下流过」的观感。去掉的话背景跟着一起滚，
       图案和卡片相对静止，水面当场变回塑料片。 */
-html[data-nav="glass"] #view {
+#view {
   background-image:
     repeating-linear-gradient(45deg,
       rgba(9, 106, 218, .030) 0 1.5px,
@@ -2207,7 +1905,7 @@ html[data-nav="glass"] #view {
   background-repeat: no-repeat;
   background-size: cover, cover, cover, cover, cover;
 }
-html[data-nav="glass"][data-theme="dark"] #view {
+html[data-theme="dark"] #view {
   background-image:
     repeating-linear-gradient(45deg,
       rgba(255, 255, 255, .028) 0 1.5px,
@@ -2246,13 +1944,12 @@ html[data-nav="glass"][data-theme="dark"] #view {
    那就是「发灰发白的塑料」，不是玻璃。
    iOS 的做法是：面罩用**中性白 + 较低 alpha**，饱和度交给 vibrancy 去补。
    这里把面罩换成 rgba(255,255,255,.30)，并补一层 saturate 拔饱和度。 */
-html[data-nav="glass"] #tabbar {
+#tabbar {
   --nav-surface: rgba(255, 255, 255, .30);
-  /* 这里是**兜底值**：classic 通过自己的 --nav-blur: none 关掉它，
-     glass 下留给不认 url() 滤镜的设备。真正的水在下面那两行。 */
+  /* 这里是**兜底值**：留给不认 url() 滤镜的设备，真正的水在下面那两行。 */
   --nav-blur: saturate(var(--material-sat)) blur(var(--material-blur));
   /*
-     ⚠️ 为什么折射要单独写在这条 glass 专属规则里，而不是直接改上面
+     ⚠️ 为什么折射要单独写在这条规则里，而不是直接改上面
         `--nav-blur` 的值 —— 因为含 url() 的值一旦包进 var()，被判
         无效时会把整个 backdrop-filter 打回 initial（等于 none），
         兜底那行也一起没了。字面写在这里，不认的引擎整条丢掉即可。
@@ -2269,13 +1966,13 @@ html[data-nav="glass"] #tabbar {
   box-shadow: inset 0 0 0 .5px rgba(255, 255, 255, .55), var(--nav-shadow),
               var(--nav-liquid);
 }
-html[data-nav="glass"][data-theme="dark"] #tabbar {
+html[data-theme="dark"] #tabbar {
   --nav-surface: rgba(30, 30, 34, .46);
   box-shadow: inset 0 0 0 .5px rgba(255, 255, 255, .14), var(--nav-shadow),
               var(--nav-liquid);
 }
-html[data-nav="glass"] #tabbar::after {
-  content: '';
+#tabbar::after {
+  content: "";
   position: absolute;
   inset: 0;
   border-radius: inherit;
@@ -2292,7 +1989,7 @@ html[data-nav="glass"] #tabbar::after {
      ② 折射减半 —— 换成 #lens-soft（scale 12，不再是 26）；
      ③ 补一层 brightness(1.18) —— 抵消 .sheet-mask 那层 50% 压暗，
         不补的话折射进来的全是暗色，水面看着是脏的而不是透的。 */
-html[data-nav="glass"] .sheet {
+.sheet {
   background: rgba(255, 255, 255, calc(var(--material-veil) + .28));
   backdrop-filter: saturate(var(--material-sat)) blur(var(--material-blur));
   -webkit-backdrop-filter: saturate(var(--material-sat)) blur(var(--material-blur));
@@ -2301,11 +1998,11 @@ html[data-nav="glass"] .sheet {
   -webkit-backdrop-filter: url(#lens-soft) saturate(var(--material-sat))
                            brightness(1.18) blur(var(--material-blur-liquid));
 }
-html[data-nav="glass"][data-theme="dark"] .sheet {
+html[data-theme="dark"] .sheet {
   background: rgba(28, 28, 30, calc(var(--material-veil) + .40));
 }
-html[data-nav="glass"] .sheet::before {
-  content: '';
+.sheet::before {
+  content: "";
   position: absolute;
   inset: 0;
   background-image: var(--ios-noise);
@@ -2315,21 +2012,19 @@ html[data-nav="glass"] .sheet::before {
   z-index: 0;
 }
 /* 弹层内容要盖在噪点之上 */
-html[data-nav="glass"] .sheet-head,
-html[data-nav="glass"] .sheet-body,
-html[data-nav="glass"] .sheet-foot {
+.sheet-head, .sheet-body, .sheet-foot {
   position: relative;
   z-index: 1;
   background: transparent;
 }
 
 /* ---------- 提示条 ---------- */
-html[data-nav="glass"] .toast {
+.toast {
   backdrop-filter: saturate(var(--material-sat)) blur(20px);
   -webkit-backdrop-filter: saturate(var(--material-sat)) blur(20px);
 }
-html[data-nav="glass"] .toast::before {
-  content: '';
+.toast::before {
+  content: "";
   position: absolute;
   inset: 0;
   border-radius: inherit;
@@ -2344,13 +2039,13 @@ html[data-nav="glass"] .toast::before {
    只有内容开始从底下滑过去，底边才浮出一条 0.5px 的发丝线。
    类名由 app.js 跟着 #view 的滚动位置开关，这里只负责画。
    ::before 已经被噪点占了，这条线画在 ::after 上。 */
-html[data-nav="glass"] #appbar {
+#appbar {
   /* iOS 导航栏不画实体 1px 边框，底边那条线换成上面的发丝线。
      不置 0 的话会和发丝线叠成两条（上一节的老规则带 border-bottom）。 */
   border-bottom: 0;
 }
-html[data-nav="glass"] #appbar::after {
-  content: '';
+#appbar::after {
+  content: "";
   position: absolute;
   left: 0; right: 0; bottom: 0;
   height: .5px;
@@ -2359,9 +2054,9 @@ html[data-nav="glass"] #appbar::after {
   transition: opacity .18s ease;
   pointer-events: none;
 }
-html[data-nav="glass"] #appbar.is-scrolled::after { opacity: 1; }
+#appbar.is-scrolled::after { opacity: 1; }
 /* 深色下发丝线要更淡一点，iOS 用的是半透明白而不是黑 */
-html[data-nav="glass"][data-theme="dark"] #appbar::after {
+html[data-theme="dark"] #appbar::after {
   background: rgba(255, 255, 255, .18);
 }
 
@@ -2417,24 +2112,24 @@ html {
    透上来，顶栏文字压着列表一起晃 —— 比没有玻璃还难看。
    data-glass-support 由 app.js 用 CSS.supports 在启动时实测（标准属性和
    -webkit- 前缀任一认即可），认不出来才置 0，此时把色罩提到接近不透明。 */
-html[data-glass-support="0"][data-nav="glass"] #appbar {
+html[data-glass-support="0"] #appbar {
   background: rgba(255, 255, 255, .94);
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
 }
-html[data-glass-support="0"][data-nav="glass"][data-theme="dark"] #appbar {
+html[data-glass-support="0"][data-theme="dark"] #appbar {
   background: rgba(28, 28, 30, .94);
 }
-html[data-glass-support="0"][data-nav="glass"] #tabbar {
+html[data-glass-support="0"] #tabbar {
   --nav-surface: rgba(255, 255, 255, .96);
   --nav-blur: none;
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
 }
-html[data-glass-support="0"][data-nav="glass"][data-theme="dark"] #tabbar {
+html[data-glass-support="0"][data-theme="dark"] #tabbar {
   --nav-surface: rgba(28, 28, 30, .96);
 }
-html[data-glass-support="0"][data-nav="glass"] .toast {
+html[data-glass-support="0"] .toast {
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
 }
@@ -2446,32 +2141,26 @@ html[data-glass-support="0"][data-nav="glass"] .toast {
      (0,0,1)。写成 html 会被文件开头 :root 里那一份同名变量压掉，
      实测横屏那档 --appbar-h 就是这么没生效的。 */
   :root { --tabbar-gutter: 10px; --tabbar-lift: 10px; }
-  .appbar-inner { padding: 0 2px; gap: 0; }
-  html[data-nav="glass"] .appbar-inner { padding: 0 4px; }
-  html[data-nav="glass"] .appbar-title { padding-left: 4px; font-size: calc(16px * var(--ui-scale, 1)); }
+  .appbar-inner { gap: 0; }
+  .appbar-inner { padding: 0 4px; }
+  .appbar-title { padding-left: 4px; font-size: calc(16px * var(--ui-scale, 1)); }
   .icon-btn { width: 36px; height: 36px; }
-  .search-bar { padding: 8px 10px; gap: 6px; }
-  .search-bar > .btn { padding: 8px 12px; }
-  html[data-nav="glass"] .search-bar { padding: 8px 12px; }
-  html[data-nav="glass"] .search-bar > .btn { padding: 10px 10px; }
-  html[data-nav="glass"] .card,
-  html[data-nav="glass"] .set-group,
-  html[data-nav="glass"] .list { margin-left: 12px; margin-right: 12px; }
+  .search-bar { gap: 6px; }
+  .search-bar { padding: 8px 12px; }
+  .search-bar > .btn { padding: 10px 10px; }
+  .card, .set-group, .list { margin-left: 12px; margin-right: 12px; }
 }
 
 /* 3b. 大屏（≥400dp：6.5"+ 的全面屏机）留白放宽一点，别让内容贴边。 */
 @media (min-width: 400px) and (max-width: 719px) {
-  html[data-nav="glass"] .card,
-  html[data-nav="glass"] .set-group,
-  html[data-nav="glass"] .list { margin-left: 20px; margin-right: 20px; }
+  .card, .set-group, .list { margin-left: 20px; margin-right: 20px; }
 }
 
 /* 7. 手机横屏：竖向空间一下子少了近一半，顶栏/底栏必须跟着收，
    否则一屏只放得下三行内容。 */
 @media (orientation: landscape) and (max-height: 520px) {
   :root { --appbar-h: 44px; --tabbar-h: 52px; --tabbar-lift: 8px; }
-  .appbar-title { font-size: calc(15px * var(--ui-scale, 1)); }
-  html[data-nav="glass"] .appbar-title { font-size: calc(16px * var(--ui-scale, 1)); }
+  .appbar-title { font-size: calc(16px * var(--ui-scale, 1)); }
   #view { padding-bottom: calc(var(--tabbar-h) + var(--nav-lift) + var(--nav-bottom) + 4px); }
 }
 

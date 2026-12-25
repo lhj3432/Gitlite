@@ -49,7 +49,7 @@
      * 目标口径：**登录状态和所有设置项留着，其余「用起来才产生」的数据全清**。
      *
      * 保留（白名单）：
-     *   gh_settings      主题/字号/代码字号/启动页/iOS风格/下载目录…
+     *   gh_settings      主题/字号/代码字号/启动页/下载目录…
      *   gh_lang          界面语言
      *   gh_tr_*          翻译的全部设置：开关、引擎、目标语言、顺序、停用表，
      *                    以及各引擎自己填的 Key（DeepL Key 与域名、百度 APP ID
@@ -1291,11 +1291,10 @@
              给它上实色，就等于在页面顶上贴一条不透明的色带，
              玻璃再怎么调也接不上，看着就是「标题被顶下去、上面空一块」。 */
           var _cs = getComputedStyle(document.documentElement);
-          var _band = (document.documentElement.getAttribute('data-nav') === 'classic'
-            ? _cs.getPropertyValue('--bg') : _cs.getPropertyValue('--canvas')).trim();
           /* 底部导航栏区域 WebView 铺不到（无 LAYOUT_HIDE_NAVIGATION），保持透明会漏出
-             白色 windowBackground → 深色主题屏幕底一条白边。这里传当前形态的底边色：
-             classic 贴底，用底栏面 --bg；glass 是悬浮胶囊，其下露的是页面底色 --canvas。 */
+             白色 windowBackground → 深色主题屏幕底一条白边。底栏是悬浮胶囊，
+             它下面露的是页面底色，所以传 --canvas。 */
+          var _band = _cs.getPropertyValue('--canvas').trim();
           NativeBridge.setStatusBar(_band || (t === 'dark' ? '#0d1117' : '#ffffff'));
         }
       } catch (e) {
@@ -1388,41 +1387,6 @@
      ok = false; }
       document.documentElement.setAttribute('data-glass-support', ok ? '1' : '0');
       return ok;
-    },
-
-    /**
-     * 底栏风格：玻璃 / classic。
-     *
-     * 与主题分开成两条轴：data-theme 管深浅，data-nav 管底栏形态。
-     * 分开的好处是切风格不用重算主题，切主题也不用重算风格 ——
-     * 而且「跟随系统 + 玻璃」这种组合天然可用（混成一条轴就得开方阵）。
-     *
-     * 默认值放在这里（而不是 CSS 或 index.html 里）：只有一处说了算，
-     * 免得「默认打开」这个约定散落三处、改一处忘两处。
-     * 当前约定：**默认开**（没存过设置时按 glass）。
-     */
-    NAV_GLASS_DEFAULT: true,
-
-    navGlass: function () {
-      var v = window.Store.get('navGlass');
-      /* 三态都要认：
-           undefined / null —— 老版本升上来的，设置里从来没这个键
-           true  / false    —— Store 存的是 JSON，布尔值原样往返
-           '1'   / '0'      —— 早期写法留下的字符串
-         ⚠️ 别写成 `v || true`：'0' 在 JS 里是真值，关掉开关会被当成打开。 */
-      if (v === undefined || v === null || v === '') return App.NAV_GLASS_DEFAULT;
-      if (typeof v === 'boolean') return v;
-      return String(v) === '1' || String(v) === 'true';
-    },
-
-    applyNav: function () {
-      document.documentElement.setAttribute('data-nav', App.navGlass() ? 'glass' : 'classic');
-    },
-
-    /** 设置页开关的落点：存偏好 + 立刻生效（不用重启） */
-    setNavGlass: function (on) {
-      window.Store.set('navGlass', !!on);
-      App.applyNav();
     },
 
     showBack: function (show) {
@@ -2198,11 +2162,10 @@
     window.iconFill();
     try { if (window.UI && UI.startRateTicker) UI.startRateTicker(); } catch (e) { }
     App.applySafeInsets(); // 必须先拿真实状态栏高度：顶栏高度和 #view 的让位量都依赖它
-    App.detectGlassSupport(); // 玻璃能力要早于 applyNav，CSS 降级规则才能落在首帧
+    App.detectGlassSupport(); // 玻璃能力要落在首帧之前，不支持时 CSS 降级规则才来得及生效
     App.applyTheme();
     App.applyCodeFont();   // 代码字号：首帧前把变量钉在根节点
     App.applyDeviceClass(); // 平板 / 折叠屏识别：首帧前定下 data-device
-    App.applyNav();      // 底栏风格要**赶在首帧之前**定下来，否则会看到一次形态跳变
     // 旋转屏幕 / 分屏 / 手势导航切换都会改变安全区，跟着重算
     window.addEventListener('resize', function () { App.applySafeInsets(); App.applyDeviceClass(); });
     window.addEventListener('orientationchange', function () { App.applySafeInsets(); App.applyDeviceClass(); });
@@ -2631,7 +2594,7 @@
    看上去跟背景融成一片；只有内容开始从下面穿过去，底边才浮出
    一条 0.5px 的发丝线，用来把导航栏和内容划开。
    这条线没法纯靠 CSS 判断，得跟着滚动状态开关类名。
-   样式只在 data-nav="glass" 下生效，关掉玻璃就回到原本的样子。
+   类名压在 #appbar 上，只有 .is-scrolled 时才画出那条线。
    ============================================================ */
 (function () {
   var bar = document.getElementById('appbar');

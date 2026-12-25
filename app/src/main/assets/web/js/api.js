@@ -787,10 +787,10 @@
     startTab: 'home',
     markdownZoom: false,
     lastUser: '',
-    /* iOS风格（设置里那枚开关，改的是底栏）。默认**打开** —— 与 App.NAV_GLASS_DEFAULT 保持一致。
-       写成 true 而不是 '1'：Store 里存的是 JSON，布尔值原样往返，
-       读回来还是布尔，不用在判断处做字符串兼容。 */
-    navGlass: true
+    /* ⚠️ 这里的键是「新装用户拿到的默认值」，不是全部键 ——
+       主题、字号、启动页这些都是一次性偏好，键没了就回落到这里。
+       界面只有一套，没有「第二种形态」的键：老存档里残留的样式类设置
+       读的时候没人认，清缓存会一起清掉。 */
   };
   var Store = {
     settings: null,
@@ -1808,7 +1808,7 @@
      * 拿输出的哈希对「设置 → 关于 → 源码指纹」里显示的那串，
      * 一致就说明手上的包确实来自这份源码。
      */
-    SRC_SHA256: 'bee0aad80379122adb5c3f84a67885a983dff15c9ccd793130e276365dcd4248'
+    SRC_SHA256: 'e4442b818a0ac3f006bb3699eddf8e041644fe3289cdfa35d173c2904403ff57'
   };
 
   window.API = API;

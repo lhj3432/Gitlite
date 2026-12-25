@@ -2670,14 +2670,6 @@
       host.innerHTML =
         '<div class="set-group">' +
         setItem('paintbrush', L('settings.appearance'), themeText, 'theme') +
-        /*
-          「iOS风格」开关。用 set-switch 那种开关样式而不是点进去选 ——
-          它是个二选一的开/关，弹一层选择反而多一步。
-          名字用「iOS风格」：设置是写给用户看的，得用用户自己的叫法，而不是我们内部的术语。
-        */
-        switchItem('package', L('settings.glass'),
-          window.App.navGlass() ? L('settings.glass.on') : L('settings.glass.off'),
-          'glass') +
         setItem('typography', L('settings.codeFont'), (s.codeFont || 13) + 'px', 'font') +
         setItem('download', window.I18n.t('下载保存位置'), dlDirText(), 'dldir') +
         setItem('device-desktop', window.I18n.t('当前形态'), window.App.deviceSummary(), 'device') +
@@ -2690,11 +2682,9 @@
           })(), 'notifpoll') +
         '</div>' +
         /*
-          这里原本挂着一段 .set-note，写的是「启动页决定应用打开时默认显示的标签页。
-          iOS风格关掉后会回到朴素的贴底样式，适合在玻璃效果卡顿的机型上使用。」
-          按用户要求删掉了 —— 这两句只是把上面两行的字面意思又说了一遍，
-          反而让设置页变成一大片灰字。iOS风格 / 启动页 这两项本身已经有开关状态
-          和当前取值写着（「开启：底栏是悬浮的磨砂胶囊」/「首页」），看得懂就不用注。
+          这里原本挂着一段 .set-note，把上面几行的字面意思又说了一遍，
+          反而让设置页变成一大片灰字，按用户要求删掉了 —— 每一项都已经把
+          当前取值写在右侧（「跟随系统」/「首页」/「5 分钟」），看得懂就不用注。
         */
 
         /*
@@ -2737,13 +2727,6 @@
             { key: 'light', label: L('settings.appearance.light'), icon: 'sun' },
             { key: 'dark', label: L('settings.appearance.dark'), icon: 'moon' }
           ], s.theme, function (v) { window.Store.set('theme', v); window.App.applyTheme(); window.Router.reload(); });
-          if (k === 'glass') {
-            var on = !window.App.navGlass();
-            window.App.setNavGlass(on);
-            UI.toast(on ? window.I18n.t("已开启 iOS风格") : window.I18n.t("已关闭，底栏恢复朴素样式"));
-            window.Router.reload();
-            return;
-          }
           if (k === 'font') UI.choose(L('settings.codeFont'), [
             { key: '12', label: window.I18n.t("小（12px）"), icon: 'typography' },
             { key: '13', label: window.I18n.t("标准（13px）"), icon: 'typography' },
@@ -3153,22 +3136,6 @@
       '<span class="k">' + U.esc(label) + '</span>' +
       (value ? '<span class="v" title="' + U.esc(value) + '">' + U.esc(value) + '</span>' : '') +
       window.icon('chevron-right', 16) + '</button>';
-  }
-
-  /**
-   * 开关样式的设置行（右侧是一枚会滑动的开关，不是箭头）。
-   *
-   * 和 setItem 分开：setItem 点下去要弹一层选，这个点下去直接翻 ——
-   * 二选一的东西弹层是多一步。data-s 仍走同一套事件绑定，多带一个 data-on。
-   */
-  function switchItem(icon, label, note, key, onOverride) {
-    /* onOverride 给了就用它，没给就按「iOS风格」的开关算。 */
-    var on = (onOverride === undefined) ? window.App.navGlass() : !!onOverride;
-    return '<button class="set-row" data-s="' + key + '" data-on="' + (on ? '1' : '0') + '">' +
-      '<span class="ico">' + window.icon(icon, 16) + '</span>' +
-      '<span class="k">' + U.esc(label) +
-      (note ? '<span class="set-sub">' + U.esc(note) + '</span>' : '') + '</span>' +
-      '<span class="switch' + (on ? ' on' : '') + '"><span class="knob"></span></span></button>';
   }
 
   function quota(host) {
