@@ -421,19 +421,31 @@
       var chosen = {};
       homePicks().forEach(function (p) { chosen[p.full_name] = true; });
 
+      /* 一行一个仓库：勾选方块 + 全名 + 星数。勾选状态变了只重画这一行 ——
+         重画整个 body 会把顶上筛选框里正在输的关键词一起清掉。 */
+      function optInner(r) {
+        var on = !!chosen[r.full_name];
+        var box = '<span class="opt-ico" style="width:20px;height:20px;border-radius:4px;display:flex;align-items:center;justify-content:center;' +
+          (on ? 'background:var(--accent);color:#fff' : 'border:1.5px solid var(--border)') + '">' +
+          (on ? window.icon('check', 14) : '') + '</span>';
+        return box +
+          '<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + U.esc(r.full_name) + '</span>' +
+          '<span class="muted tiny" style="margin-left:auto">' + window.icon('star', 12) + ' ' +
+          U.num(r.stargazers_count || 0) + '</span>';
+      }
+      function optHtml(r) {
+        return '<button class="opt" data-full="' + U.esc(r.full_name) + '" data-q="' +
+          U.esc(String(r.full_name).toLowerCase()) + '">' + optInner(r) + '</button>';
+      }
+
       function bodyHtml() {
-        return '<div class="muted" style="margin:0 0 8px">' +
+        /* Star 多的账号能拉出几百条，一屏十来个，翻起来像在扫列表 —— 顶上给个筛选框，
+           输入即过滤（本地筛，不再请求）。和「我的 Star」面板同一套搜索框。 */
+        return '<div style="margin:0 0 10px">' +
+          UI.searchBox({ id: 'pkq', placeholder: window.I18n.t("筛选 Star 的仓库…") }) + '</div>' +
+          '<div class="muted" style="margin:0 0 8px">' +
           window.I18n.t("勾选要放在首页的仓库，可多选") + '</div>' +
-          repos.map(function (r) {
-            var on = !!chosen[r.full_name];
-            var box = '<span class="opt-ico" style="width:20px;height:20px;border-radius:4px;display:flex;align-items:center;justify-content:center;' +
-              (on ? 'background:var(--accent);color:#fff' : 'border:1.5px solid var(--border)') + '">' +
-              (on ? window.icon('check', 14) : '') + '</span>';
-            return '<button class="opt" data-full="' + U.esc(r.full_name) + '">' + box +
-              '<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + U.esc(r.full_name) + '</span>' +
-              '<span class="muted tiny" style="margin-left:auto">' + window.icon('star', 12) + ' ' +
-              U.num(r.stargazers_count || 0) + '</span></button>';
-          }).join('');
+          '<div id="pklist">' + repos.map(optHtml).join('') + '</div>';
       }
 
       function persist() {
@@ -448,17 +460,33 @@
         body: bodyHtml(),
         foot: '<button class="btn primary block" id="pickdone">' + window.I18n.t("完成") + '</button>',
         onMount: function (bodyEl, close) {
-          function bind() {
-            UI.$$('.opt[data-full]', bodyEl).forEach(function (btn) {
-              btn.onclick = function () {
-                var full = btn.getAttribute('data-full');
-                if (chosen[full]) delete chosen[full]; else chosen[full] = true;
-                bodyEl.innerHTML = bodyHtml();
-                bind();
-              };
-            });
+          var listBox = UI.$('#pklist', bodyEl);
+          var kw = '';
+          /* 关键词 → 行显隐；零命中时 UI.filterRows 会自己挂一句提示 */
+          var apply = function () {
+            UI.filterRows(listBox, kw, window.I18n.t("没有匹配的仓库"), '.opt[data-full]');
+          };
+          function bindRow(btn) {
+            btn.onclick = function () {
+              var full = btn.getAttribute('data-full');
+              if (chosen[full]) delete chosen[full]; else chosen[full] = true;
+              var repo = null;
+              for (var i = 0; i < repos.length; i++) if (repos[i].full_name === full) { repo = repos[i]; break; }
+              if (!repo) return;
+              btn.outerHTML = optHtml(repo);
+              var next = null, kids = listBox.children;
+              for (var j = 0; j < kids.length; j++) {
+                if (kids[j].getAttribute('data-full') === full) { next = kids[j]; break; }
+              }
+              if (next) {
+                bindRow(next);
+                /* 新画出来的那行默认是显示的，关键词还在就得跟着筛一次 */
+                if (kw && String(full).toLowerCase().indexOf(kw) < 0) next.style.display = 'none';
+              }
+            };
           }
-          bind();
+          UI.$$('.opt[data-full]', listBox).forEach(bindRow);
+          UI.onSearch(bodyEl, 'pkq', { input: function (v) { kw = v.toLowerCase(); apply(); } });
           var done = UI.$('#pickdone');
           if (done) done.onclick = function () {
             var n = persist();

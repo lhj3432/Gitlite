@@ -754,9 +754,9 @@
      * `textContent` —— 这样任何列表都能被筛，不必每条渲染器都补 data-q。
      * 零命中时在末尾补一句提示（复用同一个节点，不留空壳）。
      */
-    filterRows: function (box, kw, tipText) {
+    filterRows: function (box, kw, tipText, sel) {
       if (!box) return 0;
-      var rows = UI.$$('.list .list-row', box);
+      var rows = UI.$$(sel || '.list .list-row', box);
       var hit = 0;
       rows.forEach(function (el) {
         var q = el.getAttribute('data-q');
