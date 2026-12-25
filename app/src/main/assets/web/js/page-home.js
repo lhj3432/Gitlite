@@ -567,18 +567,29 @@
            输入即过滤（本地筛，不再请求）。和「我的 Star」面板同一套搜索框。
            搜索框下面再挂一条「仓库 / Gist」切换条，和平板上那一页的排版对齐：
            一屏里几百条仓库夹着几十条 Gist，混着滚动根本挑不出来。 */
-        return '<div style="margin:0 0 10px">' +
-          UI.searchBox({ id: 'pkq', placeholder: window.I18n.t("筛选 Star 的仓库和 Gist…") }) + '</div>' +
-          '<div style="margin:0 0 10px">' +
+        /*
+          顶上这一块（搜索框 + 仓库/Gist 切换 + 一句说明）放在 .pk-head 里，
+          而 .pk-head 不在滚动容器内：弹层 body 被撑成竖向 flex（.pk-body），
+          只有下面那层 .pk-scroll 滚动。
+          以前是用 position: sticky 钉住的，安卓 WebView 里 .sheet-body 带了
+          -webkit-overflow-scrolling: touch，sticky 时常不生效 —— 输入框照样跟着
+          列表跑。改成「头固定、列表单独滚」，跟滚动实现无关，必然钉住。
+        */
+        return '<div class="pk-head">' +
+          UI.searchBox({ id: 'pkq', placeholder: window.I18n.t("筛选 Star 的仓库和 Gist…") }) +
+          '<div class="pk-head-tabs">' +
           UI.pairTabs('pkk', [
             { key: 'repos', label: window.I18n.t('仓库') },
             { key: 'gists', label: 'Gist' }
           ], firstKind) + '</div>' +
-          '<div class="muted" style="margin:0 0 8px">' +
+          '<div class="muted pk-head-hint">' +
           window.I18n.t("勾选要放在首页的项目，可多选") + '</div>' +
+          '</div>' +
+          '<div class="pk-scroll">' +
           '<div id="pklist">' + items.map(optHtml).join('') + '</div>' +
           '<div class="muted small" id="pktip" style="padding:14px 4px;text-align:center" hidden>' +
-          window.I18n.t("没有匹配的项目") + '</div>';
+          window.I18n.t("没有匹配的项目") + '</div>' +
+          '</div>';
       }
 
       function persist() {
@@ -594,6 +605,8 @@
         body: bodyHtml(),
         foot: '<button class="btn primary block" id="pickdone">' + window.I18n.t("完成") + '</button>',
         onMount: function (bodyEl, close) {
+          /* body 变成「头 + 滚动区」两段：body 自己不滚，列表在 .pk-scroll 里滚 */
+          bodyEl.classList.add('pk-body');
           var listBox = UI.$('#pklist', bodyEl);
           var tip = UI.$('#pktip', bodyEl);
           var kw = '';

@@ -8050,9 +8050,10 @@ public class JsBridge {
      *      以前只调 clearCache(true)，它清 HTTP 缓存，但那一坨目录里还有
      *      Service Worker / 磁盘缓存索引，量不小。
      *
-     * 现在：clearCacheDeep() 把 1、2 同步删掉（删多少字节可以算出来），
-     * 3 交给 WebView 自己清；同时提供 cacheStats() 让界面**先把账摊开**，
-     * 清完再报「这次真正少了多少」—— 不再是一句无从核对的「已清除」。
+     * 现在：clearCacheDeep() 把 1、2 同步删掉，3 交给 WebView 自己清。
+     * 界面侧是一行按钮：点了就清，清完一句「已清理」——
+     * 那张「总计 / 各块 / 保留」的报账面版已按用户要求撤掉，
+     * 原先给它供数的 cacheStats() 也一并删了。
      * ------------------------------------------------------------------ */
 
     /** 递归量一个目录/文件的字节数（算「能清多少」用） */
@@ -8092,19 +8093,6 @@ public class JsBridge {
                 || name.equalsIgnoreCase("HTTP Cache");
     }
 
-    private long sumWebviewCache(File dir) {
-        if (dir == null || !dir.isDirectory()) return 0;
-        File[] kids = dir.listFiles();
-        if (kids == null) return 0;
-        long n = 0;
-        for (File k : kids) {
-            if (!k.isDirectory()) continue;
-            if (isWebviewCacheDir(k.getName())) n += bytesOf(k);
-            else n += sumWebviewCache(k);
-        }
-        return n;
-    }
-
     /** 删掉 WebView 的缓存目录内容（保留目录本身），返回释放字节数 */
     private long clearWebviewCache(File dir) {
         if (dir == null || !dir.isDirectory()) return 0;
@@ -8124,60 +8112,6 @@ public class JsBridge {
         File dir = activity.getExternalFilesDir(null);
         if (dir == null) dir = activity.getFilesDir();
         return new File(dir, dlRoot());
-    }
-
-    /**
-     * 当前各块的占用，给「清除缓存」面板摊账用。
-     *
-     * 单位都是字节。total 用的是**系统「用户数据」那一套口径**：
-     * dataDir 整棵（cache / files / databases / code_cache / no_backup /
-     * shared_prefs / app_webview…）+ 外部私有目录 + 外部缓存。
-     *
-     * 以前 total 只把「我们自己数得出来的几块」加起来（apks / stage /
-     * cache / extCache / prefs / app_webview / probe），漏了 filesDir 的其余
-     * 内容、databases、code_cache、no_backup 和外部私有目录里的其他文件 ——
-     * 于是面板报 6MB、系统设置里同样的应用写着 40MB，用户第一反应就是
-     * 「这统计是假的」。现在总计直接量目录，与系统读数对得上；
-     * 分项只负责说明「这堆里哪些能清」。
-     */
-    @JavascriptInterface
-    public String cacheStats() {
-        JSONObject o = new JSONObject();
-        try {
-            long apks = bytesOf(apkShimDir());
-            long stage = bytesOf(stageDir());
-            long cache = bytesOf(activity.getCacheDir());
-            long extCache = 0;
-            long extFiles = 0;
-            try {
-                File e = activity.getExternalCacheDir();
-                if (e != null) extCache = bytesOf(e);
-            } catch (Throwable ignored) { }
-            try {
-                File e = activity.getExternalFilesDir(null);
-                if (e != null) extFiles = bytesOf(e);
-            } catch (Throwable ignored) { }
-            long dataDir = 0;
-            try {
-                dataDir = bytesOf(new File(activity.getApplicationInfo().dataDir));
-            } catch (Throwable ignored) { }
-            /* app_webview 里「能清的部分」单列：WebView 的 HTTP/代码/GPU 缓存。
-               剩下的 Local Storage / IndexedDB 是网页存储，清缓存不动它，
-               所以面板上要分开报 —— 否则「可清理 8.6MB」清完还是 8.6MB。 */
-            long webviewCache = 0;
-            try {
-                webviewCache = sumWebviewCache(webviewDir());
-            } catch (Throwable ignored) { }
-            long probe = probeCacheBytes();
-            o.put("apks", apks);
-            o.put("stage", stage);
-            o.put("cache", cache);
-            o.put("extCache", extCache);
-            o.put("webviewCache", webviewCache);
-            o.put("probe", probe);
-            o.put("total", dataDir + extFiles + extCache);
-        } catch (Throwable ignored) { }
-        return o.toString();
     }
 
     /**
@@ -8213,8 +8147,9 @@ public class JsBridge {
     }
 
     /**
-     * 深度清缓存，返回**这次真正删掉的字节数**（不含 WebView 那一块，
-     * 它在 UI 线程异步清，前端过一会儿再读一次 cacheStats 就能看到变化）。
+     * 深度清缓存，返回这次真正删掉的字节数（不含 WebView 那一块，
+     * 它在 UI 线程异步清，读不到准数）。界面不再显示这个数，
+     * 保留返回值只是给日志和以后可能的调试用。
      */
     @JavascriptInterface
     public long clearCacheDeep() {

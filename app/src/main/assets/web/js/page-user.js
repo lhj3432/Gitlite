@@ -2023,7 +2023,7 @@
         UI.$('#lg', host).onclick = function () { window.Router.go('/login'); };
         UI.$('#st', host).onclick = function () { window.Router.go('/settings'); };
         UI.$('#ab2', host).onclick = function () { about(); };
-        UI.$('#cc2', host).onclick = clearCacheSheet;
+        UI.$('#cc2', host).onclick = function () { clearCacheNow(this); };
         return;
       }
       var me = window.Session.user;
@@ -2152,7 +2152,7 @@
         var mg = UI.$('#managegh', host);
         if (mg) mg.onclick = function () { manageGithub(u); };
         var cc = UI.$('#clearcache', host);
-        if (cc) cc.onclick = clearCacheSheet;
+        if (cc) cc.onclick = function () { clearCacheNow(cc); };
         var qb = UI.$('#myquota', host);
         if (qb) qb.onclick = function () { quota(host); };
         var ab = UI.$('#myabout', host);
@@ -2288,154 +2288,22 @@
   }
 
   /**
-   * 「我的」页的「清除缓存」。
+   * 「我的」页的「清除缓存」—— 点了就清，清完一句「已清理」。
    *
-   * 以前只有一句「已清除」，用户看不到到底清了多少 —— 而真机上「用户数据」
-   * 一直在涨，这句提示就是无从核对的。现在：先把账摊开（总计 + 各块 + 其余），
-   * 清完再报「这次真正少了多少」，数字来自原生 cacheStats 前后两次读数。
-   *
-   * 总计用的是**系统「用户数据」同一口径**（dataDir 整棵 + 外部私有目录 + 外部缓存），
-   * 面板上的总计 = 各行之和，能跟系统设置里的数字对上。
-   *
-   * 保留：登录状态（SecurePrefs 里的令牌）与所有设置项（白名单见 App.clearAllData）。
+   * 这一版把面板整个撤了：原来那张面板把账摊得很细（总计 / 各块 / 保留），
+   * 但点这个按钮的人要的就是「清一下」，看不看那几行都不影响他按下去。
+   * 规则没变，仍是 App.clearAllData 那一张白名单：缓存全清，
+   * 登录状态与所有设置（含首页挑的项目、Star 收藏夹、通知记账单）一律保留。
    */
-  function clearCacheSheet() {
-    var App = window.App;
-    var fmt = (App && App.fmtBytes) ? App.fmtBytes : function (n) { return n + ' B'; };
-    /* 「能清的」和「留着的」分开算，且两者相加必须是总计：
-       app_webview 那一坨里只有 HTTP/Code/GPU 缓存能清（原生给的 webviewCache），
-       Local Storage / IndexedDB 是网页存储，清了等于把设置和登录痕迹一起抹掉 ——
-       所以它落在「保留」那侧，不能算进「可清理」，否则「可清理 8.6MB」清完还剩
-       8.6MB，看着就像清了个寂寞。 */
-    function split(st) {
-      if (!st) return null;
-      /* total 是原生按**系统「用户数据」同口径**量的（dataDir 整棵 + 外部私有目录
-         + 外部缓存），分项只负责说明「这堆里哪些能清」。
-         以前 total 是几块能数出来的自己加起来，漏了 databases / code_cache /
-         filesDir 其余内容，于是面板报 6MB、系统设置写着 40MB。 */
-      var total = st.total || 0;
-      var reclaim = (st.webviewCache || 0) + (st.cache || 0) + (st.extCache || 0) +
-        (st.apks || 0) + (st.stage || 0) + (st.probe || 0);
-      /* 分项来自不同目录、总计来自整棵目录，理论上不会超过；真超了以总计为准，
-         否则「保留」会算出负数 */
-      if (reclaim > total) reclaim = total;
-      return { keep: total - reclaim, reclaim: reclaim, total: total, st: st };
+  function clearCacheNow(btn) {
+    /* 连点两下不清两遍：清一次要动 WebView 缓存和几百个小文件，重入没意义 */
+    if (btn) {
+      if (btn.getAttribute('data-busy') === '1') return;
+      btn.setAttribute('data-busy', '1');
     }
-
-    function statsHtml(st) {
-      if (!st) {
-        return '<div class="ch-tip" style="margin-top:10px">' +
-          window.I18n.t('这台设备读不到占用明细，清除功能本身不受影响。') + '</div>';
-      }
-      var sum = split(st);
-      var rows = [
-        [window.I18n.t('网页缓存'), st.webviewCache || 0],
-        [window.I18n.t('图片与临时文件'), (st.cache || 0) + (st.extCache || 0)],
-        [window.I18n.t('安装包副本'), st.apks || 0],
-        [window.I18n.t('下载残留'), st.stage || 0],
-        [window.I18n.t('通道测速缓存'), st.probe || 0]
-      ];
-      /* 账要能自己加得起来：总计 = 上面五行 + 「其余应用数据」。
-         以前「设置与本地存储（会保留）」是把几块拼出来的近似值，跟总计对不上，
-         用户拿计算器一按就发现少了几个 MB。 */
-      return '<div class="set-group" style="margin-top:6px">' +
-        '<div class="set-row static" style="padding:9px 12px">' +
-        '<span class="k" style="font-size:13px">' + window.I18n.t('总占用（与系统「用户数据」同口径）') + '</span>' +
-        '<span class="v"><b>' + fmt(sum.total) + '</b></span></div>' +
-        rows.map(function (r) {
-          return '<div class="set-row static" style="padding:9px 12px">' +
-            '<span class="k" style="font-size:13px">' + U.esc(r[0]) + '</span>' +
-            '<span class="v">' + fmt(r[1]) + '</span></div>';
-        }).join('') +
-        '<div class="set-row static" style="padding:9px 12px">' +
-        '<span class="k" style="font-size:13px;color:var(--fg-subtle)">' +
-        window.I18n.t('其余应用数据（会保留：登录、设置、离线存储）') + '</span>' +
-        '<span class="v" style="color:var(--fg-subtle)">' + fmt(sum.keep) + '</span></div>' +
-        '</div>' +
-        '<div class="ch-tip" style="margin-top:8px">' +
-        '<span id="cc-reclaim">' + window.I18n.t('可清理') + ' <b>' + fmt(sum.reclaim) + '</b></span>' +
-        '<span id="cc-keep" style="margin-left:10px;color:var(--fg-subtle)">' +
-        window.I18n.t('保留') + ' ' + fmt(sum.keep) + '</span></div>';
-    }
-
-    var before = App && App.cacheStats ? App.cacheStats() : null;
-
-    /* 面板只报账，不再写说明、也不再给勾选项：
-       「清什么、保留什么」是这一屏自己就能看懂的（上面那几行逐项列着），
-       再加一段文字和一枚「同时清除勾选设置」的勾选框，只是在替用户做决定。
-       现在的规则只有一条：缓存清掉，登录状态与所有设置（含首页挑的仓库、
-       探索页活动分类、Star 收藏夹）一律保留。 */
-    var detail = '<div id="cc-stats">' + statsHtml(before) + '</div>';
-
-    UI.sheet({
-      title: window.I18n.t('清除缓存'),
-      icon: 'trash',
-      body: detail,
-      foot: UI.sheetFoot({ ok: window.I18n.t('清除') }),
-      onMount: function () {
-        var root = document.getElementById('sheet-root');
-        var no = root.querySelector('[data-no]');
-        var yes = root.querySelector('[data-yes]');
-        var statsBox = root.querySelector('#cc-stats');
-        if (no) no.onclick = function () { UI.closeSheet(); };
-        if (!yes) return;
-        yes.onclick = function () {
-          if (yes.getAttribute('data-busy') === '1') return;   // 连点两下不再清一遍
-          yes.setAttribute('data-busy', '1');
-          yes.classList.add('disabled');
-          yes.textContent = window.I18n.t('清理中…');
-          if (no) no.classList.add('disabled');
-
-          var res = null;
-          try { res = App.clearAllData(); } catch (e) {
-         }
-
-          /*
-            清完**不关面板**：先把账目原地刷新成清完的样子，再报一句清了多少。
-            以前是关面板 + 一句「已清除 X」，用户看不到「还剩多少」，
-            也没法确认 WebView 那部分到底有没有降下来。
-
-            WebView 的 HTTP 缓存是在 UI 线程异步清的，紧跟着读会读到旧数字。
-            所以 0.4s 先报一次（数字立刻有反馈），再在 1.2s / 2.4s 各补读一次，
-            只在**确实变小**时改写账目 —— 不掐一个固定时刻去猜。
-          */
-          function settle(st) {
-            if (statsBox && statsBox.isConnected && st) statsBox.innerHTML = statsHtml(st);
-          }
-          setTimeout(function () {
-            var a1 = App && App.cacheStats ? App.cacheStats() : null;
-            settle(a1);
-            var freed = (res && res.freed) || 0;
-            if (before && a1) {
-              var delta = (before.total || 0) - (a1.total || 0);
-              if (delta > freed) freed = delta;
-            }
-            if (freed < 0) freed = 0;
-            UI.toast(freed > 0
-              ? window.I18n.t('已清除 ') + fmt(freed)
-              : window.I18n.t("没有可清理的内容了"));
-            yes.removeAttribute('data-busy');
-            yes.classList.remove('primary');
-            yes.textContent = window.I18n.t('完成');
-            yes.onclick = function () { UI.closeSheet(); };
-            if (no) {
-              /* 清完之后「取消」已经没有意义（再点也是关掉），留一个明确的关闭口 */
-              no.classList.remove('disabled');
-              no.textContent = window.I18n.t('关闭');
-              no.onclick = function () { UI.closeSheet(); };
-            }
-            var last = a1 ? (a1.total || 0) : -1;
-            [800, 1200].forEach(function (d) {
-              setTimeout(function () {
-                var a = App && App.cacheStats ? App.cacheStats() : null;
-                if (!a) return;
-                if (last < 0 || (a.total || 0) < last) { last = a.total || 0; settle(a); }
-              }, d);
-            });
-          }, 400);
-        };
-      }
-    });
+    try { window.App.clearAllData(); } catch (e) { }
+    UI.toast(window.I18n.t('已清理'));
+    if (btn) setTimeout(function () { btn.removeAttribute('data-busy'); }, 1200);
   }
 
   /**
@@ -2661,7 +2529,7 @@
         setItem('typography', L('settings.codeFont'), (s.codeFont || 13) + 'px', 'font') +
         setItem('download', window.I18n.t('下载保存位置'), dlDirText(), 'dldir') +
         setItem('device-desktop', window.I18n.t('当前形态'), window.App.deviceSummary(), 'device') +
-        setItem('home', L('settings.startTab'), { home: L('settings.startTab.home'), explore: L('settings.startTab.explore'), profile: L('settings.startTab.profile') }[s.startTab], 'start') +
+        setItem('home', L('settings.startTab'), { home: L('settings.startTab.home'), explore: L('settings.startTab.explore'), search: L('settings.startTab.search'), profile: L('settings.startTab.profile') }[s.startTab], 'start') +
         /* 检测通知周期：有未读时顶栏才挂那颗铃铛，问多久问一次由这一项决定 */
         setItem('bell', window.I18n.t('检测通知周期'),
           (function () {
@@ -2740,8 +2608,10 @@
           if (k === 'start') UI.choose(L('settings.startTab'), [
             { key: 'home', label: L('settings.startTab.home'), icon: 'home' },
             { key: 'explore', label: L('settings.startTab.explore'), icon: 'telescope' },
+            { key: 'search', label: L('settings.startTab.search'), icon: 'search' },
             { key: 'profile', label: L('settings.startTab.profile'), icon: 'person' }
-          ], s.startTab, function (v) { window.Store.set('startTab', v); window.Router.reload(); });
+          ], s.startTab, function (v) { window.Store.set('startTab', v); window.Router.reload(); },
+            null, { search: true });
           if (k === 'notifpoll') return window.App.notifPollSheet();
           if (k === 'lang') { if (window.I18n && window.I18n.chooseSheet) return window.I18n.chooseSheet(); return UI.toast(window.I18n.t('当前版本不支持')); }
           if (k === 'trmgr') {

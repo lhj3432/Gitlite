@@ -132,7 +132,6 @@
       try { if (window.GhTranslator && window.GhTranslator.clearCache) window.GhTranslator.clearCache(); } catch (e) { }
 
       /* 3) localStorage 里白名单之外的键 */
-      var dropped = 0;
       try {
         var rm = [];
         for (var i = 0; i < localStorage.length; i++) {
@@ -141,14 +140,13 @@
           rm.push(k);
         }
         rm.forEach(function (k) {
-          try { localStorage.removeItem(k); dropped++; } catch (e) { }
+          try { localStorage.removeItem(k); } catch (e) { }
         });
       } catch (e) { }
 
       /* 4) 原生侧：hub_prefs 白名单外全删 + WebView 缓存
             + cacheDir + APK 中转副本 + 下载残骸（见 JsBridge.clearCacheDeep） */
       var nb = window.NativeBridge;
-      var freed = 0;
       if (nb) {
         try {
           if (typeof nb.prunePrefs === 'function') {
@@ -156,34 +154,12 @@
           }
         } catch (e) { }
         try {
-          if (typeof nb.clearCacheDeep === 'function') freed = +nb.clearCacheDeep() || 0;
+          if (typeof nb.clearCacheDeep === 'function') nb.clearCacheDeep();
           else if (typeof nb.clearCache === 'function') { nb.clearCache(); }
         } catch (e) { }
       }
-      return { dropped: dropped, freed: freed };
     },
 
-
-    /** 字节数 → 人能读的大小（清除缓存面板报账用） */
-    fmtBytes: function (n) {
-      n = +n || 0;
-      if (n >= 1073741824) return (n / 1073741824).toFixed(2) + ' GB';
-      if (n >= 1048576) return (n / 1048576).toFixed(1) + ' MB';
-      if (n >= 1024) return Math.round(n / 1024) + ' KB';
-      return n + ' B';
-    },
-
-    /**
-     * 当前各块占用。原生没这两个接口时返回 null，界面就退回旧文案 ——
-     * 不给一个「0 B」的假数字，那比不显示更糟。
-     */
-    cacheStats: function () {
-      var nb = window.NativeBridge;
-      if (!nb || typeof nb.cacheStats !== 'function') return null;
-      var o = null;
-      try { o = JSON.parse(nb.cacheStats() || '{}'); } catch (e) { return null; }
-      return (o && typeof o.total === 'number') ? o : null;
-    },
 
     /* v1.2.20 —— 代码字号：统一写进根节点的 CSS 变量。
        以前只有 page-repo.js 的 paintCode / 编辑器读 Store，README 代码块、
@@ -2288,7 +2264,7 @@
       var hash = location.hash;
       if (!hash || hash === '#' || hash === '#/') {
         var startTab = window.Store.get('startTab') || 'home';
-        var map = { home: '/', explore: '/explore', profile: '/profile' };
+        var map = { home: '/', explore: '/explore', search: '/search', profile: '/profile' };
         /* map[startTab] 必须判一下：底栏删掉「通知」之后，老用户存着的
            startTab='notifications' 已经不在表里，不判就会 replace 成 '#undefined'。 */
         if (startTab !== 'home' && map[startTab] && window.Session.isLogin) location.replace('#' + map[startTab]);

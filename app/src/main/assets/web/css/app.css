@@ -711,6 +711,29 @@ svg { display: block; }
 .opt-pk-num { min-width: 3em; text-align: right; font-variant-numeric: tabular-nums; }
 /* Gist 行右侧是「N 个文件 · 5 天前」，文字本来就长，不再定宽 */
 .opt-pk-num-gist { min-width: 0; }
+/*
+  首页 →「选择」面板：顶上那一块（搜索框 + 仓库/Gist 切换 + 一句说明）固定，
+  下面几百条 Star 自己滚。
+
+  这里不用 position: sticky —— .sheet-body 带着 -webkit-overflow-scrolling: touch，
+  安卓 WebView 上 sticky 常常不生效，输入框还是跟着列表跑。改成两段式：
+  .pk-body（弹层 body）竖向 flex 且自己不滚，.pk-head 不参与伸缩，
+  .pk-scroll 是唯一的滚动容器。跟滚动实现无关，必然钉住。
+*/
+.sheet-body.pk-body {
+  display: flex; flex-direction: column;
+  overflow: hidden;                 /* 滚动交给 .pk-scroll，body 只负责分高度 */
+}
+.pk-head { flex: none; margin: 0 0 8px; }
+.pk-scroll {
+  flex: 1 1 auto; min-height: 0;    /* min-height:0 才允许它比内容矮，否则撑破 body */
+  overflow-y: auto; -webkit-overflow-scrolling: touch;
+  /* 列表贴边滚：body 左右那 16px 内边距在滚动区里补回来，
+     行与行的分隔线也就跟着到底了 */
+  margin: 0 -16px; padding: 0 16px;
+}
+.pk-head-tabs { margin: 10px 0 8px; }
+.pk-head-hint { margin: 0; }
 .opt.on { font-weight: 600; }
 
 /* ============ 图片查看 ============ */
