@@ -321,6 +321,10 @@ WebView 桥接与签名/指纹读取。请求层做了这些事：
 - **选文件**：`ACTION_OPEN_DOCUMENT` + `CATEGORY_OPENABLE`，先不点名交给系统、抛异常再逐个点名
   `com.google.android.documentsui` / `com.android.documentsui`，最后 `ACTION_GET_CONTENT`；
   不用 `resolveActivity()` 预检 —— Android 11+ 的包可见性会让它恒返回 null
+- **下载通道**：出厂不内置任何镜像，默认直连 GitHub。自建通道的拼法是「前缀 + 原始下载地址」，
+  所以前缀要能代理文件并保留下载路径，以 `/` 结尾（例：`https://gh.example.com/`）；
+  填错只会白等一轮超时然后落回直连，不会让下载失败。走镜像时一律不带 `Authorization`
+  —— 代理是第三方，令牌不能交给它
 
 ---
 
