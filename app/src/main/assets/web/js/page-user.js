@@ -1148,83 +1148,209 @@
   };
 
   /* ------------------------------------------------------------------
-   * Gist 的写操作：新建 / 编辑 / 删除
+   * 大文件补齐：单个文件超过 1MB 时，REST 不返回正文
    *
-   * 一个 Gist 就是「一串文件名 → 一堆文本」的 Map，没有 Issue 那种实体：
-   * 新建 POST /gists，改内容 PATCH /gists/:id，两者 body 长得一模一样。
-   * 改名稍微绕一点：在新名字的对象里塞 filename 字段指向旧名字，
-   * GitHub 才认得出「这是重命名」而不是「新建一个 + 留一个空的」。
+   * 那种文件回来长这样：{ content: "", truncated: true, raw_url: "https://…" }。
+   * 详情页与编辑器以前直接读 content，于是大文件永远是一块空白；
+   * 更糟的是在编辑器里改一下保存，会把服务端原有的内容覆盖成空。
+   * raw_url 是绝对地址（gist.githubusercontent.com），buildUrl 对 ^https?: 原样放行，
+   * 所以直接用现成的 API.text 取纯文本，不必另开一条传输通道。
+   * 只补被截断的那几个：其余文件本来就有正文，不重复请求。
+   * ------------------------------------------------------------------ */
+  function fillGistFiles(g) {
+    var files = (g && g.files) || {};
+    var need = Object.keys(files).filter(function (n) { return files[n] && files[n].truncated; });
+    if (!need.length) return Promise.resolve(g);
+    return Promise.all(need.map(function (n) {
+      var f = files[n];
+      if (!f.raw_url) return null;
+      return window.API.text(f.raw_url, 'text/plain').then(function (txt) {
+        if (typeof txt !== 'string') return;
+        f.content = txt;
+        f.truncated = false;
+      }).catch(function () { /* 单个文件取不到，不该拖垮整页 */ });
+    })).then(function () { return g; });
+  }
+
+  /* ------------------------------------------------------------------
+   * Gist 编辑器（新建 / 编辑共用，支持多文件）
+   *
+   * PATCH /gists/:id 的 files 语义与网页端一致：
+   *   新增文件   { "a.py": { content } }
+   *   改内容     { "a.py": { content } }                   同名覆盖
+   *   改名       { "b.py": { filename: "a.py", content } }  新键里指回旧名
+   *   删除文件   { "a.py": null }                           必须置 null；
+   *              写成空串是「清空内容」，文件本身还在
+   *   没动过的文件整段省略，服务端保留原样。
+   * 老版本只有「一个文件名 + 一个内容框」：多文件 Gist 只改得动第一个，
+   * 删除文件这条路根本没有，改名还得靠「新建一个 + 指回旧名」。
    * ------------------------------------------------------------------ */
   function gistEditor(opt) {
     opt = opt || {};
     var isNew = !opt.id;
     var root = document.getElementById('sheet-root');
-    var originalName = opt.filename || 'snippet.txt';
+    /* rows 是编辑中的每一行。orig = 它在服务端的原名（新建时为 null），
+       origContent 用来判断内容到底改没改 —— 没改的文件不往 PATCH 里塞。 */
+    var rows = [];
+    var seed = (opt.files && opt.files.length) ? opt.files : [{ name: '', content: '' }];
+    seed.forEach(function (f) {
+      rows.push({
+        orig: isNew ? null : (f.name || ''),
+        name: f.name || '',
+        content: f.content || '',
+        origContent: f.content || '',
+        broken: !!f.truncated
+      });
+    });
+    var del = [];
+
+    function fileBlock(r, i) {
+      return '<div class="gfile" data-r="' + i + '">' +
+        '<div class="section-title" style="padding-top:12px">' + window.icon('file-code', 14) + ' ' +
+        window.tf('文件 {n}', { n: i + 1 }) +
+        (rows.length > 1 ? '<button class="btn danger sm" style="margin-left:auto" data-rm="' + i + '">' + window.I18n.t('删除') + '</button>' : '') +
+        '</div>' +
+        '<div class="field"><label>' + window.I18n.t('文件名') + '</label>' +
+        UI.input({ id: 'gfn' + i, mono: 1, value: r.name, placeholder: 'main.py', attrs: 'spellcheck="false"' }) +
+        (r.broken
+          ? '<div class="hint" style="color:var(--danger)">' + window.I18n.t('这个文件超过 1MB，内容没能取到；不动它就会原样保留在服务端。') + '</div>'
+          : '<div class="hint">' + window.I18n.t('带扩展名才能让 GitHub 认出语言、给出高亮，例如 main.py、app.js。') + '</div>') +
+        '</div>' +
+        '<div class="field"><label>' + window.I18n.t('内容') + '</label>' +
+        '<textarea class="textarea" style="min-height:220px" spellcheck="false" autocomplete="off" autocapitalize="off" autocorrect="off" placeholder="' +
+        window.I18n.t('把代码贴在这里') + '">' + U.esc(r.content) + '</textarea></div></div>';
+    }
 
     var body =
-      '<div class="field"><label>描述</label>' +
-      UI.input({ id: 'gd', value: opt.description || '', placeholder: '一句话说明这段代码是干什么的' }) + '</div>' +
-      '<div class="field"><label>可见性</label>' +
-      UI.seg('gpseg', [{ key: '0', label: window.I18n.t('私密') }, { key: '1', label: window.I18n.t('公开') }], opt.public === false ? '0' : '1') +
-      '<div class="hint">私密 Gist 不会出现在搜索里，但拿到链接的人依然能打开 —— 它不等于安全。</div></div>' +
-      '<div class="field"><label>文件名</label>' +
-      UI.input({ id: 'gn', mono: 1, value: originalName, attrs: 'spellcheck="false"' }) +
-      '<div class="hint">带扩展名才能让 GitHub 认出语言、给出高亮，例如 main.py、app.js。</div></div>' +
-      '<div class="field"><label>内容</label>' +
-      '<textarea class="textarea" id="gc2" style="min-height:280px" spellcheck="false" autocomplete="off" autocapitalize="off" autocorrect="off" placeholder="' + window.I18n.t("把代码贴在这里") + '">' +
-      U.esc(opt.content || '') + '</textarea></div>';
+      '<div class="field"><label>' + window.I18n.t('描述') + '</label>' +
+      UI.input({ id: 'gd', value: opt.description || '', placeholder: window.I18n.t('一句话说明这段代码是干什么的') }) + '</div>' +
+      '<div class="field"><label>' + window.I18n.t('可见性') + '</label>' +
+      (isNew
+        ? UI.seg('gpseg', [{ key: '0', label: window.I18n.t('私密') }, { key: '1', label: window.I18n.t('公开') }], opt.public === false ? '0' : '1') +
+          '<div class="hint">' + window.I18n.t('私密 Gist 不会出现在搜索里，但拿到链接的人依然能打开 —— 它不等于安全。') + '</div>'
+        : '<div class="rowflex" style="gap:8px"><span class="chip">' + (opt.public === false ? window.I18n.t('私密') : window.I18n.t('公开')) + '</span>' +
+          '<span class="muted" style="font-size:12px">' + window.I18n.t('创建后不能改（GitHub 不支持，网页端也一样）') + '</span></div>') +
+      '</div>' +
+      '<div id="gfiles"></div>' +
+      '<button class="btn block" id="gadd" style="margin-top:10px">' + window.icon('plus', 14) + ' ' + window.I18n.t('添加文件') + '</button>';
 
     UI.sheet({
-      title: isNew ? window.I18n.t("新建 Gist") : window.I18n.t("编辑 Gist"), full: true, body: body,
+      title: isNew ? window.I18n.t('新建 Gist') : window.I18n.t('编辑 Gist'), full: true, body: body,
       foot: UI.sheetFoot({
-        extra: isNew ? '' : '<button class="btn danger" data-del>删除</button>',
+        extra: isNew ? '' : '<button class="btn danger" data-del>' + window.I18n.t('删除') + '</button>',
         ok: isNew ? window.I18n.t('创建') : window.I18n.t('保存')
       }),
       onMount: function () {
+        var box = root.querySelector('#gfiles');
         var pub = opt.public !== false;
-        UI.$$('#gpseg button', root).forEach(function (b) {
+        var segs = UI.$$('#gpseg button', root);
+        segs.forEach(function (b) {
           b.onclick = function () {
             pub = b.getAttribute('data-v') === '1';
-            UI.$$('#gpseg button', root).forEach(function (x) { x.classList.remove('active'); });
+            segs.forEach(function (x) { x.classList.remove('active'); });
             b.classList.add('active');
           };
         });
+
+        /* DOM 是真源：每次增删文件前先把输入框里的字收回 rows，
+           否则重画一遍文件列表就把用户刚敲的内容丢了。 */
+        function collect() {
+          UI.$$('.gfile', box).forEach(function (el, i) {
+            var r = rows[i];
+            if (!r) return;
+            var inp = el.querySelector('input');
+            var ta = el.querySelector('textarea');
+            if (inp) r.name = inp.value;
+            if (ta) r.content = ta.value;
+          });
+        }
+
+        function paint() {
+          box.innerHTML = rows.map(fileBlock).join('');
+          UI.$$('[data-rm]', box).forEach(function (b) {
+            b.onclick = function () {
+              collect();
+              var i = Number(b.getAttribute('data-rm'));
+              var r = rows[i];
+              if (!r || rows.length <= 1) return;
+              if (!r.orig) { rows.splice(i, 1); paint(); return; }
+              UI.confirm(window.I18n.t('删除文件'),
+                window.tf('保存后 {name} 会从这个 Gist 里删掉。', { name: r.orig }),
+                window.I18n.t('删除'), true).then(function (ok) {
+                if (!ok) return;
+                del.push(r.orig);
+                rows.splice(i, 1);
+                paint();
+              });
+            };
+          });
+        }
+        paint();
+
+        root.querySelector('#gadd').onclick = function () {
+          collect();
+          rows.push({ orig: null, name: '', content: '', origContent: '', broken: false });
+          paint();
+          var tas = UI.$$('.gfile textarea', box);
+          if (tas.length) { try { tas[tas.length - 1].focus(); } catch (e) { } }
+        };
 
         root.querySelector('[data-no]').onclick = function () { UI.closeSheet(); };
         var db = root.querySelector('[data-del]');
         if (db) db.onclick = function () { UI.closeSheet(); deleteGist(opt.id); };
 
         root.querySelector('[data-yes]').onclick = function () {
+          collect();
           var desc = root.querySelector('#gd').value.trim();
-          var name = root.querySelector('#gn').value.trim().replace(/^\/+/, '');
-          var text = root.querySelector('#gc2').value;
-          if (!name) return UI.toast(window.I18n.t("请填文件名"));
-          if (!text.trim()) return UI.toast(window.I18n.t("内容不能为空"));
-
-          var files = {};
-          // 改名要靠 filename 字段指回旧名字，否则旧文件会变成空的留在那里
-          if (!isNew && name !== originalName) files[originalName] = { filename: name, content: text };
-          else files[name] = { content: text };
+          var files = {}, seen = {}, kept = 0;
+          for (var i = 0; i < rows.length; i++) {
+            var r = rows[i];
+            var name = String(r.name || '').trim().replace(/^\/+/, '');
+            if (!name) return UI.toast(window.I18n.t('请填文件名'));
+            if (seen[name]) return UI.toast(window.tf('文件名重复：{name}', { name: name }));
+            seen[name] = 1;
+            var renamed = !!(r.orig && name !== r.orig);
+            var touched = r.content !== r.origContent || renamed;
+            /* 正文没取到的文件又没动过：不发空串，否则等于把服务端内容清空 */
+            if (r.broken && !touched) { kept++; continue; }
+            if (isNew || !r.orig) { files[name] = { content: r.content }; continue; }
+            if (!renamed) {
+              if (r.content !== r.origContent) files[r.orig] = { content: r.content };
+            } else {
+              files[name] = { filename: r.orig, content: r.content };
+            }
+          }
+          del.forEach(function (n) { files[n] = null; });
+          var fileChanged = Object.keys(files).length > 0;
+          if (!isNew && !fileChanged && desc === String(opt.description || '').trim()) {
+            return UI.toast(kept ? window.I18n.t('没有可保存的改动') : window.I18n.t('没有任何改动'));
+          }
+          var payload = { description: desc };
+          if (fileChanged) payload.files = files;
+          /* public 只在新建时有效：PATCH 不接受这个字段，可见性创建后不能改 */
+          if (isNew) payload['public'] = pub;
 
           UI.loading(true);
-          var payload = { description: desc, files: files };
-          // public 只在新建时有效：改一个已公开的 Gist 不会被这份请求变私密
-          if (isNew) payload['public'] = pub;
           var call = isNew
             ? window.API.post('/gists', payload)
             : window.API.patch('/gists/' + opt.id, payload);
-          call.then(function (r) {
+          call.then(function (res) {
             UI.loading(false);
             UI.closeSheet();
-            UI.toast(isNew ? window.I18n.t("Gist 已创建") : window.I18n.t('已保存'));
+            UI.toast(isNew ? window.I18n.t('Gist 已创建') : window.I18n.t('已保存'));
+            /* 列表与详情都有 30 秒缓存，刚改完必须作废，否则点回去还是旧的 */
+            try { window.API.clearCache('/gists'); } catch (e) { }
             if (isNew) {
-              var g = r && r.data;
+              var g = res && res.data;
               if (g && g.id) window.Router.go('/gist/' + g.id);
               else window.Router.reload();
-            } else window.Router.reload();
+            } else {
+              window.Router.reload();
+            }
           }).catch(function (e) {
             UI.loading(false);
-            UI.toast((isNew ? window.I18n.t('创建失败：') : window.I18n.t('保存失败：')) + (e.status === 422 ? window.I18n.t("内容不合法，请检查文件名") : e.message));
+            UI.toast((isNew ? window.I18n.t('创建失败：') : window.I18n.t('保存失败：')) +
+              (e.status === 422 ? window.I18n.t('内容不合法，请检查文件名') : e.message));
           });
         };
       }
@@ -1236,20 +1362,19 @@
     gistEditor({});
   }
 
-  /** 从单篇 Gist 详情进入编辑；只有单个文件时才好套进编辑器，多文件的 Gist 走网页端 */
+  /** 从详情 / 菜单进入编辑：所有文件一起进编辑器，多文件不再砍成一个 */
   function editGist(g) {
     var files = g.files || {};
     var names = Object.keys(files);
-    if (!names.length) return UI.toast(window.I18n.t("这个 Gist 没有文件"));
-    if (names.length > 1) {
-      return UI.confirm(window.I18n.t("多文件 Gist"),
-        window.I18n.t("这个 Gist 里有 ") + names.length + window.I18n.t(" 个文件（") + names.join('、') + '）。\n\n' +
-        window.I18n.t("App 里的编辑器一次改一个文件，多文件的编辑建议在网页端进行。要编辑第一个文件 ") + names[0] + window.I18n.t(" 吗？"),
-        window.I18n.t('编辑 ') + names[0]).then(function (ok) {
-        if (ok) gistEditor({ id: g.id, filename: names[0], content: files[names[0]].content, description: g.description, public: g.public });
-      });
-    }
-    gistEditor({ id: g.id, filename: names[0], content: files[names[0]].content, description: g.description, public: g.public });
+    if (!names.length) return UI.toast(window.I18n.t('这个 Gist 没有文件'));
+    gistEditor({
+      id: g.id,
+      description: g.description,
+      public: g.public,
+      files: names.map(function (n) {
+        return { name: n, content: files[n].content || '', truncated: !!files[n].truncated };
+      })
+    });
   }
 
   function deleteGist(id) {
@@ -1305,20 +1430,24 @@
 
   /** 编辑某个 Gist：列表项里没有文件正文，先拉一份完整的再进编辑器 */
   function editGistById(id, hint) {
-    /* 详情页手上已经有完整内容（含每个文件的正文），不用再拉一次 */
+    /* 详情页手上已经有完整内容就直接用；但大文件可能是 truncated 的，
+       那必须在打开编辑器之前补齐 —— 否则编辑框里是空的，一保存就把服务端内容抹掉。 */
     if (hint && hint.files) {
-      var hn = Object.keys(hint.files);
-      if (hn.length && hint.files[hn[0]] && hint.files[hn[0]].content != null) {
+      var hs = Object.keys(hint.files);
+      if (hs.length && hs.every(function (n) {
+        var f = hint.files[n];
+        return f && f.content != null && !f.truncated;
+      })) {
         return editGist(hint);
       }
     }
     window.API.get('/gists/' + id, null, { cache: 0 }).then(function (r) {
-      /* API.get 回的是 { data, status, headers } 这层信封，不是 Gist 本身。
-         以前直接把信封递给 editGist，g.files 当然是 undefined ——
-         于是「编辑」永远弹「这个 Gist 没有文件」。这里取 .data。 */
+      /* API.get 回的是 { data, status, headers } 这层信封，不是 Gist 本身 */
       var g = r && r.data;
       if (!g || !g.id) throw new Error(window.I18n.t('返回内容为空'));
-      editGist(g);
+      return fillGistFiles(g);
+    }).then(function (g) {
+      if (g) editGist(g);
     }).catch(function (e) { UI.toast(window.I18n.t('读取 Gist 失败：') + e.message); });
   }
 
@@ -1353,14 +1482,19 @@
       if (mine) {
         items.push({ icon: 'pencil', label: window.I18n.t('编辑'), key: 'edit' });
         items.push({ icon: 'trash', label: window.I18n.t('删除'), key: 'del' });
-        items.push('-');
+      } else {
+        items.push({ icon: 'repo-forked', label: window.I18n.t('Fork 到我的 Gist'), key: 'fork' });
       }
+      items.push({ icon: 'history', label: window.I18n.t('修订历史'), key: 'rev' });
+      items.push('-');
       items = items.concat([
         {
           icon: starred ? 'star-fill' : 'star',
           label: starred ? window.I18n.t('取消 Star') : window.I18n.t('Star'),
           key: 'star'
         },
+        { icon: 'download', label: window.I18n.t('下载 ZIP'), key: 'zip' },
+        { icon: 'code', label: window.I18n.t('复制嵌入代码'), key: 'embed' },
         { icon: 'copy', label: window.I18n.t('克隆地址'), key: 'clone' },
         { icon: 'file-code', label: window.I18n.t('复制直链'), key: 'raw' },
         { icon: 'link-external', label: window.I18n.t('在浏览器打开'), key: 'web' },
@@ -1370,7 +1504,11 @@
         if (!k) return;
         if (k === 'edit') return editGistById(g.id, g);
         if (k === 'del') return deleteGist(g.id);
+        if (k === 'fork') return gistFork(g);
+        if (k === 'rev') return gistRevisions(g);
         if (k === 'star') return toggleGistStar(g.id, starred);
+        if (k === 'zip') return gistZip(g);
+        if (k === 'embed') return gistEmbed(g);
         if (k === 'clone') return UI.copy(g.git_pull_url || ('https://gist.github.com/' + g.id), window.I18n.t('已复制'));
         if (k === 'raw') return copyGistRaw(g);
         if (k === 'web') return window.openWeb(g.html_url || ('https://gist.github.com/' + g.id));
@@ -1382,21 +1520,183 @@
     });
   }
 
+  /* ------------------------------------------------------------------
+   * Fork / 下载 ZIP / 嵌入代码
+   *
+   * 三件事网页端都有，App 里以前一件都没有，只能「在浏览器打开」绕过去。
+   * 三者都没有现成的好接口：
+   *   Fork     → POST /gists/:id/forks（201，返回的是新那份 Gist 自身）
+   *   ZIP      → 没有 REST，只有 gist.github.com/:id/download 这个直链
+   *   嵌入代码 → 固定格式的 <script src="…/:user/:id.js">，自己拼
+   * ------------------------------------------------------------------ */
+  function gistFork(g) {
+    if (!window.Session.isLogin) return UI.toast(window.I18n.t('请先登录'));
+    UI.loading(true);
+    window.API.post('/gists/' + g.id + '/forks', {}).then(function (r) {
+      UI.loading(false);
+      try { window.API.clearCache('/gists'); } catch (e) { }
+      var n = r && r.data;
+      UI.toast(window.I18n.t('已 Fork 到你的 Gist'));
+      if (n && n.id) window.Router.go('/gist/' + n.id);
+    }).catch(function (e) {
+      UI.loading(false);
+      UI.toast(window.I18n.t('Fork 失败：') + e.message);
+    });
+  }
+
+  function gistZip(g) {
+    var owner = (g.owner && g.owner.login) || 'gist';
+    var name = (owner + '-' + String(g.id).substring(0, 8) + '.zip').replace(/[^\w.-]/g, '_');
+    var hdrs = {};
+    if (window.Session.token) hdrs['Authorization'] = 'Bearer ' + window.Session.token;
+    window.API.downloadFile('https://gist.github.com/' + g.id + '/download', name,
+      { headers: hdrs, category: 'gist' });
+  }
+
+  function gistEmbed(g) {
+    var owner = (g.owner && g.owner.login) || '';
+    var src = 'https://gist.github.com/' + (owner ? owner + '/' : '') + g.id + '.js';
+    UI.copy('<script src="' + src + '"></' + 'script>', window.I18n.t('已复制嵌入代码'));
+  }
+
+  /* ------------------------------------------------------------------
+   * 修订历史：只列版本 + 看某一版的全文（不做逐行对比）
+   *
+   * GitHub 没有 gist 的 diff 接口：/gists/:id/commits 给的是版本列表
+   * （version、committed_at、change_status 的增删行数），单版正文要从
+   * /gists/:id/:sha 再取一次。所以这里就是「列表 → 某一版全文」两级。
+   * ------------------------------------------------------------------ */
+  function gistRevisions(g) {
+    var root = document.getElementById('sheet-root');
+    UI.sheet({
+      title: window.I18n.t('修订历史'),
+      body: '<div id="rv"><div class="spinner"></div></div>',
+      onMount: function () {
+        window.API.get('/gists/' + g.id + '/commits', { per_page: 30 }).then(function (r) {
+          var box = root.querySelector('#rv');
+          if (!box) return;
+          var list = r.data || [];
+          if (!list.length) {
+            box.innerHTML = UI.empty('history', window.I18n.t('暂无修订记录'), '');
+            return;
+          }
+          box.innerHTML = '<div class="list">' + list.map(function (c) {
+            var cs = c.change_status || {};
+            var meta = (c.committed_at ? U.timeAgo(c.committed_at) : '');
+            if (cs.total) meta += ' · +' + (cs.additions || 0) + ' −' + (cs.deletions || 0);
+            return '<button class="list-row" data-sha="' + U.esc(c.version || '') + '">' +
+              window.icon('history', 16) +
+              '<span class="row-main"><span class="row-title mono">' + U.esc(String(c.version || '').substring(0, 7)) + '</span>' +
+              '<span class="row-desc">' + U.esc(meta) + '</span></span>' +
+              window.icon('chevron-right', 16) + '</button>';
+          }).join('') + '</div>';
+          UI.$$('[data-sha]', box).forEach(function (b) {
+            b.onclick = function () { gistRevisionView(g, b.getAttribute('data-sha')); };
+          });
+        }).catch(function (e) {
+          var box = root.querySelector('#rv');
+          if (box) box.innerHTML = UI.errorBox(e);
+        });
+      }
+    });
+  }
+
+  /** 看某一版：/gists/:id/:sha 返回那一刻的完整 Gist（含每个文件正文） */
+  function gistRevisionView(g, sha) {
+    if (!sha) return;
+    var root = document.getElementById('sheet-root');
+    UI.sheet({
+      title: window.tf('版本 {sha}', { sha: String(sha).substring(0, 7) }),
+      full: true,
+      body: '<div id="rvb"><div class="spinner"></div></div>',
+      onMount: function () {
+        window.API.get('/gists/' + g.id + '/' + sha).then(function (r) {
+          var v = r && r.data;
+          if (!v || !v.files) throw new Error(window.I18n.t('这一版没有内容'));
+          return fillGistFiles(v).then(function () {
+            var box = root.querySelector('#rvb');
+            if (!box) return;
+            var files = v.files, names = Object.keys(files);
+            box.innerHTML =
+              (v.description ? '<div class="muted" style="margin-bottom:8px">' + U.esc(v.description) + '</div>' : '') +
+              names.map(function (n) {
+                return '<div class="section-title" style="padding-top:12px">' + window.icon('file-code', 14) + ' ' + U.esc(n) +
+                  '<button class="btn sm" style="margin-left:auto" data-cp="' + U.esc(n) + '">' + window.I18n.t('复制') + '</button></div>' +
+                  '<div class="code-wrap"><pre style="font-size:var(--code-font, 13px)"></pre></div>';
+              }).join('');
+            var pres = UI.$$('pre', box);
+            names.forEach(function (n, i) {
+              var f = files[n] || {};
+              var pre = pres[i];
+              if (!pre) return;
+              try {
+                pre.innerHTML = window.hljs
+                  ? hljs.highlightAuto(f.content || '', [f.language ? f.language.toLowerCase() : '']).value
+                  : U.esc(f.content || '');
+              } catch (e) { pre.textContent = f.content || ''; }
+            });
+            UI.$$('[data-cp]', box).forEach(function (b) {
+              b.onclick = function () {
+                var f = files[b.getAttribute('data-cp')] || {};
+                UI.copy(f.content || '', window.I18n.t('已复制'));
+              };
+            });
+          });
+        }).catch(function (e) {
+          var box = root.querySelector('#rvb');
+          if (box) box.innerHTML = UI.errorBox(e);
+        });
+      }
+    });
+  }
+
+  /** 给 Gist 写评论：POST /gists/:id/comments（以前详情页只读，写不了） */
+  function gistComment(id) {
+    if (!window.Session.isLogin) return UI.toast(window.I18n.t('请先登录'));
+    var root = document.getElementById('sheet-root');
+    UI.sheet({
+      title: window.I18n.t('发表评论'),
+      body: '<textarea class="textarea" id="gcm" style="min-height:160px" placeholder="' +
+        window.I18n.t('支持 Markdown') + '"></textarea>',
+      foot: UI.sheetFoot({ ok: window.I18n.t('提交评论') }),
+      onMount: function () {
+        var ta = root.querySelector('#gcm');
+        setTimeout(function () { try { ta.focus(); } catch (e) { } }, 150);
+        root.querySelector('[data-no]').onclick = function () { UI.closeSheet(); };
+        root.querySelector('[data-yes]').onclick = function () {
+          var v = ta.value.trim();
+          if (!v) return UI.toast(window.I18n.t('请输入内容'));
+          UI.loading(true);
+          window.API.post('/gists/' + id + '/comments', { body: v }).then(function () {
+            UI.loading(false);
+            UI.closeSheet();
+            UI.toast(window.I18n.t('评论已发布'));
+            /* 详情与评论列表都有缓存，评论数变了要一起作废 */
+            try { window.API.clearCache('/gists/' + id); } catch (e) { }
+            window.Router.reload();
+          }).catch(function (e) {
+            UI.loading(false);
+            UI.toast(window.I18n.t('发布失败：') + e.message);
+          });
+        };
+      }
+    });
+  }
+
   function gistList(ep, box, panel) {
     UI.listState(box).loading(4);
     var cached = [];
-    return window.API.get(ep, { per_page: 100 }, { cache: 30000 }).then(function (r) {
-      var list = r.data || [];
-      cached = list;
-      box.innerHTML = list.length ? '<div class="list">' + list.map(function (g, gi) {
+    function paint() {
+      box.innerHTML = cached.length ? '<div class="list">' + cached.map(function (g, gi) {
         var files = Object.keys(g.files || {});
         /* data-q：这一行能被搜到的全部文字（描述 + 每个文件名），筛选时只比对它 */
         var hay = ((g.description || '') + ' ' + files.join(' ')).toLowerCase();
-        return '<button class="list-row" data-go="/gist/' + U.esc(g.id) + '" data-gi="' + gi + '" data-q="' + U.esc(hay) + '">' + UI.avatar(g.owner ? g.owner.login : 'ghost', g.owner ? g.owner.avatar_url : '', 32) +
+        return '<button class="list-row" data-go="/gist/' + U.esc(g.id) + '" data-gi="' + gi + '" data-q="' + U.esc(hay) + '">' +
+          UI.avatar(g.owner ? g.owner.login : 'ghost', g.owner ? g.owner.avatar_url : '', 32) +
           '<span class="row-main"><span class="row-title mono tiny">' + U.esc(files[0] || '(空)') + '</span>' +
-          '<span class="row-desc">' + U.esc(g.description || (files.length > 1 ? files.length + window.I18n.t(' 个文件') : '无描述')) + '</span>' +
+          '<span class="row-desc">' + U.esc(g.description || (files.length > 1 ? files.length + window.I18n.t(' 个文件') : window.I18n.t('无描述'))) + '</span>' +
           '<span class="row-meta"><span>' + window.icon('comment', 12) + g.comments + '</span>' +
-          (g.public ? '<span class="chip">公开</span>' : '<span class="chip">私密</span>') +
+          (g.public ? '<span class="chip">' + window.I18n.t('公开') + '</span>' : '<span class="chip">' + window.I18n.t('私密') + '</span>') +
           '<span>' + U.timeAgo(g.updated_at) + '</span></span></span></button>';
       }).join('') + '</div>' : UI.empty('code-square', window.I18n.t("暂无 Gist"), '');
       window.bindRepoCards(box);
@@ -1413,6 +1713,16 @@
         });
       }
       if (panel) panel.filter();
+    }
+    /* 以前是 per_page:100 一把抓完：第 101 个 Gist 之后就永远不出现了。
+       现在按 100 一页翻（最多 5 页 = 500 个），每翻到一页先把已到手的那批画出来，
+       弱网下不必等所有页回来才看见内容。 */
+    return window.API.paged(ep, { per_page: 100 }, 5, { cache: 30000 }, function (all) {
+      cached = all;
+      if (document.body.contains(box)) paint();
+    }).then(function (r) {
+      cached = r.data || [];
+      if (document.body.contains(box)) paint();
     }).catch(function (e) { if (document.body.contains(box)) UI.listState(box).error(e); });
   }
 
@@ -1425,63 +1735,84 @@
       return window.API.get('/gists/' + ctx.id, null, { cache: 30000 }).then(function (r) {
         if (epoch !== window.Router.viewEpoch) return;
         var g = r.data;
-        if (!g || typeof g !== 'object') {
+        /* 必须带 id：`typeof [] === 'object'` 会把空数组放过去，后面所有字段都是 undefined */
+        if (!g || typeof g !== 'object' || !g.id) {
           host.innerHTML = UI.errorBox(new Error(window.I18n.t("Gist 内容读取失败")));
           return;
         }
-        var files = g.files || {};
-        var names = Object.keys(files);
-        host.innerHTML =
-          '<div class="detail-head">' +
-          '<div class="detail-title" style="font-size:17px">' + U.esc(g.description || names[0] || 'Gist') + '</div>' +
-          '<div class="detail-sub">' + (g.owner ? UI.avatar(g.owner.login, g.owner.avatar_url, 20) + '<a href="#/' + U.esc(g.owner.login) + '">' + U.esc(g.owner.login) + '</a>' : '<span>匿名</span>') +
-          '<span>' + U.timeAgo(g.updated_at) + '</span><span class="chip">' + (g.public ? window.I18n.t('公开') : window.I18n.t('私密')) + '</span></div></div>' +
-          names.map(function (n) {
-            var f = files[n];
-            return '<div class="section-title" style="padding-top:12px">' + window.icon('file-code', 14) + ' ' + U.esc(n) +
-              '<button class="btn sm" style="margin-left:auto" data-copy="' + U.esc(n) + '">复制</button></div>' +
-              '<div class="code-wrap"><pre style="font-size:var(--code-font, 13px)" id="f-' + U.esc(n) + '"></pre></div>';
-          }).join('') +
-          (g.comments ? '<div class="section-title">' + window.icon('comment', 14) + ' 评论（' + g.comments + '）</div><div id="gc"><div class="spinner"></div></div>' : '');
+        /* 超过 1MB 的文件正文要另取：补齐之后再画，否则那一块永远是空白 */
+        return fillGistFiles(g).then(function () {
+          if (epoch !== window.Router.viewEpoch) return;
+          var files = g.files || {};
+          var names = Object.keys(files);
+          host.innerHTML =
+            '<div class="detail-head">' +
+            '<div class="detail-title" style="font-size:17px">' + U.esc(g.description || names[0] || 'Gist') + '</div>' +
+            '<div class="detail-sub">' + (g.owner ? UI.avatar(g.owner.login, g.owner.avatar_url, 20) + '<a href="#/' + U.esc(g.owner.login) + '">' + U.esc(g.owner.login) + '</a>' : '<span>' + window.I18n.t('匿名') + '</span>') +
+            '<span>' + U.timeAgo(g.updated_at) + '</span><span class="chip">' + (g.public ? window.I18n.t('公开') : window.I18n.t('私密')) + '</span></div></div>' +
+            names.map(function (n) {
+              return '<div class="section-title" style="padding-top:12px">' + window.icon('file-code', 14) + ' ' + U.esc(n) +
+                '<button class="btn sm" style="margin-left:auto" data-copy="' + U.esc(n) + '">' + window.I18n.t('复制') + '</button></div>' +
+                '<div class="code-wrap"><pre style="font-size:var(--code-font, 13px)" id="f-' + U.esc(n) + '"></pre></div>';
+            }).join('') +
+            '<div class="section-title">' + window.icon('comment', 14) + ' ' + window.I18n.t('评论') +
+            (g.comments ? '（' + g.comments + '）' : '') +
+            (window.Session.isLogin
+              ? '<button class="btn sm" style="margin-left:auto" id="gcw">' + window.I18n.t('写评论') + '</button>' : '') +
+            '</div><div id="gc"><div class="spinner"></div></div>' +
+            '<button class="btn block" id="grev" style="margin-top:16px">' + window.icon('history', 14) + ' ' +
+            window.I18n.t('修订历史') + '</button>';
 
-        names.forEach(function (n) {
-          var f = files[n];
-          // CSS.escape 个别老 WebView 上没有：缺它整页渲染会挂，这里给个字面量兜底
-          var sel = '#f-' + ((window.CSS && window.CSS.escape) ? window.CSS.escape(n) : String(n).replace(/["\\]/g, '\\$&'));
-          var pre = UI.$(sel, host) || UI.$$('pre', host)[names.indexOf(n)];
-          if (pre) {
-            try {
-              pre.innerHTML = (window.hljs ? hljs.highlightAuto(f.content || '', [f.language ? f.language.toLowerCase() : '']).value : U.esc(f.content));
-            } catch (e) {
-     pre.textContent = f.content; }
+          names.forEach(function (n) {
+            var f = files[n];
+            // CSS.escape 个别老 WebView 上没有：缺它整页渲染会挂，这里给个字面量兜底
+            var sel = '#f-' + ((window.CSS && window.CSS.escape) ? window.CSS.escape(n) : String(n).replace(/["\\]/g, '\\$&'));
+            var pre = UI.$(sel, host) || UI.$$('pre', host)[names.indexOf(n)];
+            if (pre) {
+              try {
+                pre.innerHTML = (window.hljs ? hljs.highlightAuto(f.content || '', [f.language ? f.language.toLowerCase() : '']).value : U.esc(f.content || ''));
+              } catch (e) { pre.textContent = f.content || ''; }
+            }
+          });
+          UI.$$('[data-copy]', host).forEach(function (b) {
+            b.onclick = function () { UI.copy(files[b.getAttribute('data-copy')].content || '', window.I18n.t('已复制')); };
+          });
+
+          var cw = UI.$('#gcw', host);
+          if (cw) cw.onclick = function () { gistComment(ctx.id); };
+          var rev = UI.$('#grev', host);
+          if (rev) rev.onclick = function () { gistRevisions(g); };
+
+          var gc = UI.$('#gc', host);
+          if (!g.comments) {
+            /* 没评论也留一句说明，否则「写评论」上面空一块，看不出来是什么区 */
+            if (gc) gc.innerHTML = window.Session.isLogin
+              ? '<div class="muted" style="padding-bottom:10px">' + window.I18n.t('还没有评论') + '</div>' : '';
+          } else {
+            window.API.get('/gists/' + ctx.id + '/comments', { per_page: 100 }).then(function (cr) {
+              var box = UI.$('#gc', host); if (!box) return;
+              var cs = cr.data || [];
+              box.innerHTML = cs.length ? '<div class="list">' + cs.map(function (c) {
+                return '<div class="comment">' + UI.avatar(c.user.login, c.user.avatar_url, 32) +
+                  '<div class="bubble"><div class="bubble-head"><b>' + U.esc(c.user.login) + '</b><span class="muted">' + U.timeAgo(c.created_at) + '</span></div>' +
+                  '<div class="bubble-body md"></div></div></div>';
+              }).join('') + '</div>' : '';
+              var bodies = UI.$$('.bubble-body', box);
+              cs.forEach(function (c, i) { if (bodies[i]) window.MD.mount(bodies[i], c.body || ''); });
+            }).catch(function () { var x = UI.$('#gc', host); if (x) x.innerHTML = ''; });
           }
+          /* 菜单只有一份实现（gistMenu）：详情页右上角与列表长按走同一段代码，
+             星标状态按 /gists/starred 查出来自动切换「Star / 取消 Star」。 */
+          window.App.setActions([{
+            icon: 'kebab-horizontal',
+            onClick: function () { gistMenu(g); }
+          }]);
         });
-        UI.$$('[data-copy]', host).forEach(function (b) {
-          b.onclick = function () { UI.copy(files[b.getAttribute('data-copy')].content || '', window.I18n.t('已复制')); };
-        });
-        if (g.comments) {
-          window.API.get('/gists/' + ctx.id + '/comments', { per_page: 100 }).then(function (cr) {
-            var box = UI.$('#gc', host); if (!box) return;
-            var cs = cr.data || [];
-            box.innerHTML = cs.length ? '<div class="list">' + cs.map(function (c) {
-              return '<div class="comment">' + UI.avatar(c.user.login, c.user.avatar_url, 32) +
-                '<div class="bubble"><div class="bubble-head"><b>' + U.esc(c.user.login) + '</b><span class="muted">' + U.timeAgo(c.created_at) + '</span></div>' +
-                '<div class="bubble-body md"></div></div></div>';
-            }).join('') + '</div>' : '';
-            var bodies = UI.$$('.bubble-body', box);
-            cs.forEach(function (c, i) { if (bodies[i]) window.MD.mount(bodies[i], c.body || ''); });
-          }).catch(function () { var x = UI.$('#gc', host); if (x) x.innerHTML = ''; });
-        }
-        /* 菜单只有一份实现（gistMenu）：详情页右上角与列表长按走同一段代码，
-           星标状态按 /gists/starred 查出来自动切换「Star / 取消 Star」。 */
-        window.App.setActions([{
-          icon: 'kebab-horizontal',
-          onClick: function () { gistMenu(g); }
-        }]);
       }).catch(function (e) {
         if (epoch !== window.Router.viewEpoch) return;
         host.innerHTML = UI.errorBox(e);
       });
+
     }
   };
 
