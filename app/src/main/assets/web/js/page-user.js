@@ -1447,12 +1447,16 @@
         }
         paint();
 
+        /*
+          添加一个空文件。**不要**在这里 focus 新出来的正文框 ——
+          点「添加文件」的人下一步往往先填文件名，自动聚焦正文会把软键盘
+          顶起来，挡住刚加的那一行、也挡住下面的「创建」按钮。
+          以前末尾有 `tas[tas.length-1].focus()`，就是它唤起键盘的。
+        */
         root.querySelector('#gadd').onclick = function () {
           collect();
           rows.push({ orig: null, name: '', content: '', origContent: '', broken: false });
           paint();
-          var tas = UI.$$('.gfile textarea', box);
-          if (tas.length) { try { tas[tas.length - 1].focus(); } catch (e) { } }
         };
 
         root.querySelector('[data-no]').onclick = function () { UI.closeSheet(); };
@@ -2158,6 +2162,14 @@
         if (qb) qb.onclick = function () { quota(host); };
         var ab = UI.$('#myabout', host);
         if (ab) ab.onclick = function () { about(); };
+        /* 「切换账号」和「登录自己的令牌」这两行本来就在这一页里（见上面的
+           账号两行），绑定却一直挂在**设置页** render 的尾巴上 —— 那边的 HTML
+           早就没有这两个 id 了，于是：我的页点切换账号毫无反应（死按钮），
+           设置页那段是两个永远不执行的 if。入口在哪个页面，绑定就写在哪。 */
+        var lg = UI.$('#logout', host);
+        if (lg) lg.onclick = function () { accountSheet(); };
+        var li = UI.$('#login', host);
+        if (li) li.onclick = function () { window.Router.go('/login'); };
       };
       if (me) { paint(me); }
       /*
@@ -2352,7 +2364,10 @@
       icon: 'trash',
       body: '<div style="font-size:13px;line-height:1.6">' +
         window.I18n.t("清除接口缓存、页面缓存、译文缓存、搜索历史、图片缓存、安装包副本、下载残留与通道测速缓存。") +
-        window.I18n.t("除下面那一项勾选设置外，登录状态与所有设置都会保留。") + '</div>' +
+        window.I18n.t("登录状态、所有设置都会保留。") +
+        /* 这句是补上的：以前「清除缓存」会把 Star 收藏夹（我的 Star 里自建的列表）
+           整份删掉 —— 那份数据只存在本机，删了没法从接口拉回来。 */
+        window.I18n.t("在「我的 Star」里自建的收藏夹也会保留。") + '</div>' +
         pickOpt + detail,
       foot: UI.sheetFoot({ ok: window.I18n.t('清除') }),
       onMount: function () {
@@ -2434,40 +2449,57 @@
    * 现在收进这张面板（「数据概览」整页已删，不在此列）。
    *
    * 返回逻辑（这块唯一要小心的东西）：
-   *  · 面板本身是 UI.sheet，不写历史 —— 按返回只是 closeSheet，落回「我的」页；
-   *  · 行带 data-p，走 app.js 的全局委托 → Router.go 压一层历史；Router.render
-   *    开头会 closeAllSheets()，所以进到目标页时面板自动消失，从目标页按返回
-   *    落回「我的」页，而不是「面板又弹回来」；
-   *  · 只有「最近动态」例外：它自己也是一张面板。叠在管理面板上会让返回键多走
-   *    一层（先关动态、再关管理），所以先 close() 再开。
+   *  · 面板本身是 UI.sheet，不写历史 —— 按返回只是关面板，落回「我的」页；
+   *  · 每一行**自己**先 close() 再 Router.go：面板在换页之前就已经消失，
+   *    新页面上永远不会先闪一下旧面板。以前这行靠 app.js 里那条 document
+   *    捕获阶段的 data-p 兜底委托来导航，面板只能等 Router.render 里的
+   *    closeAllSheets 去收 —— 收是能收到，但那是「导航之后」的事，
+   *    中间隔着一次渲染，屏幕上一瞬间是新页面顶着旧面板。自己关掉就没有这段。
+   *    行上同时打 __bound 标记，让那条兜底委托跳过它们，同一次点击只走一遍。
+   *  · 「最近动态」不是路由而是另一张面板：叠在合集面板上会让返回键多走一层
+   *    （先关动态、再关合集），所以同样先 close() 再开。
+   *  · 从目标页按返回，回到的是「我的」页（合集面板不复活）。
    */
   function manageGithub(u) {
     var login = (u && u.login) || '';
-    var body =
-      '<div class="set-group">' +
-      setRow('repo', L('me.repos'), '/' + login + '?tab=repos') +
-      setRow('star', L('me.stars'), '/' + login + '?tab=stars') +
-      setRow('issue-opened', L('me.issues'), '/issues/mine') +
-      setRow('git-pull-request', L('me.prs'), '/pulls/mine') +
-      setRow('code-square', L('me.gists'), '/gists') +
-      setRow('organization', L('me.orgs'), '/' + login + '?tab=orgs') +
-      setRow('bell', L('me.notifications'), '/notifications') +
+    /* 一张表驱动：icon + 文案 + 去向。path 是站内路由；run 是要开面板的动作。
+       以前行是散着写的字符串拼接，加一项就得记得同时改 html 和 onMount。 */
+    var ROWS = [
+      { icon: 'repo', label: L('me.repos'), path: '/' + login + '?tab=repos' },
+      { icon: 'star', label: L('me.stars'), path: '/' + login + '?tab=stars' },
+      { icon: 'issue-opened', label: L('me.issues'), path: '/issues/mine' },
+      { icon: 'git-pull-request', label: L('me.prs'), path: '/pulls/mine' },
+      { icon: 'code-square', label: L('me.gists'), path: '/gists' },
+      { icon: 'organization', label: L('me.orgs'), path: '/' + login + '?tab=orgs' },
+      { icon: 'bell', label: L('me.notifications'), path: '/notifications' },
       /* 最近动态：官方 /users/{login}/events/public，公开接口、无需额外权限。
          和「通知」是一对——通知是「别人对我做了什么」，动态是「我做了什么」。 */
-      '<button class="set-row" id="myevents"><span class="ico">' + window.icon('pulse', 16) + '</span>' +
-      '<span class="k">' + window.I18n.t('最近动态') + '</span>' + window.icon('chevron-right', 16) + '</button>' +
-      '</div>';
+      {
+        icon: 'pulse', label: window.I18n.t('最近动态'), key: 'myevents',
+        run: function () { if (window.RepoTools) window.RepoTools.events(login); }
+      }
+    ];
+    var body = '<div class="set-group">' + ROWS.map(function (r) {
+      return '<button class="set-row"' + (r.key ? ' id="' + r.key + '"' : '') + (r.path ? ' data-p="' + U.esc(r.path) + '"' : '') +
+        '><span class="ico">' + window.icon(r.icon, 16) + '</span>' +
+        '<span class="k">' + U.esc(r.label) + '</span>' + window.icon('chevron-right', 16) + '</button>';
+    }).join('') + '</div>';
+
     UI.sheet({
       title: L('me.manage'),
       icon: 'repo',
       body: body,
       onMount: function (b, close) {
-        var ev = UI.$('#myevents', b);
-        if (!ev) return;
-        ev.onclick = function () {
-          close();
-          if (window.RepoTools) window.RepoTools.events(login);
-        };
+        UI.$$('.set-row', b).forEach(function (row, i) {
+          var r = ROWS[i];
+          if (!r) return;
+          row.__bound = true;   // 已自带 onclick，兜底委托不再插一手
+          row.onclick = function () {
+            close();
+            if (r.path) window.Router.go(r.path);
+            else if (r.run) r.run();
+          };
+        });
       }
     });
   }
@@ -2712,10 +2744,6 @@
           /* quota / about 两个入口已挪到「我的」页（设置按钮下方） */
         };
       });
-      var lg = UI.$('#logout', host);
-      if (lg) lg.onclick = function () { accountSheet(); };
-      var li = UI.$('#login', host);
-      if (li) li.onclick = function () { window.Router.go('/login'); };
     }
   };
 

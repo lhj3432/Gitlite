@@ -677,16 +677,33 @@ public class NotifWatchReceiver extends BroadcastReceiver {
     }
 
     /** 把 GitHub 的 reason 字段翻成中文 */
+    /**
+     * 通知原因（reason）的中文说明 —— 系统通知栏第二行用。
+     *
+     * 这份清单要跟官网的 reason 取值对齐（docs.github.com「Notification reasons」）：
+     * 以前只有 8 项，缺了 ci_activity —— 而 Actions 跑失败推过来的通知
+     * （reason=ci_activity、subject.type=CheckSuite）恰恰就是它，
+     * 于是一条「工作流挂了」的提醒在通知栏里只写着「GitHub 通知」，
+     * 看不出是代码跑挂了还是有人评论。
+     */
     private static String reasonText(String r) {
         if (r == null) return "GitHub 通知";
         if ("mention".equals(r)) return "有人提到了你";
+        if ("team_mention".equals(r)) return "你的团队被提到";
         if ("assign".equals(r)) return "有人把任务指派给你";
         if ("author".equals(r)) return "你参与的话题有更新";
         if ("comment".equals(r)) return "有人评论了你参与的内容";
         if ("review_requested".equals(r)) return "有人请你评审";
+        if ("approval_requested".equals(r)) return "有人请你批准一次部署";
         if ("state_change".equals(r)) return "状态有变化";
         if ("subscribed".equals(r)) return "你关注的仓库有动静";
-        if ("team_mention".equals(r)) return "你的团队被提到";
+        /* Actions：官方把「工作流运行」也纳入了通知范围，
+           仓库的关注方式选「全部活动」或「仅 Actions」时才会收到 */
+        if ("ci_activity".equals(r)) return "有工作流运行了";
+        if ("security_alert".equals(r)) return "仓库有安全告警";
+        if ("invitation".equals(r)) return "有人邀请你加入仓库";
+        if ("member_feature_requested".equals(r)) return "有人申请使用仓库功能";
+        if ("manual".equals(r)) return "有人订阅了这条通知";
         return "GitHub 通知";
     }
 

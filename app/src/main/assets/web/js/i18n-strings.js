@@ -1177,7 +1177,6 @@
     "正在读取…": "Loading…",
     "同时清除勾选设置": "Also clear my picks",
     "首页挑的仓库、探索页活动的分类勾选。默认保留，勾上才会重置。": "Repos picked for the home page and the activity categories you checked. Kept by default; check this to reset them.",
-    "除下面那一项勾选设置外，登录状态与所有设置都会保留。": "Except the picks option below, your login and all settings are kept.",
     "读取通知失败：": "Failed to load notifications: ",
     "读取失败：": "Failed to load: ",
     " star 了你的仓库 ": " starred your repo ",
@@ -1516,7 +1515,13 @@
     "分钟": "min",
     "填 0 表示关闭检测": "Enter 0 to turn the check off",
     "有未读通知时，顶栏会显示一颗铃铛，点它直接打开通知列表。": "When something is unread, a bell appears in the top bar; tap it to open the notification list.",
-    "请填写 0 或正整数": "Enter 0 or a positive whole number"
+    "请填写 0 或正整数": "Enter 0 or a positive whole number",
+    "讨论": "Discussions",
+    "安全告警": "Security alerts",
+    "邀请": "Invitations",
+    "读取运行详情失败，已打开 Actions 列表": "Could not load the run; opened the Actions list instead",
+    "登录状态、所有设置都会保留。": "Your login and every setting are kept.",
+    "在「我的 Star」里自建的收藏夹也会保留。": "Favourites you created under My Star are kept too."
   };
   window.I18N_STRINGS = S;
 })();

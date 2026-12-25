@@ -114,7 +114,16 @@
       if (!opts.picks) {
         this.SETTING_KEYS.forEach(function (k) { KEEP_KEYS[k] = 1; });
       }
-      var KEEP_PREFIX = ['notif_done_v1_', 'starlists_migrated_v1_'];
+      /*
+        按前缀保留的键：
+          · notif_done_v1_*  —— 「已清除」通知的记账单（丢了 = 已 Done 的
+            通知会被 all=true 全部拉回来复活）
+          · starlists_v1_*   —— **用户自己建的 Star 列表 / 收藏夹本体**。
+            它不是缓存：接口里没有这个数据，只在本地。以前漏在这张表外，
+            点一次「清除缓存」把人家整理的收藏夹整份删掉，且无法恢复。
+          · starlists_migrated_v1_* —— 上面那份数据迁移过的标记，跟它共存亡
+      */
+      var KEEP_PREFIX = ['notif_done_v1_', 'starlists_v1_', 'starlists_migrated_v1_'];
       var keepPrefix = function (k) {
         for (var i = 0; i < KEEP_PREFIX.length; i++) {
           if (k.indexOf(KEEP_PREFIX[i]) === 0) return true;

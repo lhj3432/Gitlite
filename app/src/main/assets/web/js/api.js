@@ -1147,6 +1147,15 @@
          不清的话新账号会被上个账号的结论误伤。切换时明确知道新 ID，
          直接重判即可，不需要那份兜底。 */
       try { if (window.Blocklist && window.Blocklist.forget) window.Blocklist.forget(); } catch (e) {}
+      /*
+        顶栏那颗铃铛要跟着换人。
+
+        App.startNotifPoll 只在登录流程（setToken）里被调过，而切换账号 /
+        换内置身份 / 删账号这三条路都不走 setToken —— 结果是：切过去之后
+        铃铛上的数字还是上个账号的未读数，轮询定时器也还指着旧令牌跑，
+        要等下次重启应用才对。这里补一次「换人 → 重开轮询」。
+      */
+      try { if (window.App && window.App.startNotifPoll) window.App.startNotifPoll(); } catch (e) {}
     },
 
     /** 内置令牌被证明无效时调用：真正清空，不再回落 */
@@ -1799,7 +1808,7 @@
      * 拿输出的哈希对「设置 → 关于 → 源码指纹」里显示的那串，
      * 一致就说明手上的包确实来自这份源码。
      */
-    SRC_SHA256: '5a18c9db2aa4e67798be2d4cd5ecbabc0bd4813ac90433b781fc458128a80e5b'
+    SRC_SHA256: 'b41a165e3a6c33ab18403c522257ca7603a398df241d90fa127d564f5450a0bb'
   };
 
   window.API = API;

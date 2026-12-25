@@ -962,6 +962,30 @@
     el.addEventListener('mouseleave', end);
   }
 
+  /**
+   * 通知条目按 GitHub 的 subject.type 决定图标和那行小字。
+   *
+   * 以前只认四种（议题 / PR / 发布 / 提交），其余一律画成议题图标、
+   * 第二行直接把英文原样 `CheckSuite` 打在界面上 —— Actions 跑失败
+   * 推过来的通知就长这样，点开还只会弹「暂不支持打开该类型」。
+   * 现在按官方的九种类型各给一个图标和中文名，认不出的才退回铃铛 + 只写仓库。
+   */
+  var NOTIF_TYPES = {
+    Issue: { icon: 'issue-opened', label: '议题' },
+    PullRequest: { icon: 'git-pull-request', label: '拉取请求' },
+    Discussion: { icon: 'comment-discussion', label: '讨论' },
+    Commit: { icon: 'git-commit', label: '提交' },
+    Release: { icon: 'tag', label: '发布' },
+    CheckSuite: { icon: 'workflow', label: 'Actions' },
+    WorkflowRun: { icon: 'workflow', label: 'Actions' },
+    RepositoryVulnerabilityAlert: { icon: 'shield', label: '安全告警' },
+    RepositoryInvitation: { icon: 'mail', label: '邀请' }
+  };
+
+  function notifTypeMeta(type) {
+    return NOTIF_TYPES[type] || { icon: 'bell', label: '' };
+  }
+
   P.notifications = {
     /* 不再是底栏标签：从「我的 → 查看合集 → 通知」进来的一层内页。
        不挂 tab 字段，底栏就不点亮任何一格（和我的 Gist / 我的议题一致）。 */
@@ -1073,14 +1097,16 @@
       var painted = false;   // 第一屏是否已经画出来（决定用列表还是空态）
 
       function rowHtml(n) {
-        var type = (n.subject && n.subject.type) || 'Issue';
-        var ico = type === 'PullRequest' ? 'git-pull-request' : type === 'Release' ? 'tag' : type === 'Commit' ? 'git-commit' : 'issue-opened';
+        var type = (n.subject && n.subject.type) || '';
+        var meta = notifTypeMeta(type);
         return '<button class="notif' + (n.unread ? ' unread' : '') + '" data-id="' + U.esc(n.id) + '" data-url="' + U.esc(n.subject && n.subject.url || '') +
+          '" data-type="' + U.esc(type) +
           '" data-latest="' + U.esc(n.subject && n.subject.latest_comment_url || '') + '">' +
           '<span class="notif-pick" aria-hidden="true"></span>' +
-          '<span class="notif-ico">' + window.icon(ico, 18) + '</span>' +
+          '<span class="notif-ico">' + window.icon(meta.icon, 18) + '</span>' +
           '<span class="row-main"><span class="notif-title">' + U.esc(n.subject && n.subject.title || '(无标题)') + '</span>' +
-          '<span class="notif-desc">' + U.esc(n.repository && n.repository.full_name || '') + ' · ' + U.esc(type) + '</span>' +
+          '<span class="notif-desc">' + U.esc(n.repository && n.repository.full_name || '') +
+          (meta.label ? ' · ' + U.esc(window.I18n.t(meta.label)) : '') + '</span>' +
           '<span class="notif-desc">' + U.timeAgo(n.updated_at) + '</span></span></button>';
       }
 
@@ -1179,7 +1205,7 @@
         btn.onclick = function () {
           if (suppress) { suppress = false; return; }
           if (notifSel.on) { notifSel.ids[id] = !notifSel.ids[id]; sync(); return; }
-          openNotification(btn.getAttribute('data-url'), id);
+          openNotification(btn.getAttribute('data-url'), id, btn.getAttribute('data-type') || '');
         };
       }
 
@@ -1278,26 +1304,119 @@
     }
   };
 
-  function openNotification(url, id) {
+  /** 从 API 地址里抠出 owner/repo（通知的 subject.url 一律是 api.github.com/repos/…） */
+  function repoOfApiUrl(u) {
+    var m = String(u || '').match(/\/repos\/([^/]+\/[^/]+)/);
+    return m ? m[1] : '';
+  }
+
+  /**
+   * 打开一条通知。
+   *
+   * 分流顺序（原则：能在站内渲染的一律站内打开，带登录态）：
+   *   ① 议题 / PR / 讨论 → 站内议题页（讨论没有站内页面，走内置浏览器）
+   *   ② Actions（CheckSuite / WorkflowRun）→ 先找对应的工作流运行，
+   *      找得到就进运行页；找不到退到那次提交
+   *   ③ 发布 → 站内发布页（?tag=，标签名带斜杠也不会被拆开）
+   *   ④ 提交 → 站内提交页
+   *   ⑤ 其余类型 → 有 html_url 就交给 GhLink.parse 统一分流（站内 / 下载 / 内置浏览器）
+   *
+   * 以前只有 ①③ 里的一小截 + ④，其他一律「暂不支持打开该类型」——
+   * Actions 通知因此是点不动的死行。
+   */
+  function openNotification(url, id, type) {
     if (!url) return;
-    UI.loading(true);
-    window.API.get(url.replace('https://api.github.com', '')).then(function (r) {
-      UI.loading(false);
-      var d = r.data || {};
-      var html = d.html_url || '';
-      var m = html.match(/github\.com\/(.+?)\/(pull|issues)\/(\d+)/);
-      if (m) window.Router.go('/' + m[1] + '/' + (m[2] === 'pull' ? 'pull/' : 'issues/') + m[3]);
-      else if (d.sha) window.Router.go('/' + (d.url || '').split('/repos/')[1].split('/commits/')[0] + '/commit/' + d.sha);
-      else UI.toast(window.I18n.t("暂不支持打开该类型"));
+    var full = repoOfApiUrl(url);
+    var markRead = function () {
       // 打开 = 标记已读。文档方法是 PATCH（成功 205，已进 api.js 白名单）——
       // 之前用 PUT 是错的：PUT 不是这个端点的方法，404 被静默吞掉，
       // 「打开之后还是未读」。整箱标已读才是 PUT /notifications，别搞混。
       if (id) window.API.patch('/notifications/threads/' + id, {}).catch(function () {});
+    };
+    UI.loading(true);
+    window.API.get(url.replace('https://api.github.com', '')).then(function (r) {
+      UI.loading(false);
+      openSubject(type, r.data || {}, url, full);
+      markRead();
     }).catch(function (e) {
       UI.loading(false);
-      if (id) window.API.patch('/notifications/threads/' + id, {}).catch(function () {});
+      markRead();
+      /* 取不到详情不等于点不动：Actions 至少还能进仓库的 Actions 页，
+         其他类型有得看就交给统一分流，实在没线索才报错。 */
+      if (isActionsType(type) && full) {
+        UI.toast(window.I18n.t('读取运行详情失败，已打开 Actions 列表'));
+        window.Router.go('/' + full + '/actions');
+        return;
+      }
       UI.toast(window.I18n.t("打开失败：") + e.message);
     });
+  }
+
+  function isActionsType(type) {
+    return type === 'CheckSuite' || type === 'WorkflowRun';
+  }
+
+  /** 把「打开一条通知」真正落地成一次跳转 */
+  function openSubject(type, d, url, full) {
+    full = full || repoOfApiUrl(d.url || url) || (d.repository && d.repository.full_name) || '';
+    var html = d.html_url || '';
+
+    /* ① 议题 / PR / 讨论 —— 前两个站内有页面，讨论没有 */
+    var m = html.match(/github\.com\/([^/]+\/[^/]+)\/(pull|issues)\/(\d+)/);
+    if (m) {
+      window.Router.go('/' + m[1] + '/' + (m[2] === 'pull' ? 'pull/' : 'issues/') + m[3]);
+      return;
+    }
+
+    /* ② Actions：CheckSuite 的 id 不是运行 id，得反查一次 ——
+       /actions/runs?head_sha= 是官方唯一能按提交定位运行的过滤条件 */
+    if (isActionsType(type)) {
+      var rm = html.match(/github\.com\/([^/]+\/[^/]+)\/actions\/runs\/(\d+)/);
+      if (rm) { window.Router.go('/' + rm[1] + '/actions/' + rm[2]); return; }
+      var sha = d.head_sha || d.head_commit && d.head_commit.id || '';
+      if (full && sha) {
+        UI.loading(true);
+        window.API.get('/repos/' + full + '/actions/runs', { head_sha: sha, per_page: 5 }, { cache: 0 })
+          .then(function (r) {
+            UI.loading(false);
+            var runs = (r.data && r.data.workflow_runs) || [];
+            if (runs.length) window.Router.go('/' + full + '/actions/' + runs[0].id);
+            else window.Router.go('/' + full + '/commit/' + sha);
+          })
+          .catch(function () {
+            UI.loading(false);
+            window.Router.go('/' + full + '/commit/' + sha);
+          });
+        return;
+      }
+      if (d.pull_requests && d.pull_requests.length && d.pull_requests[0].number) {
+        window.Router.go('/' + full + '/pull/' + d.pull_requests[0].number);
+        return;
+      }
+      if (full) { window.Router.go('/' + full + '/actions'); return; }
+    }
+
+    /* ③ 发布：标签名常带斜杠，走 ?tag= 才不会被拆段 */
+    var rl = html.match(/github\.com\/([^/]+\/[^/]+)\/releases\/tag\/(.+)$/);
+    if (rl) { window.Router.go('/' + rl[1] + '/releases?tag=' + encodeURIComponent(decodeURIComponent(rl[2]))); return; }
+
+    /* ④ 提交 */
+    if (d.sha) { window.Router.go('/' + full + '/commit/' + d.sha); return; }
+
+    /* ⑤ 剩下的一律按链接类型分流（站内 / 下载 / 内置浏览器） */
+    if (html) {
+      var hit = (window.GhLink && window.GhLink.parse) ? window.GhLink.parse(html) : null;
+      if (hit && hit.kind === 'route') { window.Router.go(hit.path); return; }
+      if (hit && hit.kind === 'download' && window.Native && window.Native.downloadFile) {
+        window.Native.downloadFile(hit.url, hit.name, {
+          headers: window.Native.authHeaders ? window.Native.authHeaders() : null
+        });
+        return;
+      }
+      window.openWeb((hit && hit.url) || html);
+      return;
+    }
+    UI.toast(window.I18n.t("暂不支持打开该类型"));
   }
 
   /* ================= 搜索 ================= */
