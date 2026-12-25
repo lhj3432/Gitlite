@@ -278,9 +278,10 @@
             : null);
         }).join('') + '</div>'
         : (isSelf ? (q ? UI.empty('repo', window.I18n.t("没有匹配的仓库"), window.I18n.t('换个关键词试试'))
-          : '<div class="empty">' + window.icon('repo', 36) + '<div class="t">还没有仓库</div>' +
-            '<div class="d">创建第一个仓库，开始托管你的代码。</div>' +
-            '<button class="btn primary mt12" id="newrepo2">' + window.icon('plus', 14) + ' 新建仓库</button></div>')
+          : UI.empty({
+            icon: 'repo', title: '还没有仓库', desc: '创建第一个仓库，开始托管你的代码。',
+            actions: '<button class="btn primary mt12" id="newrepo2">' + window.icon('plus', 14) + ' 新建仓库</button>'
+          }))
           : UI.empty('repo', window.I18n.t("没有仓库"), '')));
       /* 流式尾行：还有下一页没回来就挂一行「正在读取…」，回来即摘掉。
          不想让它混进列表里被当成一条仓库，所以放在 .list 之外。 */
@@ -1152,9 +1153,10 @@
 
     UI.sheet({
       title: isNew ? window.I18n.t("新建 Gist") : window.I18n.t("编辑 Gist"), full: true, body: body,
-      foot: '<button class="btn" data-no>取消</button>' +
-        (isNew ? '' : '<button class="btn danger" data-del>删除</button>') +
-        '<button class="btn primary" data-yes>' + (isNew ? window.I18n.t('创建') : window.I18n.t('保存')) + '</button>',
+      foot: UI.sheetFoot({
+        extra: isNew ? '' : '<button class="btn danger" data-del>删除</button>',
+        ok: isNew ? window.I18n.t('创建') : window.I18n.t('保存')
+      }),
       onMount: function () {
         var pub = opt.public !== false;
         UI.$$('#gpseg button', root).forEach(function (b) {
@@ -1753,8 +1755,7 @@
         window.I18n.t("清除接口缓存、页面缓存、译文缓存、搜索历史、图片缓存、安装包副本、下载残留与通道测速缓存。") +
         window.I18n.t("登录状态和所有设置项都会保留（首页仓库选择、活动分类勾选也算设置）。") + '</div>' +
         pickOpt + detail,
-      foot: '<button class="btn" data-no>' + window.I18n.t('取消') + '</button>' +
-            '<button class="btn primary" data-yes>' + window.I18n.t('清除') + '</button>',
+      foot: UI.sheetFoot({ ok: window.I18n.t('清除') }),
       onMount: function () {
         var root = document.getElementById('sheet-root');
         var no = root.querySelector('[data-no]');
@@ -1879,7 +1880,7 @@
       icon: 'pencil',
       full: true,
       body: body,
-      foot: '<button class="btn" data-no>取消</button><button class="btn primary" data-yes>保存</button>',
+      foot: UI.sheetFoot({ ok: '保存' }),
       onMount: function (b, close) {
         var root = document.getElementById('sheet-root');
         var get = function (id) { var el = root.querySelector('#' + id); return el ? el.value : ''; };
@@ -2407,7 +2408,7 @@
       '</div></div>';
     UI.sheet({
       title: window.I18n.t('下载保存位置'), body: body,
-      foot: '<button class="btn" data-no>取消</button><button class="btn primary" data-yes>保存</button>',
+      foot: UI.sheetFoot({ ok: '保存' }),
       onMount: function () {
         var root = document.getElementById('sheet-root');
         if (!root) return;

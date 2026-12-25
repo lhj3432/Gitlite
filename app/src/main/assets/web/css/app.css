@@ -2459,8 +2459,9 @@ input[type="search"]::-webkit-search-decoration { -webkit-appearance: none; disp
 /* 「下载设置」里的数字输入：文字在左、框在右，一行改完。
    宽度固定（KB/s 三位数够用），右对齐 —— 和列表里的速度值对齐方式一致。 */
 .ds-num { display: flex; align-items: center; gap: 6px; flex: none; }
-.ds-num .input { width: 74px; height: 32px; padding: 0 8px; text-align: right;
-  font-size: calc(13px * var(--ui-scale, 1)); }
+/* 数字框的宽度归输入框自己（.input.num，见 ui.js 的 UI.input），不再由外层容器给 */
+.input.num { width: 74px; height: 32px; padding: 0 8px; text-align: right;
+  font-size: calc(13px * var(--ui-scale, 1)); flex: none; }
 .ds-unit { color: var(--fg-muted); font-size: calc(12px * var(--ui-scale, 1)); min-width: 24px; }
 /* 靶标取不到时的提示条：说清「不是你的通道坏了」，别再让用户去逐个改通道 */
 .ch-warn { margin: 0 0 10px; padding: 9px 11px; border-radius: 10px;

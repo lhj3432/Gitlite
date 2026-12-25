@@ -733,27 +733,30 @@
         (Number(tun.defaultRatio) || 0.5) + window.I18n.t("（0.1～1）。") + '</div>' +
         '<div class="list">' +
         /* 数字框放在文字右侧：这两个刻度是「填个数」而不是「点一下进下一层」，
-           一行里直接改完，少一次进出 */
-        '<div class="list-row ch-row">' +
-        '<span class="row-main"><span class="row-title">' + window.I18n.t('慢阈值') + '</span>' +
-        '<span class="row-desc">' + window.I18n.t('连续 3 秒都低于它就换道') + '</span></span>' +
-        '<span class="ds-num"><input class="input" id="ds-slow" type="number" inputmode="numeric" min="' + minKb +
-        '" max="' + maxKb + '" value="' + state.slowKb + '"><span class="ds-unit">KB/s</span></span>' +
-        '</div>' +
-        '<div class="list-row ch-row">' +
-        '<span class="row-main"><span class="row-title">' + window.I18n.t('进度保护速度比例') + '</span>' +
-        '<span class="row-desc">' + window.I18n.t('过半后仍高于「慢阈值 × 此值」就不换道') + '</span></span>' +
-        '<span class="ds-num"><input class="input" id="ds-keep" type="number" inputmode="decimal" step="0.1" min="0.1" max="1" value="' +
-        state.keepRatio + '"><span class="ds-unit">×</span></span>' +
-        '</div></div>' +
+           一行里直接改完，少一次进出。行与数字框都取自共用件（UI.settingRow /
+           UI.numBox），和「活动筛选」里的时间范围是同一套。 */
+        UI.settingRow({
+          title: window.I18n.t('慢阈值'),
+          desc: window.I18n.t('连续 3 秒都低于它就换道'),
+          control: UI.numBox({ id: 'ds-slow', value: state.slowKb, unit: 'KB/s',
+            attrs: 'min="' + minKb + '" max="' + maxKb + '"' })
+        }) +
+        UI.settingRow({
+          title: window.I18n.t('进度保护速度比例'),
+          desc: window.I18n.t('过半后仍高于「慢阈值 × 此值」就不换道'),
+          control: UI.numBox({ id: 'ds-keep', value: state.keepRatio, inputmode: 'decimal', unit: '×',
+            attrs: 'step="0.1" min="0.1" max="1"' })
+        }) + '</div>' +
         /* 样本地址是一整条 URL，放行右会挤成两行 —— 单独一块 field，失焦即存 */
         '<div class="section"></div>' +
-        '<div class="field"><label>' + window.I18n.t('测速样本地址') + '</label>' +
-        '<input class="input mono" id="ds-sample" autocomplete="off" spellcheck="false" maxlength="512" ' +
-        'value="' + U.esc(probe.custom || '') + '" placeholder="' + U.esc(probe.def || 'https://…') + '">' +
-        '<div class="hint">' + window.I18n.t("留空就用内置默认样本。") +
-        (probe.def ? '<br>' + window.I18n.t('内置默认：') + U.esc(probe.def) : '') +
-        '</div></div>';
+        UI.field({
+          label: window.I18n.t('测速样本地址'),
+          control: UI.input({ id: 'ds-sample', mono: 1, value: probe.custom || '',
+            placeholder: probe.def || 'https://…', autocomplete: 'off',
+            attrs: 'spellcheck="false" maxlength="512"' }),
+          hint: window.I18n.t("留空就用内置默认样本。") +
+            (probe.def ? '<br>' + window.I18n.t('内置默认：') + U.esc(probe.def) : '')
+        });
 
       UI.sheet({
         title: window.I18n.t('下载设置'), icon: 'gear', body: body,
@@ -942,13 +945,17 @@
       if (!NB) return;
       var isNew = !ch;
       var body =
-        '<div class="field"><label>' + window.I18n.t('通道地址') + ' <span style="color:var(--danger)">*</span></label>' +
-        '<input class="input mono" id="ce-prefix" autocomplete="off" spellcheck="false" ' +
-        'value="' + U.esc(isNew ? 'https://' : (ch.prefix || '')) + '" placeholder="https://ghproxy.example.com/">' +
-        '<div class="hint">' + window.I18n.t("拼法是「这个前缀 + 原始下载地址」，所以要能代理文件，并保留下载路径。以斜杠结尾，例如 https://gh.example.com/。") + '</div></div>' +
-        '<div class="field"><label>' + window.I18n.t('显示名称') + '</label>' +
-        '<input class="input" id="ce-label" maxlength="24" autocomplete="off" ' +
-        'value="' + U.esc(isNew ? '' : (ch.label || '')) + '" placeholder="' + window.I18n.t("留空则用域名") + '"></div>' +
+        UI.field({
+          label: window.I18n.t('通道地址'), req: 1,
+          control: UI.input({ id: 'ce-prefix', mono: 1, value: isNew ? 'https://' : (ch.prefix || ''),
+            placeholder: 'https://ghproxy.example.com/', autocomplete: 'off', attrs: 'spellcheck="false"' }),
+          hint: window.I18n.t("拼法是「这个前缀 + 原始下载地址」，所以要能代理文件，并保留下载路径。以斜杠结尾，例如 https://gh.example.com/。")
+        }) +
+        UI.field({
+          label: window.I18n.t('显示名称'),
+          control: UI.input({ id: 'ce-label', value: isNew ? '' : (ch.label || ''),
+            placeholder: window.I18n.t("留空则用域名"), autocomplete: 'off', maxlength: 24 })
+        }) +
         (isNew ? '' : '<div class="hint" style="padding:0 12px;color:var(--fg-muted)">' +
           window.I18n.t("改名不影响正在进行的下载；改地址会让这条通道的旧测速成绩作废。") + '</div>');
 
@@ -956,9 +963,10 @@
         title: isNew ? window.I18n.t('新增通道') : window.I18n.t('编辑通道'),
         icon: isNew ? 'plus' : 'gear',
         body: body,
-        foot: '<button class="btn" data-no>' + window.I18n.t('取消') + '</button>' +
-              (isNew ? '' : '<button class="btn danger" data-del>' + window.I18n.t('删除') + '</button>') +
-              '<button class="btn primary" data-yes>' + window.I18n.t('保存') + '</button>',
+        foot: UI.sheetFoot({
+          extra: isNew ? '' : '<button class="btn danger" data-del>' + window.I18n.t('删除') + '</button>',
+          ok: window.I18n.t('保存')
+        }),
         onMount: function () {
           var root = document.getElementById('sheet-root');
           var q = function (sel) { return root.querySelector(sel); };

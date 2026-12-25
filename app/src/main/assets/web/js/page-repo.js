@@ -1432,9 +1432,9 @@
       : (isDir ? window.I18n.t('重命名文件夹') : window.I18n.t('重命名文件'));
 
     var body = (isMove
-      ? '<div class="field"><label>' + window.I18n.t('新路径') + ' <span style="color:var(--danger)">*</span></label>' +
-        UI.input({ id: 'mv-path', mono: 1, value: fpath, autocomplete: 'off' }) +
-        '<div class="hint">' + window.I18n.t("相对仓库根目录的完整路径，如 docs/img/logo.png；中间不存在的目录会一并建出来。") + '</div></div>'
+      ? UI.field({ label: window.I18n.t('新路径'), req: 1,
+          control: UI.input({ id: 'mv-path', mono: 1, value: fpath, autocomplete: 'off' }),
+          hint: window.I18n.t("相对仓库根目录的完整路径，如 docs/img/logo.png；中间不存在的目录会一并建出来。") })
       : '<div class="field"><label>' + window.I18n.t('新名称') + ' <span style="color:var(--danger)">*</span></label>' +
         UI.input({ id: 'mv-name', mono: 1, value: base, autocomplete: 'off' }) +
         '<div class="hint">' + (isDir
@@ -1449,8 +1449,7 @@
 
     UI.sheet({
       title: title, icon: isMove ? 'file-directory-fill' : 'pencil', body: body,
-      foot: '<button class="btn" data-no>' + window.I18n.t('取消') + '</button>' +
-            '<button class="btn primary" data-yes>' + window.I18n.t('保存') + '</button>',
+      foot: UI.sheetFoot({ ok: window.I18n.t('保存') }),
       onMount: function () {
         var root = document.getElementById('sheet-root');
         var q = function (sel) { return root.querySelector(sel); };
@@ -2394,13 +2393,13 @@
     ];
     UI.sheet({
       title: I.t('搜索议题'), full: true,
-      body: '<div class="field"><label>' + I.t('关键词 / GitHub 搜索语法') + '</label>' +
-        UI.input({ id: 'isq', value: preset || '', placeholder: 'crash label:bug in:title' }) + '</div>' +
+      body: UI.field({ label: I.t('关键词 / GitHub 搜索语法'),
+          control: UI.input({ id: 'isq', value: preset || '', placeholder: 'crash label:bug in:title' }) }) +
         '<div class="chips" style="padding:4px 0 10px">' + quick.map(function (o) {
           return '<span class="chip" data-q="' + U.esc(o.k) + '">' + U.esc(o.n) + '</span>';
         }).join('') + '</div>' +
         '<div id="isres" class="list"><div class="muted tiny" style="padding:10px">' + I.t('输入关键词后点「搜索」') + '</div></div>',
-      foot: '<button class="btn" data-no>关闭</button><button class="btn primary" data-yes>搜索</button>',
+      foot: UI.sheetFoot({ cancel: '关闭', ok: '搜索' }),
       onMount: function () {
         var inp = root.querySelector('#isq'), box = root.querySelector('#isres');
         function go() {
@@ -3064,7 +3063,7 @@
         var inputs = [];
         UI.sheet({
           title: window.I18n.t('触发构建'), body: body,
-          foot: '<button class="btn" data-no>取消</button><button class="btn primary" data-yes>开始构建</button>',
+          foot: UI.sheetFoot({ ok: '开始构建' }),
           onMount: function () {
             var sel = root.querySelector('#wf-ref');
             // 参数写在 .yml 里，不同分支可能不一样，所以换分支就重读一次
@@ -3453,8 +3452,7 @@
         icon: 'pencil',
         full: true,
         body: body,
-        foot: '<button class="btn" data-no>' + window.I18n.t('取消') + '</button>' +
-              '<button class="btn primary" data-yes>' + window.I18n.t('保存') + '</button>',
+        foot: UI.sheetFoot({ ok: window.I18n.t('保存') }),
         onMount: function () {
           var root = document.getElementById('sheet-root');
           var q = function (sel) { return root.querySelector(sel); };
@@ -3759,7 +3757,7 @@
     var root = document.getElementById('sheet-root');
     UI.sheet({
       title: window.I18n.t("创建发布版本"), full: true, body: body,
-      foot: '<button class="btn" data-no>取消</button><button class="btn primary" data-yes>发布</button>',
+      foot: UI.sheetFoot({ ok: '发布' }),
       onMount: function () {
         var pick = root.querySelector('#rl-pick');
         var listEl = root.querySelector('#rl-files');
@@ -3976,8 +3974,7 @@
     UI.sheet({
       title: isNew ? window.I18n.t("新建文件") : window.I18n.t('编辑 ') + U.esc(name),
       full: true, body: body,
-      foot: '<button class="btn" data-no>取消</button><button class="btn primary" data-yes>' +
-        (isNew ? window.I18n.t("创建文件") : window.I18n.t("提交更改")) + '</button>',
+      foot: UI.sheetFoot({ ok: isNew ? window.I18n.t("创建文件") : window.I18n.t("提交更改") }),
       onMount: function () {
         var ta = root.querySelector('#ef-body');
         var stat = root.querySelector('#ef-stat');
@@ -4405,7 +4402,7 @@
     var root = document.getElementById('sheet-root');
     UI.sheet({
       title: window.I18n.t("上传文件"), full: true, body: body,
-      foot: '<button class="btn" data-no>取消</button><button class="btn primary" data-yes>提交</button>',
+      foot: UI.sheetFoot({ ok: '提交' }),
       onMount: function () {
         var fileEl = root.querySelector('#uf-file');
         var pick = root.querySelector('#uf-pick');
@@ -5356,8 +5353,8 @@
 
       UI.sheet({
         title: U.esc(m.title), full: true, body: body,
-        foot: '<button class="btn" data-no>关闭</button>' +
-          (canEdit ? '<button class="btn" data-more>' + window.icon('kebab-horizontal', 13) + '</button>' : ''),
+        foot: UI.sheetFoot({ cancel: '关闭',
+          extra: canEdit ? '<button class="btn" data-more>' + window.icon('kebab-horizontal', 13) + '</button>' : '' }),
         onMount: function () {
           root.querySelector('[data-no]').onclick = function () { UI.closeSheet(); };
           var mb = root.querySelector('[data-more]');
@@ -5421,8 +5418,7 @@
         '<div class="field"><label>说明</label>' +
         '<textarea class="textarea" id="ms-b" style="min-height:100px" placeholder="' + window.I18n.t("这一版要做什么") + '">' +
         U.esc(edit ? (edit.description || '') : '') + '</textarea></div>',
-      foot: '<button class="btn" data-no>取消</button><button class="btn primary" data-yes>' +
-        (isNew ? window.I18n.t('创建') : window.I18n.t('保存')) + '</button>',
+      foot: UI.sheetFoot({ ok: isNew ? window.I18n.t('创建') : window.I18n.t('保存') }),
       onMount: function () {
         root.querySelector('[data-no]').onclick = function () { UI.closeSheet(); };
         root.querySelector('[data-yes]').onclick = function () {
@@ -5754,7 +5750,7 @@
         UI.sheet({
           title: window.I18n.t("删除仓库"),
           body: body,
-          foot: '<button class="btn" data-no>取消</button><button class="btn danger" data-yes disabled>确认删除</button>',
+          foot: UI.sheetFoot({ ok: '确认删除', danger: 1, okDisabled: 1 }),
           onMount: function () {
             var inp = root.querySelector('#del-cf');
             var yes = root.querySelector('[data-yes]');
@@ -5915,7 +5911,7 @@
     var root = document.getElementById('sheet-root');
     UI.sheet({
       title: window.I18n.t("新建议题"), full: true, body: body,
-      foot: '<button class="btn" data-no>取消</button><button class="btn primary" data-yes>提交</button>',
+      foot: UI.sheetFoot({ ok: '提交' }),
       onMount: function () {
         var titleEl = root.querySelector('#it'), bodyEl = root.querySelector('#ib');
         var availableLabels = [];   // 阶段 AJ：模板/分类带的标签，仓库里真有的才提交
@@ -6257,7 +6253,7 @@
     var root = document.getElementById('sheet-root');
     UI.sheet({
       title: window.I18n.t("新建拉取请求"), full: true, body: body,
-      foot: '<button class="btn" data-no>取消</button><button class="btn primary" data-yes>创建</button>',
+      foot: UI.sheetFoot({ ok: '创建' }),
       onMount: function () {
         var headEl = root.querySelector('#pr-head');
         var hbEl = root.querySelector('#pr-hb');
@@ -6651,7 +6647,7 @@
     var mode = 'create';
     UI.sheet({
       title: window.I18n.t('新建仓库'), full: true, body: body,
-      foot: '<button class="btn" data-no>取消</button><button class="btn primary" data-yes>创建仓库</button>',
+      foot: UI.sheetFoot({ ok: '创建仓库' }),
       onMount: function () {
         var vis = { create: 'public', import: 'public' };
         var cloneNew = bindClone(root, 'new');
@@ -6812,7 +6808,7 @@
                 '<div class="tiny muted" style="margin-top:2px">' + (repo.private ? window.I18n.t('私有仓库') : window.I18n.t('公开仓库')) +
                 window.I18n.t(" · 可直接克隆到本地</div></span></div></div>") +
                 '<div class="field"><label>克隆地址</label>' + cloneWidget('done', { zip: true }) + '</div>',
-              foot: '<button class="btn" data-no>留在首页</button><button class="btn primary" data-yes>前往仓库</button>',
+              foot: UI.sheetFoot({ cancel: '留在首页', ok: '前往仓库' }),
               onMount: function () {
                 var u = cloneUrls(owner, name);
                 u.zip = url + '/archive/refs/heads/main.zip';

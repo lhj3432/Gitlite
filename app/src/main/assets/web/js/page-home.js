@@ -17,12 +17,15 @@
         '<div class="login-title">GitLite</div>' +
         '<div class="login-sub">使用 GitHub 账号登录，畅享完整的仓库与协作功能</div>' +
         '<div class="login-card">' +
-        '<div class="field"><label>个人访问令牌（Personal Access Token）</label>' +
-        '<div class="tk-wrap">' +
-        '<input class="input" id="tk" type="password" placeholder="ghp_xxxxxxxxxxxx 或 github_pat_xxxx" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">' +
-        '<button type="button" class="tk-eye" id="tkeye" aria-label="' + window.I18n.t("显示令牌") + '">' + window.icon('eye-closed', 16) + '</button>' +
-        '</div>' +
-        '<div class="hint">令牌仅保存在本机加密存储中，不会上传任何服务器。</div></div>' +
+        UI.field({
+          label: '个人访问令牌（Personal Access Token）',
+          control: '<div class="tk-wrap">' +
+            UI.input({ id: 'tk', type: 'password', placeholder: 'ghp_xxxxxxxxxxxx 或 github_pat_xxxx',
+              autocomplete: 'off', autocapitalize: 'off', autocorrect: 'off', attrs: 'spellcheck="false"' }) +
+            '<button type="button" class="tk-eye" id="tkeye" aria-label="' + window.I18n.t("显示令牌") + '">' + window.icon('eye-closed', 16) + '</button>' +
+            '</div>',
+          hint: '令牌仅保存在本机加密存储中，不会上传任何服务器。'
+        }) +
         '<button class="btn primary block lg" id="go">登录</button>' +
         '<button class="btn block mt12" id="create">' + window.icon('plus', 15) + ' 在 GitHub 官网创建 Token</button>' +
         '</div>' +
@@ -214,7 +217,8 @@
       title: window.I18n.t("设备码登录"),
       body: '<p class="muted tiny">需要你自己的 OAuth App Client ID（OAuth Apps → 勾选 Enable Device Flow）。' +
         window.I18n.t("授权后应用会自动换取访问令牌。</p>") +
-        '<div class="field"><label>Client ID</label><input class="input" id="cid" placeholder="Iv1.xxxxxxxxxxxxxxxx"></div>' +
+        UI.field({ label: 'Client ID',
+          control: UI.input({ id: 'cid', placeholder: 'Iv1.xxxxxxxxxxxxxxxx' }) }) +
         '<div id="dfbox"></div>',
       foot: '<button class="btn primary" id="start">开始授权</button>',
       onMount: function () {
@@ -519,12 +523,13 @@
       bindEvents(box);
     }).catch(function (e) {
       var box = UI.$('#pubfeed', host);
-      if (box) box.innerHTML = '<div class="empty">' + window.icon('alert', 36) +
-        '<div class="t">加载失败</div>' +
-        '<div class="d">' + (e.rateLimited
+      if (box) box.innerHTML = UI.empty({
+        icon: 'alert', title: '加载失败', raw: 1,
+        desc: e.rateLimited
           ? (UI.rateSpan && e.resetAt ? UI.rateSpan(e) : '未登录时接口频率限制较严，登录后可正常使用。')
-          : '请检查网络后重试。') + '</div>' +
-        '<button class="btn mt12" id="hotretry">重试</button></div>';
+          : '请检查网络后重试。',
+        actions: '<button class="btn mt12" id="hotretry">重试</button>'
+      });
       var rb = box && UI.$('#hotretry', box);
       if (rb) rb.onclick = function () { loadHotRepos(host); };
     });
@@ -1849,8 +1854,7 @@
     UI.sheet({
       title: window.I18n.t("筛选条件"),
       body: body,
-      foot: '<button class="btn" data-no>取消</button>' +
-        '<button class="btn primary" data-yes>应用</button>',
+      foot: UI.sheetFoot({ ok: '应用' }),
       onMount: function (b, close) {
         [['g-lang', 'lang'], ['g-stars', 'stars'], ['g-forks', 'forks'],
         ['g-pushed', 'pushed'], ['g-license', 'license'], ['g-arch', 'archived']].forEach(function (pair) {
@@ -2767,13 +2771,13 @@
            数字框在文字右侧，和「下载设置」里慢阈值的排法一致 —— 填个数就走，
            不必再进下一层。 */
         return '<div class="list" style="margin:0 0 10px">' +
-          '<div class="list-row ch-row" style="cursor:default">' +
-          '<span class="row-main"><span class="row-title">' + window.I18n.t("时间范围") + '</span>' +
-          '<span class="row-desc">' + window.I18n.t("只显示这段时间内的活动，所有分类共用") + '</span></span>' +
-          '<span class="ds-num"><input class="input" id="exp-days" type="number" inputmode="numeric" min="' +
-          EXPLORE_DAYS_MIN + '" max="' + EXPLORE_DAYS_MAX + '" value="' + exploreDays() + '">' +
-          '<span class="ds-unit">' + window.I18n.t("天") + '</span></span>' +
-          '</div></div>' +
+          UI.settingRow({
+            title: window.I18n.t("时间范围"),
+            desc: window.I18n.t("只显示这段时间内的活动，所有分类共用"),
+            attrs: 'style="cursor:default"',
+            control: UI.numBox({ id: 'exp-days', value: exploreDays(), unit: window.I18n.t("天"),
+              attrs: 'min="' + EXPLORE_DAYS_MIN + '" max="' + EXPLORE_DAYS_MAX + '"' })
+          }) + '</div>' +
           '<div class="muted" style="margin:0 0 8px">' +
           window.I18n.t("勾选要在活动里显示的分类") + '</div>' +
           EXPLORE_CATS.map(function (c) {
@@ -3116,8 +3120,9 @@
     var hint = e.rateLimited
       ? (UI.rateSpan ? UI.rateSpan(e) : 'API 调用频率已达上限，登录可提升到 5000 次/小时。')
       : e.status === 401 ? '令牌无效，请重新登录。' : '请检查网络后下拉重试。';
-    return '<div class="empty">' + window.icon('alert', 36) + '<div class="t">' + U.esc(e.message || '加载失败') + '</div>' +
-      '<div class="d">' + hint + '</div>' +
-      '<button class="btn mt12" onclick="window.Router.reload()">重试</button></div>';
+    return UI.empty({
+      icon: 'alert', title: e.message || '加载失败', desc: hint, raw: 1,
+      actions: '<button class="btn mt12" onclick="window.Router.reload()">重试</button>'
+    });
   };
 })();

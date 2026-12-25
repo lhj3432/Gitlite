@@ -1797,7 +1797,7 @@
      * 拿输出的哈希对「设置 → 关于 → 源码指纹」里显示的那串，
      * 一致就说明手上的包确实来自这份源码。
      */
-    SRC_SHA256: '47d80de125b3b44b253d3d55ffb1c2ae49cad9e7b59a4207eb8925e7a148204a'
+    SRC_SHA256: 'c43f93e5ab2416353e42acedc6947cf503ff08c5ce8af0d60df9b00666c2e15d'
   };
 
   window.API = API;
@@ -1849,6 +1849,14 @@
       if (n >= 1000000) return (n / 1000000).toFixed(1).replace(/\.0$/, '') + 'm';
       if (n >= 1000) return (n / 1000).toFixed(1).replace(/\.0$/, '') + 'k';
       return String(n);
+    },
+    /**
+     * 界面里「人写的中文」→ 当前语言：查得到词条就换，带标签的（含 `<`）
+     * 或查不到的原样返回。给 UI.field / UI.settingRow / UI.sheetFoot 这类
+     * 共用件用 —— 调用方写 `t('保存')` 或直接写 `'保存'` 都能正确显示。
+     */
+    i18nText: function (s) {
+      return (typeof s === 'string' && s.indexOf('<') < 0) ? window.I18n.t(s) : s;
     },
     timeAgo: function (iso) {
       if (!iso) return '';

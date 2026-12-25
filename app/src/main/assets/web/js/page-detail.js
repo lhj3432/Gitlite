@@ -313,7 +313,7 @@
       var root = document.getElementById('sheet-root');
       UI.sheet({
         title: window.I18n.t('合并拉取请求'), body: body,
-        foot: '<button class="btn" data-no>取消</button><button class="btn primary" data-yes>确认合并</button>',
+        foot: UI.sheetFoot({ ok: '确认合并' }),
         onMount: function () {
           var method = 'squash';
           UI.$$('#mseg button', root).forEach(function (b) {
@@ -663,7 +663,7 @@
       body: '<div class="field"><label>评论内容</label>' +
         '<textarea class="textarea" id="ce" style="min-height:180px">' + U.esc(old) + '</textarea></div>' +
         '<div class="muted tiny">改动会留痕：GitHub 会在评论上标记已被编辑。</div>',
-      foot: '<button class="btn" data-no>取消</button><button class="btn primary" data-yes>保存</button>',
+      foot: UI.sheetFoot({ ok: '保存' }),
       onMount: function () {
         root.querySelector('[data-no]').onclick = function () { UI.closeSheet(); };
         root.querySelector('[data-yes]').onclick = function () {
@@ -782,7 +782,7 @@
         '<button class="btn sm" data-md="preview" style="margin-left:auto">预览</button></div>' +
         '<textarea class="textarea" id="cb" style="min-height:160px" placeholder="' + window.I18n.t("支持 Markdown，可使用 @ 提及他人") + '">' + U.esc(text) + '</textarea>' +
         '<div id="prev" class="card" hidden style="padding:12px;margin-top:10px"></div>',
-      foot: '<button class="btn" data-no>取消</button><button class="btn primary" data-yes>提交评论</button>',
+      foot: UI.sheetFoot({ ok: '提交评论' }),
       onMount: function () {
         var ta = root.querySelector('#cb');
         setTimeout(function () { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); }, 150);
@@ -1062,7 +1062,7 @@
         '<div class="field"><textarea class="textarea" id="ic" style="min-height:110px" placeholder="' + window.I18n.t("写下你的意见") + '">' + U.esc(old) + '</textarea></div>' +
         '<div class="muted tiny">提交后会随本次评审一起发出（现在还不会发给对方）。</div>' +
         (idx >= 0 ? '<button class="btn danger" id="icdel" style="margin-top:8px">删除这条评论</button>' : ''),
-      foot: '<button class="btn" data-no>取消</button><button class="btn primary" data-yes>加入评审</button>',
+      foot: UI.sheetFoot({ ok: '加入评审' }),
       onMount: function () {
         var ta = root.querySelector('#ic');
         setTimeout(function () { ta.focus(); }, 150);
@@ -1135,7 +1135,7 @@
       (ev === 'COMMENT' ? window.I18n.t("仅评论不会改变该 PR 的评审状态。") : '') + '</div>';
     UI.sheet({
       title: window.I18n.t("评审拉取请求"), body: body,
-      foot: '<button class="btn" data-no>取消</button><button class="btn primary" data-yes>提交评审</button>',
+      foot: UI.sheetFoot({ ok: '提交评审' }),
       onMount: function () {
         UI.$$('#rseg button', root).forEach(function (b) {
           b.onclick = function () {
@@ -2181,13 +2181,14 @@
         }
 
         function showError(e) {
-          out.innerHTML = '<div class="empty">' + window.icon('alert', 32) +
-            '<div class="t">' + U.esc(e && e.message ? e.message : '读取日志失败') + '</div>' +
-            '<div class="d">日志是 GitHub 给的临时签名链接（约 1 分钟过期），部分网络会拦它；' +
-            '日志也只在 GitHub 上保留一段时间。可点「刷新」重试，或去网页版看。</div>' +
-            '<button class="btn mt8" id="lg2-retry">' + window.icon('sync', 13) + ' 重试</button>' +
-            (webUrl ? '<button class="btn mt8" id="lg2-web">在浏览器查看</button>' : '') +
-            '</div>';
+          out.innerHTML = UI.empty({
+            icon: 'alert',
+            title: (e && e.message) ? e.message : '读取日志失败',
+            desc: '日志是 GitHub 给的临时签名链接（约 1 分钟过期），部分网络会拦它；' +
+              '日志也只在 GitHub 上保留一段时间。可点「刷新」重试，或去网页版看。',
+            actions: '<button class="btn mt8" id="lg2-retry">' + window.icon('sync', 13) + ' 重试</button>' +
+              (webUrl ? '<button class="btn mt8" id="lg2-web">在浏览器查看</button>' : '')
+          });
           var rt = UI.$('#lg2-retry', out);
           if (rt) rt.onclick = function () { load(); };
           var w = UI.$('#lg2-web', out);

@@ -109,11 +109,10 @@
     var root = document.getElementById('sheet-root');
     UI.sheet({
       title: t('编辑议题'), full: true,
-      body: '<div class="field"><label>' + t('标题') + '</label>' +
-        UI.input({ id: 'ie-t', value: it.title }) + '</div>' +
+      body: UI.field({ label: t('标题'), control: UI.input({ id: 'ie-t', value: it.title }) }) +
         '<div class="field"><label>' + t('正文（Markdown）') + '</label>' +
         '<textarea class="textarea" id="ie-b" style="min-height:220px">' + U.esc(it.body || '') + '</textarea></div>',
-      foot: '<button class="btn" data-no>取消</button><button class="btn primary" data-yes>保存</button>',
+      foot: UI.sheetFoot({ ok: '保存' }),
       onMount: function () {
         root.querySelector('[data-no]').onclick = function () { UI.closeSheet(); };
         root.querySelector('[data-yes]').onclick = function () {
@@ -167,7 +166,7 @@
             '<span class="row-main"><span class="row-title">' + U.esc(u.login) + '</span></span>' +
             '<span class="row-side" data-ck style="color:var(--accent)">' + (on ? window.icon('check', 18) : '') + '</span></button>';
         }).join('') + '</div>',
-        foot: '<button class="btn" data-no>取消</button><button class="btn primary" data-yes>保存</button>',
+        foot: UI.sheetFoot({ ok: '保存' }),
         onMount: function () {
           UI.$$('.list-row[data-a]', root).forEach(function (b) {
             b.onclick = function () {
@@ -213,7 +212,7 @@
             '<span class="label" style="' + U.labelStyle(l.color) + '">' + U.esc(l.name) + '</span>' +
             '<span class="row-side" data-ck style="color:var(--accent)">' + (on ? window.icon('check', 18) : '') + '</span></button>';
         }).join('') + '</div>',
-        foot: '<button class="btn" data-no>取消</button><button class="btn primary" data-yes>保存</button>',
+        foot: UI.sheetFoot({ ok: '保存' }),
         onMount: function () {
           UI.$$('.list-row[data-l]', root).forEach(function (b) {
             b.onclick = function () {
@@ -336,7 +335,7 @@
       body: '<div class="field"><label>' + t('目标仓库（owner/repo）') + '</label>' +
         UI.input({ id: 'ie-tr', placeholder: 'owner/repo' }) + '</div>' +
         '<div class="muted tiny">' + t('转移后原议题会留下一条指向新位置的记录，评论与标签一并过去。需要目标仓库的写权限。') + '</div>',
-      foot: '<button class="btn" data-no>取消</button><button class="btn primary" data-yes>转移</button>',
+      foot: UI.sheetFoot({ ok: '转移' }),
       onMount: function () {
         root.querySelector('[data-no]').onclick = function () { UI.closeSheet(); };
         root.querySelector('[data-yes]').onclick = function () {
@@ -394,11 +393,11 @@
     var root = document.getElementById('sheet-root');
     UI.sheet({
       title: t('从评论新建议题'), full: true,
-      body: '<div class="field"><label>' + t('标题') + '</label>' + UI.input({ id: 'ie-ft', value: title }) + '</div>' +
+      body: UI.field({ label: t('标题'), control: UI.input({ id: 'ie-ft', value: title }) }) +
         '<div class="field"><label>' + t('正文') + '</label><textarea class="textarea" id="ie-fb" style="min-height:200px">' +
         U.esc(quote + '\n\n' + t('来自') + ' ' + (who ? '@' + who + ' ' : '') + t('在') + ' #' + n + t(' 的评论：') + ' https://github.com/' + full + '/issues/' + n) +
         '</textarea></div>',
-      foot: '<button class="btn" data-no>取消</button><button class="btn primary" data-yes>创建议题</button>',
+      foot: UI.sheetFoot({ ok: '创建议题' }),
       onMount: function () {
         root.querySelector('[data-no]').onclick = function () { UI.closeSheet(); };
         root.querySelector('[data-yes]').onclick = function () {
@@ -474,7 +473,7 @@
         '</div>';
       UI.sheet({
         title: t('子议题与依赖'), body: body,
-        foot: '<button class="btn" data-no>关闭</button>',
+        foot: UI.sheetFoot({ cancel: '关闭' }),
         onMount: function () {
           root.querySelector('[data-no]').onclick = function () { UI.closeSheet(); };
           UI.$$('[data-goto]', root).forEach(function (b) {
@@ -499,7 +498,7 @@
         title: title,
         body: '<div class="field"><label>' + t('议题编号（纯数字，或 #12）') + '</label>' +
           UI.input({ id: 'ie-num', inputmode: 'numeric', placeholder: '12' }) + '</div>',
-        foot: '<button class="btn" data-no>取消</button><button class="btn primary" data-yes>确定</button>',
+        foot: UI.sheetFoot({ ok: '确定' }),
         onMount: function () {
           root.querySelector('[data-no]').onclick = function () { UI.closeSheet(); resolve(null); };
           root.querySelector('[data-yes]').onclick = function () {

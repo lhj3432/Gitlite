@@ -246,7 +246,7 @@
         UI.sheet({
           title: title,
           body: '<div style="font-size:14px;color:var(--fg-muted);line-height:1.6">' + U.esc(msg || '') + '</div>',
-          foot: '<button class="btn" data-no>取消</button><button class="btn ' + (danger ? 'danger' : 'primary') + '" data-yes>' + U.esc(okText || window.I18n.t('确定')) + '</button>',
+          foot: UI.sheetFoot({ ok: U.esc(okText || window.I18n.t('确定')), danger: danger }),
           onMount: function (body, close) {
             var root = document.getElementById('sheet-root');
             root.querySelector('[data-yes]').onclick = function () { decided = true; close(); resolve(true); };
@@ -342,12 +342,14 @@
         var decided = false;
         var body =
           (opt.desc ? '<p class="muted tiny" style="margin:0 0 10px">' + U.esc(opt.desc) + '</p>' : '') +
-          '<div class="field">' + UI.input({
-            id: 'pv', type: opt.type || 'text', value: opt.value || '', placeholder: opt.placeholder || ''
-          }) + '</div>';
+          UI.field({
+            control: UI.input({
+              id: 'pv', type: opt.type || 'text', value: opt.value || '', placeholder: opt.placeholder || ''
+            })
+          });
         UI.sheet({
           title: title, body: body,
-          foot: '<button class="btn" data-no>取消</button><button class="btn primary" data-yes>' + U.esc(opt.ok || window.I18n.t('确定')) + '</button>',
+          foot: UI.sheetFoot({ ok: U.esc(opt.ok || window.I18n.t('确定')) }),
           onMount: function (b, close) {
             var root = document.getElementById('sheet-root');
             var input = root.querySelector('#pv');
@@ -423,10 +425,27 @@
       return '<div class="card flat" style="border:0">' + s + '</div>';
     },
 
-    empty: function (iconName, title, desc) {
+    /**
+     * 空态 / 错误态：图标 + 一句标题 + 可选说明 + 可选按钮组。
+     *
+     *   UI.empty('repo', '还没有仓库', '创建第一个仓库…')                  // 纯文字（自动转义）
+     *   UI.empty({ icon:'alert', title:'加载失败', desc: hint,             // hint 里带 HTML 就 raw
+     *              raw:1, actions: '<button class="btn mt12" id="retry">重试</button>' })
+     *
+     * 「读取日志失败」「公开动态加载失败」「仓库列表空」「UI.errorBox」四处原本
+     * 各拼一遍 `<div class="empty">` + icon + .t + .d，连图标尺寸都是 32/36/40 三个值。
+     */
+    empty: function (iconName, title, desc, opt) {
+      if (iconName && typeof iconName === 'object') {
+        opt = iconName;
+        iconName = opt.icon; title = opt.title; desc = opt.desc;
+      }
+      opt = opt || {};
+      var f = opt.raw ? function (x) { return String(x); } : U.esc;
       return '<div class="empty">' + window.icon(iconName || 'inbox', 40) +
-        '<div class="t">' + U.esc(title || '空空如也') + '</div>' +
-        (desc ? '<div class="d">' + U.esc(desc) + '</div>' : '') + '</div>';
+        '<div class="t">' + f(title || '空空如也') + '</div>' +
+        (desc ? '<div class="d">' + f(desc) + '</div>' : '') +
+        (opt.actions || '') + '</div>';
     },
 
     stateBadge: function (it, isPR) {
@@ -490,10 +509,14 @@
      *   · value / placeholder 一律走 U.esc —— 调用方不要再自己 esc 一遍
      *   · 没传 autocomplete 就**不输出**该属性（保持各表单原有行为）
      *   · 少见的属性（readonly / disabled / spellcheck / style…）走 attrs 原样拼
+     *   · 宽度只有两档：默认（占满一行，放 URL / Key / 名称）和 size:'num'
+     *     （74px 右对齐，放「慢阈值 200」这种一个数就够的）。档位由 .input.num
+     *     定，不再由外层容器决定 —— 以前数字框的宽度写在 `.ds-num .input` 里，
+     *     等于「谁套了这层壳谁才窄」，换个地方就得再写一条 CSS。
      */
     input: function (o) {
       o = o || {};
-      var a = ['class="input' + (o.mono ? ' mono' : '') + '"'];
+      var a = ['class="input' + (o.mono ? ' mono' : '') + (o.size === 'num' ? ' num' : '') + '"'];
       if (o.id !== undefined && o.id !== null && o.id !== '') a.push('id="' + U.esc(String(o.id)) + '"');
       if (o.type) a.push('type="' + U.esc(String(o.type)) + '"');
       if (o.value !== undefined && o.value !== null) a.push('value="' + U.esc(String(o.value)) + '"');
@@ -566,6 +589,90 @@
       };
       api.sync();
       return api;
+    },
+
+    /**
+     * 数字框 + 单位：`[ 200 ] KB/s`，文字在左、框在右那种行里的右半边。
+     *
+     * 慢阈值 / 进度保护比例 / 活动时间范围 三处原来各写一遍同样的
+     * `<span class="ds-num"><input …><span class="ds-unit">…</span></span>`，
+     * 连 min/max 拼字符串的顺序都一样。现在只从这里出。
+     *
+     *   UI.numBox({ id:'ds-slow', value: 200, unit: 'KB/s', attrs: 'min="32" max="10240"' })
+     */
+    numBox: function (o) {
+      o = o || {};
+      return '<span class="ds-num">' +
+        UI.input({ id: o.id, size: 'num', type: o.type || 'number',
+          inputmode: o.inputmode || (o.type === 'number' || !o.type ? 'numeric' : ''),
+          value: o.value, attrs: o.attrs }) +
+        (o.unit ? '<span class="ds-unit">' + o.unit + '</span>' : '') + '</span>';
+    },
+
+    /**
+     * 设置行：左边标题 + 一行说明，右边一个控件（数字框 / 开关 / 箭头）。
+     *
+     * 「下载设置」两行、「活动筛选」的时间范围一行，结构一字不差地抄了三遍。
+     *
+     *   UI.settingRow({ title: t('慢阈值'), desc: t('连续 3 秒都低于它就换道'),
+     *                   control: UI.numBox({ id:'ds-slow', … }) })
+     */
+    settingRow: function (o) {
+      o = o || {};
+      return '<div class="list-row ch-row"' + (o.attrs ? ' ' + o.attrs : '') + '>' +
+        '<span class="row-main"><span class="row-title">' + U.i18nText(o.title) + '</span>' +
+        (o.desc ? '<span class="row-desc">' + U.i18nText(o.desc) + '</span>' : '') + '</span>' +
+        (o.control || '') + '</div>';
+    },
+
+    /**
+     * 表单格：`<label>` + 控件 + 可选说明。全应用 80 多处 `<div class="field">` 的壳。
+     *
+     *   UI.field({ label: t('测速样本地址'), control: UI.input({…}), hint: t('留空就用内置默认样本。') })
+     *   UI.field({ label: t('通道地址'), req: 1, control: …, hint: … })   // 必填带红星
+     *
+     * 说明里要换行 / 加粗就自己拼 HTML 传 hint（它原样放进去，不再转义）。
+     */
+    field: function (o) {
+      o = o || {};
+      var h = '<div class="field"' + (o.attrs ? ' ' + o.attrs : '') + '>';
+      if (o.label != null) {
+        h += '<label>' + U.i18nText(o.label) + (o.req ? ' <span style="color:var(--danger)">*</span>' : '') + '</label>';
+      }
+      h += (o.control || '');
+      if (o.hint) h += '<div class="hint">' + o.hint + '</div>';
+      return h + '</div>';
+    },
+
+    /**
+     * 弹层底栏按钮组：取消 + （可选）额外的、主按钮。
+     *
+     * 三十多处弹层的 foot 都是同一句 `'<button class="btn" data-no>取消</button>
+     * <button class="btn primary" data-yes>保存</button>'`，只有文案不同 ——
+     * 谁少写一个 data-yes、谁把 primary 写成默认，全凭手感。
+     *
+     *   UI.sheetFoot({ ok: t('保存') })
+     *   UI.sheetFoot({ ok: t('删除'), danger: 1 })                       // 危险操作
+     *   UI.sheetFoot({ cancel: t('关闭'), ok: t('搜索') })
+     *   UI.sheetFoot({ cancel: false, ok: t('完成') })                    // 只有一个按钮
+     *   UI.sheetFoot({ ok: t('确认删除'), okDisabled: 1, danger: 1 })      // 先勾再解锁
+     *
+     * 交接约定不变：取消仍然带 data-no、主按钮带 data-yes，页面自己接 onClick。
+     */
+    sheetFoot: function (o) {
+      o = o || {};
+      /* 文案直接写中文也认（U.i18nText）：查得到词条就换成当前语言，
+         查不到或本来就带着标签就原样出去 —— 「取消 / 保存」这类到处都是的字
+         不会再出现半边英文半边中文 */
+      var say = U.i18nText;
+      var h = '';
+      if (o.cancel !== false) h += '<button class="btn" data-no>' + say(o.cancel || '取消') + '</button>';
+      if (o.extra) h += o.extra;
+      if (o.ok != null) {
+        h += '<button class="btn ' + (o.danger ? 'danger' : 'primary') + '" data-yes' +
+          (o.okDisabled ? ' disabled' : '') + '>' + say(o.ok) + '</button>';
+      }
+      return h;
     },
 
     /* ---------- 统一的「列表面板」 ---------- */
