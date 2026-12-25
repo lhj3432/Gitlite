@@ -1080,6 +1080,13 @@ html[data-theme="dark"] .toast { background: #30363d; }
    窄屏上宁可名字短一截，也别让统计整块掉到下一行去。 */
 .profile-top { display: flex; gap: 14px; align-items: center; }
 .profile-top > .avatar, .profile-top > .stat-grid { flex: none; }
+/* 名字块竖着排，行距统一 8px：昵称 20px、@账号 15px、ID、注册时间 12px 四种字号
+   挤在一起会显得上重下轻，给足行距才好读；整块在卡片里垂直居中 */
+.profile-top > .grow { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; justify-content: center; }
+/* 竖排之后原来的外边距会跟 gap 叠起来，统一交给 gap */
+.profile-top > .grow > .profile-id, .profile-top > .grow > .profile-joined { margin-top: 0; }
+.profile-login { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
 /* 注册时间：跟 @login、ID 一起挂在名字块最下面。
    用块级 flex（不是 inline-flex）：ID 那一枚是 inline-flex，两者都行内的话
    会挤在同一行变成「ID 1 🕐 加入于 …」 */
@@ -1185,7 +1192,7 @@ html[data-theme="dark"] .toast { background: #30363d; }
   column-gap: 5px; row-gap: 4px; align-items: baseline;
   flex: none; margin-left: auto; align-content: center;
 }
-.stat-grid > a, .stat-grid > span { display: contents; }
+.stat-grid > a, .stat-grid > span:not(.full) { display: contents; }
 /* 标签一个样式：链接格是 .stat-grid > a > span，静态格是 .stat-grid > span > span
    （收到 Star / 被 Fork 没有链接）。两处漏一处的后果是那两项字号跟别的不一样 */
 .stat-grid > a > span, .stat-grid > span > span {
@@ -1200,8 +1207,15 @@ html[data-theme="dark"] .toast { background: #30363d; }
    加上内边距后一行约 32px（数字 13px 略高一点，网格按最高那格算），
    行高跟着字号走而不是写死 —— 换字号/换语言时不用再调。 */
 .stat-grid > a > span, .stat-grid > span > span, .stat-grid b { padding: 6px 0; }
-/* 第二对整体右移一点：4 列等距的话两组会粘成一片（每对 2 个网格项，第 3 项起是第二对） */
-.stat-grid > :nth-child(4n+3) { padding-left: 14px; }
+/* 第二列（.c2）整体右移 14px：4 列等距的话两组会粘成一片。
+   标在格子上，两个子元素各挪 —— 加在格子上没用，它是 display:contents */
+.stat-grid > .c2 > * { padding-left: 14px; }
+/* 收到 Star 独占一行：跨满四列、内容居中。它跟「我有多少」不是一类，
+   单开一行也顺带把七项凑成 2+2+2+1 */
+.stat-grid > .full {
+  display: flex; grid-column: 1 / -1; justify-content: center;
+  align-items: baseline; gap: 5px;
+}
 /* 格子没有自己的盒子了，按下反馈得落在子元素上 */
 .stat-grid a:active b, .stat-grid a:active span { opacity: .6; }
 

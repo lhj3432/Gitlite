@@ -1883,15 +1883,18 @@
            收到 Star / 被 Fork 要把每个仓库的数字加起来，同步拿不到，
            先占位「—」，由下面 repoStarsForks() 回填。
            顺序是「标签在前、数字在后」：两列各自成列（标签右对齐、数字左对齐），
-           跟在网上看的那种「仓库 5」一致。 */
+           跟在网上看的那种「仓库 5」一致。`c1` / `c2` 标的是行内第几列 ——
+           第二列整体右移 14px，两组才不粘在一起；`full` 那格跨满四列并居中。 */
         '<div class="stat-grid">' +
-        '<a href="#/' + U.esc(u.login) + '?tab=repos"><span>' + L('stats.repos') + '</span><b>' + U.num(repoCount(u)) + '</b></a>' +
-        '<a href="#/' + U.esc(u.login) + '?tab=followers"><span>' + L('stats.followers') + '</span><b>' + U.num(u.followers) + '</b></a>' +
-        '<span><span>' + window.I18n.t('收到 Star') + '</span><b id="gotstars">—</b></span>' +
-        '<a href="#/' + U.esc(u.login) + '?tab=following"><span>' + L('stats.following') + '</span><b>' + U.num(u.following) + '</b></a>' +
-        '<span><span>' + window.I18n.t('被 Fork') + '</span><b id="gotforks">—</b></span>' +
-        '<a href="#/' + U.esc(u.login) + '?tab=stars"><span>Star</span><b id="starcount">—</b></a>' +
-        '<a href="#/gists"><span>Gist</span><b>' + U.num(gistCount(u)) + '</b></a>' +
+        '<a class="c1" href="#/' + U.esc(u.login) + '?tab=followers"><span>' + L('stats.followers') + '</span><b>' + U.num(u.followers) + '</b></a>' +
+        '<a class="c2" href="#/' + U.esc(u.login) + '?tab=following"><span>' + L('stats.following') + '</span><b>' + U.num(u.following) + '</b></a>' +
+        '<span class="c1"><span>' + window.I18n.t('被 Fork') + '</span><b id="gotforks">—</b></span>' +
+        '<a class="c2" href="#/' + U.esc(u.login) + '?tab=stars"><span>Star</span><b id="starcount">—</b></a>' +
+        '<a class="c1" href="#/' + U.esc(u.login) + '?tab=repos"><span>' + L('stats.repos') + '</span><b>' + U.num(repoCount(u)) + '</b></a>' +
+        '<a class="c2" href="#/gists"><span>Gist</span><b>' + U.num(gistCount(u)) + '</b></a>' +
+        /* 收到 Star 不上两列：这一行独占整行、居中。它是「别人给了多少」，
+           跟仓库/关注这种「我有多少」不是一类，单开一行也顺带把七项凑整齐 */
+        '<span class="full"><span>' + window.I18n.t('收到 Star') + '</span><b id="gotstars">—</b></span>' +
         '</div>' +
         '</div>' +
         (u.bio ? '<div class="profile-bio">' + U.esc(u.bio) + '</div>' : '') +
