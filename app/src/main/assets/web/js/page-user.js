@@ -2115,14 +2115,8 @@
           '<span class="k">' + L('settings.about') + '</span>' +
           '<span class="v">v' + U.esc(appVer()) + '</span>' + window.icon('chevron-right', 16) + '</button>' +
         '</div>' +
-        (window.Session.isLogin
-          /* 用着内置令牌时也要给「登录」入口 —— 否则用户没法换成自己的令牌：
-             isLogin 恒真，界面只显示「切换账号」，而退出又会回落到内置，
-             等于把人锁在内置账号里出不去。 */
-          ? '<div class="set-note">' + (window.Session.usingEmbedded
-              ? L('settings.note.embedded')
-              : L('settings.note.switch')) + '</div>'
-          : '') +
+        /* 登录态下这一页不再留说明文字：入口就在上面那几行里，
+           「切换账号怎么用」属于点开面板自己会说的事，不该占首页一整段。 */
         (window.Session.isLogin ? ''
           : '<div class="set-group"><button class="set-row" id="login">' +
             '<span class="ico">' + window.icon('key', 16) + '</span>' +
@@ -2354,52 +2348,34 @@
 
     var before = App && App.cacheStats ? App.cacheStats() : null;
 
+    /* 面板只报账，不再写说明、也不再给勾选项：
+       「清什么、保留什么」是这一屏自己就能看懂的（上面那几行逐项列着），
+       再加一段文字和一枚「同时清除勾选设置」的勾选框，只是在替用户做决定。
+       现在的规则只有一条：缓存清掉，登录状态与所有设置（含首页挑的仓库、
+       探索页活动分类、Star 收藏夹）一律保留。 */
     var detail = '<div id="cc-stats">' + statsHtml(before) + '</div>';
-
-    /*
-      「勾选类设置」开关：首页挑了哪几个仓库、探索页活动勾了哪几类。
-
-      这两项以前跟着缓存一起被清掉（它们和缓存存在同一套 key-value 里），
-      用户的意思很明确 —— 那是我的选择，不是能重新拉回来的数据，默认得留着。
-      所以默认不勾；勾了才在这次清除里一起重置。
-    */
-    var pickOpt = '<label class="set-row static" for="cc-picks" style="padding:10px 12px;margin-top:10px;gap:10px;align-items:flex-start">' +
-      '<input type="checkbox" id="cc-picks" style="width:17px;height:17px;flex:none;margin-top:2px">' +
-      '<span class="k" style="font-size:13px;line-height:1.45">' + window.I18n.t('同时清除勾选设置') +
-      '<span class="tiny muted" style="display:block;margin-top:3px;font-weight:400">' +
-      window.I18n.t('首页挑的仓库、探索页活动的分类勾选。默认保留，勾上才会重置。') +
-      '</span></span></label>';
 
     UI.sheet({
       title: window.I18n.t('清除缓存'),
       icon: 'trash',
-      body: '<div style="font-size:13px;line-height:1.6">' +
-        window.I18n.t("清除接口缓存、页面缓存、译文缓存、搜索历史、图片缓存、安装包副本、下载残留与通道测速缓存。") +
-        window.I18n.t("登录状态、所有设置都会保留。") +
-        /* 这句是补上的：以前「清除缓存」会把 Star 收藏夹（我的 Star 里自建的列表）
-           整份删掉 —— 那份数据只存在本机，删了没法从接口拉回来。 */
-        window.I18n.t("在「我的 Star」里自建的收藏夹也会保留。") + '</div>' +
-        pickOpt + detail,
+      body: detail,
       foot: UI.sheetFoot({ ok: window.I18n.t('清除') }),
       onMount: function () {
         var root = document.getElementById('sheet-root');
         var no = root.querySelector('[data-no]');
         var yes = root.querySelector('[data-yes]');
         var statsBox = root.querySelector('#cc-stats');
-        var pickRow = root.querySelector('label[for="cc-picks"]');
         if (no) no.onclick = function () { UI.closeSheet(); };
         if (!yes) return;
         yes.onclick = function () {
           if (yes.getAttribute('data-busy') === '1') return;   // 连点两下不再清一遍
-          var cb = root.querySelector('#cc-picks');
-          var withPicks = !!(cb && cb.checked);
           yes.setAttribute('data-busy', '1');
           yes.classList.add('disabled');
           yes.textContent = window.I18n.t('清理中…');
           if (no) no.classList.add('disabled');
 
           var res = null;
-          try { res = App.clearAllData({ picks: withPicks }); } catch (e) {
+          try { res = App.clearAllData(); } catch (e) {
          }
 
           /*
@@ -2417,10 +2393,6 @@
           setTimeout(function () {
             var a1 = App && App.cacheStats ? App.cacheStats() : null;
             settle(a1);
-            /* 只有真把「勾选设置」重置了才藏这条：没勾的时候仓库选择、活动
-               分类还在，把这条藏掉等于嘴上说清了、实际没清（原注释写的是
-               「勾选设置已重置」，可默认路径根本没重置）。 */
-            if (pickRow && withPicks) pickRow.remove();
             var freed = (res && res.freed) || 0;
             if (before && a1) {
               var delta = (before.total || 0) - (a1.total || 0);
@@ -2672,7 +2644,7 @@
         setItem('paintbrush', L('settings.appearance'), themeText, 'theme') +
         /* 皮肤开关紧贴主题外观下面：两者是同一件事的两个轴（明暗 / 观感），
            放一起用户不用在两处之间找。默认关 = 现有的 iOS 观感。 */
-        switchItem('stack', window.I18n.t('Miuix 风格'), window.App.uiStyle() === 'miuix', 'uistyle') +
+        switchItem('stack', window.I18n.t('Miuix 界面风格'), window.App.uiStyle() === 'miuix', 'uistyle') +
         setItem('typography', L('settings.codeFont'), (s.codeFont || 13) + 'px', 'font') +
         setItem('download', window.I18n.t('下载保存位置'), dlDirText(), 'dldir') +
         setItem('device-desktop', window.I18n.t('当前形态'), window.App.deviceSummary(), 'device') +

@@ -799,9 +799,13 @@
       { icon: 'git-pull-request', label: window.I18n.t("我的 PR"), path: '/pulls/mine' },
       { icon: 'organization', label: window.I18n.t('我的组织'), path: '/' + me.login + '?tab=orgs' }
     ];
-    return '<div style="display:grid;grid-template-columns:1fr 1fr 1fr;border-top:1px solid var(--border-muted)">' +
+    /* 六格快捷入口：排版和配色全交给 CSS（.qgrid）—— 原先这里是内联样式，
+       字号写死 11px、颜色写死 --fg-muted、底色写死 --bg，于是在同一张卡片里
+       它的字比上面那格「名字 / 地址」小一号、颜色也更淡，还不透卡片的玻璃。
+       现在跟全局一致：字号走 --ui-scale、颜色取 --fg、底色透明。 */
+    return '<div class="qgrid">' +
       items.map(function (it) {
-        return '<button data-p="' + U.esc(it.path) + '" style="background:var(--bg);border:0;border-right:1px solid var(--border-muted);border-bottom:1px solid var(--border-muted);padding:14px 4px;display:flex;flex-direction:column;align-items:center;gap:6px;color:var(--fg-muted);font-size:11px;cursor:pointer">' +
+        return '<button data-p="' + U.esc(it.path) + '">' +
           window.icon(it.icon, 20) + '<span>' + U.esc(it.label) + '</span></button>';
       }).join('') + '</div>';
   }

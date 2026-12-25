@@ -62,8 +62,6 @@
     'settings.login': '登录 GitHub',
     'settings.loginOwn': '登录自己的令牌',
     'settings.switchAccount': '切换账号',
-    'settings.note.embedded': '当前使用内置令牌，打开即可用。点「切换账号」可换用你自己的令牌，或添加更多账号。',
-    'settings.note.switch': '点「切换账号」可在已登录过的账号之间切换，也可退出当前账号。',
     'settings.note.login': '登录后可解锁通知、评论、Star 等完整能力。',
 
     /* ---- 我的 ---- */
@@ -140,8 +138,6 @@
     'settings.login': 'Sign in to GitHub',
     'settings.loginOwn': 'Sign in with your token',
     'settings.switchAccount': 'Switch Account',
-    'settings.note.embedded': 'Using the built-in token. Tap "Switch Account" to use your own token, or add more accounts.',
-    'settings.note.switch': 'Tap "Switch Account" to switch between signed-in accounts, or sign out of the current one.',
     'settings.note.login': 'Sign in to unlock notifications, comments, starring and more.',
 
     /* ---- Me ---- */

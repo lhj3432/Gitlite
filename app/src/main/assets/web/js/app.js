@@ -79,20 +79,15 @@
      * 令牌在 SecurePrefs（加密存储），这里完全没碰，所以登录态不会被踢掉。
      * ------------------------------------------------------------------ */
     /**
-     * 「勾选类」设置：首页挑了哪几个仓库、探索页活动勾了哪几类。
-     *
-     * 这两项虽然存在 Store 里（和缓存同一套 key-value），但它们是**用户的选择**，
-     * 不是能重新拉回来的数据 —— 清一次就得回首页/活动页重新勾一遍。所以按设置
-     * 对待：默认保留，真要清得在「清除缓存」面板里单独勾一下（见 page-user.js）。
+     * 存在 Store 里、但属于「用户的选择」而不是缓存的键：首页挑了哪几个仓库、
+     * 探索页活动勾了哪几类。它们跟缓存共用同一套 key-value，所以清缓存时要显式
+     * 留下 —— 清掉的话用户得回首页 / 活动页重新勾一遍，而接口里拉不回来。
      */
     SETTING_KEYS: ['home_picks', 'explore_cats'],
 
-    /**
-     * @param {object} [opts]
-     * @param {boolean} [opts.picks] true = 连「勾选类设置」一起清（面板里显式勾选才为 true）
-     */
-    clearAllData: function (opts) {
-      opts = opts || {};
+    /* 清缓存的规则只有一条：缓存清掉，设置全留（面板里已经没有「顺带清设置」
+       的选项了，所以这里也不再收参数）。 */
+    clearAllData: function () {
       var KEEP_KEYS = {
         'gh_settings': 1, 'gh_lang': 1,
         'gh_tr_auto': 1, 'gh_tr_engine': 1, 'gh_tr_target': 1,
@@ -100,8 +95,8 @@
         'gh_tr_deepl_key': 1, 'gh_tr_deepl_host': 1,
         'gh_tr_baidu_appid': 1, 'gh_tr_baidu_key': 1,
         /* 探索页活动的时间范围（天数）—— 用户调过的口径，清缓存不许动。
-           它不在 SETTING_KEYS 里：那个名单会跟着「勾选类设置」一起被清，
-           而这一项按用户要求是**任何情况下都留着**。 */
+           它不在 SETTING_KEYS 里：那张名单是「选择类」的键，而这一项是纯设置，
+           按用户要求**任何情况下都留着**。 */
         'explore_days': 1,
         /* 首页第一格那枚快捷按钮（名字 + 链接）—— 用户自己填的，跟缓存无关，
            清掉就等于悄悄把它改回默认值，同样留在原地 */
@@ -110,10 +105,8 @@
            的缓存；清掉会把它悄悄复位成默认 5 分钟，顶栏图标又开始自己冒出来 */
         'notif_poll_min': 1
       };
-      /* 默认把两项勾选设置一起保下来；用户显式要求清时才从白名单里摘掉 */
-      if (!opts.picks) {
-        this.SETTING_KEYS.forEach(function (k) { KEEP_KEYS[k] = 1; });
-      }
+      /* 选择类设置一并保下来（无条件）：它们是用户填的，不是能重新拉的缓存 */
+      this.SETTING_KEYS.forEach(function (k) { KEEP_KEYS[k] = 1; });
       /*
         按前缀保留的键：
           · notif_done_v1_*  —— 「已清除」通知的记账单（丢了 = 已 Done 的
@@ -167,14 +160,7 @@
           else if (typeof nb.clearCache === 'function') { nb.clearCache(); }
         } catch (e) { }
       }
-      if (opts.picks) {
-        /* 内存里那两份也要清：Store 没有 remove，只能把缓存对象里的设置写回去 */
-        try {
-          window.Store.setJSON('home_picks', []);
-          window.Store.setJSON('explore_cats', []);
-        } catch (e) { }
-      }
-      return { dropped: dropped, freed: freed, picks: !!opts.picks };
+      return { dropped: dropped, freed: freed };
     },
 
 
