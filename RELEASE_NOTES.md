@@ -27,7 +27,7 @@
 | 包 | 包内前端 31 文件 0 问题；CSS 696 条规则 0 语法错误 |
 
 包信息：`com.githublite.app` 1.2.120 / 1002120，APK 1 240 212 字节，SHA-256 `0ada1c29…aefd390cd`，
-SRC_SHA256 `ac6a794d…fbf84a`，源码包 ZIP_SIZE_PLACEHOLDER 字节。
+SRC_SHA256 `ac6a794d…fbf84a`，源码包 7 446 720 字节。
 
 # GitLite v1.2.119（搜索框聚焦蓝边圆角、按钮与列表分隔线看得清）
 
