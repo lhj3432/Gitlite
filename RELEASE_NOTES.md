@@ -19,7 +19,7 @@
 | 包内前端 | 核对 31 个文件，0 个有问题 |
 
 包信息：`com.githublite.app` 1.2.103 / 1002103，APK 1 226 332 字节，SHA-256 `0879d58c…0d5f3b`，
-SRC_SHA256 `9ca3e2eb…dad294b`，源码包 ZIP_SIZE_PLACEHOLDER 字节。
+SRC_SHA256 `9ca3e2eb…dad294b`，源码包 7 411 693 字节。
 
 # GitLite v1.2.102（Gist 菜单改名归位、Gist 计数、Pages 构建列表不压字、资料卡统计右移）
 
