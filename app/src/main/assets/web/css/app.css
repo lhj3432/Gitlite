@@ -1181,13 +1181,19 @@ html[data-theme="dark"] .toast { background: #30363d; }
 
 /* ============ 搜索 ============ */
 .search-bar { display: flex; align-items: center; gap: 8px; padding: 10px 12px; background: var(--bg); border-bottom: 1px solid var(--border); position: sticky; top: 0; z-index: 10; }
+/* 槽自己不留内边距：框线就是最外层，铺满给它的那块空间；文字的内边距交给 input */
 .search-input {
-  flex: 1; min-width: 0; display: flex; align-items: center; padding: 8px 12px;
+  flex: 1; min-width: 0; display: flex; align-items: center; padding: 0;
   min-height: 40px; border-radius: 8px; position: relative;
   border: 1px solid var(--border); background: var(--canvas);
+  overflow: hidden;
 }
-/* 左边不再留图标位：输入从左侧内边距开始 */
-.search-input input { flex: 1; border: 0; background: none; outline: none; font-size: calc(16px * var(--ui-scale, 1)); min-width: 0; padding: 0; }
+/* 左边不再留图标位：文字从 input 自己的左内边距开始 */
+.search-input input {
+  flex: 1; border: 0; background: none; outline: none; min-width: 0;
+  font-size: calc(16px * var(--ui-scale, 1));
+  padding: 9px 12px; align-self: stretch;
+}
 /* 清除按钮浮在输入框内部右侧 —— 给文字让出右边一段，不吃掉整格宽度 */
 .search-input.has-clear input { padding-right: 30px; }
 /* 清除按钮也要够大才点得中 */
@@ -1751,15 +1757,13 @@ html[data-nav="glass"] .search-input {
   background: rgba(118, 118, 128, .12);
   border: 0;
   border-radius: 12px;
-  padding: 10px 12px;
+  padding: 0;
   min-height: 44px;
 }
 html[data-nav="glass"] .search-input input { font-size: calc(17px * var(--ui-scale, 1)); }
-/* 搜索槽里的输入框不自己吃内边距（外面那层槽给），右侧那截留给浮在槽内的清除按钮。
-   这两条必须放在 `html[data-nav="glass"] .input` 之后：那条也设 padding 且同权重高，
-   写在前面的 `.search-input input { padding: 0 }` 会被它盖掉（glass 主题下输入框
-   就顶出一圈内边距，清除按钮压着字）。 */
-html[data-nav="glass"] .search-input input { padding: 0; }
+/* 内边距归 input（槽是 0）：这一条必须写在 `html[data-nav="glass"] .input` 之后 ——
+   那条也设 padding 且权重打平，写在前面会被它盖回去。 */
+html[data-nav="glass"] .search-input input { padding: 11px 12px; align-self: stretch; }
 html[data-nav="glass"] .search-input.has-clear input { padding-right: 30px; }
 /* iOS 的搜索栏右侧是「蓝色文字按钮」，不是描边方块。
    去掉边框 + 用 accent 色 + 字号跟输入框一致，高度对齐后不再显得被挤扁。 */

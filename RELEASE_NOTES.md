@@ -1,3 +1,22 @@
+# GitLite v1.2.96（搜索框的框线铺到最外层）
+
+> 上一版清除按钮进了框内，但内边距还留在槽上（`8px 12px`），框线外面套着一层空气。
+> 这版把内边距从槽移到 input 自己身上。版本号 1.2.96 / versionCode 1002096。
+
+| 项 | 上一版 | 现在 |
+| --- | --- | --- |
+| 槽 `.search-input` | `padding: 8px 12px` | `padding: 0`（+ `overflow: hidden` 切干净圆角），框线铺满整块宽度 |
+| input | `padding: 0` | `padding: 9px 12px` + `align-self: stretch`，右侧 30px 留给清除按钮 |
+| glass 主题 | 槽 `padding: 10px 12px` | 槽 `0`，input `11px 12px` |
+
+实测（500px 视口）：搜索页与「我的 Star」面板的槽都变成 `16..484`，左右各比上一版多 12px，
+框线顶到可用区域两端；`slotPad=0`、`padL=12`、`padR=30`、清除按钮右边缘仍在槽内。
+
+**验证**：无头 Chromium 截两张图确认框线铺满、文字不贴边、✕ 在框内右侧。包内前端 32 文件 0 问题。
+
+包信息：`com.githublite.app` 1.2.96 / 1002096，APK 1 224 065 字节，SHA-256 `b95178b8…203ad5e1`，
+SRC_SHA256 `36adf758…a8da6ee0`，源码包 0 000 000 字节。
+
 # GitLite v1.2.95（搜索框去掉左边放大镜，清除按钮挪进框里）
 
 > 六处搜索框都出自 `UI.searchBox`，改一处全变：搜索页、我的仓库、我的 Star、分支选择、
