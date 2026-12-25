@@ -4,7 +4,7 @@
 界面干净、不装更新器、不做遥测、不塞应用商店那套东西。
 
 - 包名：`com.githublite.app`　应用名：**GitLite**
-- 版本：`1.2.101`（versionCode `1002101`）
+- 版本：`1.2.102`（versionCode `1002102`）
 - 最低支持：Android 7.0（API 24）　编译/目标：API 34
 - 安装包：arm64-v8a（App 内无任何 `.so`，与架构无关，arm64 设备直接可装）
 
@@ -105,7 +105,9 @@
 
 ### 8. 我的 / 设置
 
-- 资料卡：仓库（含私有）、**收到 Star**、**被 Fork**、粉丝、关注、Star、Gist；用户名旁可复制主页地址
+- 资料卡：头像与用户名右侧是两列统计 —— 仓库（含私有）/ 粉丝、**收到 Star** / 关注、
+  **被 Fork** / Star、Gist；Gist 数是公开 + 私密之和（只放 secret 的账号不再显示 0）；
+  用户名旁可复制主页地址
 - 资料编辑（昵称、简介、公司、地区、博客、社交账号）、新建仓库、新建 Gist
 - 「管理我的 GitHub」面板：我的仓库 / Star / 议题 / 我的 PR / Gist / 组织 / 通知 / **最近动态**（推送 / Star / Fork / 建删分支 / 议题 / PR …）
 - **清除缓存**：面板先摊开账目（可清理多少 / 保留多少），点清除后原地刷新数字；只清「后加载的数据」，
@@ -122,7 +124,8 @@
 - **评论**：可读可写（`POST /gists/:id/comments`），发完立刻刷新计数
 - **操作菜单**：编辑 / 删除、**Fork 到我的 Gist**（`POST /gists/:id/forks`）、
   **下载 ZIP**（`gist.github.com/:id/download`，没有 REST，走内置下载器）、
-  **复制嵌入代码**（`<script src="…/:user/:id.js">`）、Star / 取消 Star、克隆地址、复制直链、浏览器打开、分享
+  **复制嵌入代码**（`<script src="…/:user/:id.js">`）、Star / 取消 Star、**复制克隆地址**、
+  **复制单文件直链**、**修订历史**、在浏览器打开、分享（修订历史紧挨着「在浏览器打开」，同属第二组）
 - **修订历史**：`/gists/:id/commits` 列版本（SHA、时间、增删行数），点进去用 `/gists/:id/:sha`
   看那一版全文。GitHub 没有 gist 的 diff 接口，所以这里**只做「列版本 + 看全文」**，不做逐行对比
 
@@ -190,20 +193,20 @@ keytool -genkeypair -keystore keystore/gitlite-release.jks -storetype PKCS12 \
 
 ## 五、校验
 
-本版发布包（`GitLite-1.2.101-arm64-v8a.apk`，1 224 952 字节）：
+本版发布包（`GitLite-1.2.102-arm64-v8a.apk`，1 225 996 字节）：
 
 | 项目 | 值 |
 | --- | --- |
-| APK SHA-256 | `cdad2d981aca29cde7ce3edb7d4a1fb83178c33b32ca790ebbc2dc5d362b9e79` |
+| APK SHA-256 | `c4a7d3283cb1960d523ce971139ab2388e6a71c426d6ba78ee398da25a9a6674` |
 | 签名证书 SHA-256 | `d824a1d40864aafc7e423cc074de6be584b4ac92b19420996403847d4981dd88` |
 | 签名 Subject | `CN=GitLite, OU=Self Build, O=GitLite, L=Beijing, ST=Beijing, C=CN` |
-| 包内源码指纹 SRC_SHA256 | `1c5831bb2b53839132e75e38f125089e9375bfd9be50b1bec430b9f35289a17b` |
+| 包内源码指纹 SRC_SHA256 | `f16dea87bec98d6f24465ed908356f89357e304f337e44b6702208acb71c5cb8` |
 
 自检：
 
 ```bash
-shasum -a 256 GitLite-1.2.101-arm64-v8a.apk
-apksigner verify --print-certs GitLite-1.2.101-arm64-v8a.apk
+shasum -a 256 GitLite-1.2.102-arm64-v8a.apk
+apksigner verify --print-certs GitLite-1.2.102-arm64-v8a.apk
 ```
 
 构建后建议顺手核一遍「包里的前端是不是最新的」（增量构建曾经把旧的 `page-user.js` 打进包里）：

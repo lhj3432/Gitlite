@@ -290,10 +290,14 @@
             '</div>' +
             '<div class="section-title">' + window.icon('clock', 14) + T(' 最近构建') + '</div>' +
             (builds.length ? '<div class="card" style="padding:6px">' + builds.map(function (b) {
-              return '<div class="rowflex" style="padding:8px 6px;border-bottom:1px solid var(--border-muted)">' +
-                '<span class="grow mono tiny">' + esc(b.commit || '') + '</span>' +
-                '<span class="tiny">' + esc(b.status || '') + '</span>' +
-                '<span class="muted tiny" style="margin-left:8px">' + esc(ago(b.updated_at)) + '</span></div>';
+              /* 构建说明是自由文本，长的时候会顶出自己那一格、把状态和「N 天前」压在底下。
+                 给它 min-width:0 + 省略号，状态与时间 flex:none 不许被挤，
+                 三格之间改用 gap —— 谁也不覆盖谁。 */
+              return '<div class="rowflex" style="padding:8px 6px;border-bottom:1px solid var(--border-muted);gap:8px">' +
+                '<span class="grow mono tiny" style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' +
+                esc(b.commit || '') + '</span>' +
+                '<span class="tiny" style="flex:none">' + esc(b.status || '') + '</span>' +
+                '<span class="muted tiny" style="flex:none">' + esc(ago(b.updated_at)) + '</span></div>';
             }).join('') + '</div>' : '<div class="muted tiny" style="padding:0 4px">' + T('还没有构建记录') + '</div>');
 
           var go = host.querySelector('#pg-open');

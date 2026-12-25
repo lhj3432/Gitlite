@@ -28,6 +28,18 @@
     return (u.public_repos || 0) + (u.total_private_repos || 0);
   }
 
+  /**
+   * Gist 总数：公开 + 私密。
+   *
+   * 以前两处资料卡都只数 `public_gists`，于是「我的」页面上，一个只放了
+   * secret gist 的账号显示 0 —— 而我的 Gist 列表里明明列着东西。
+   * 私密数只有 `/user` 会给（`private_gists`），别人主页拿到的是 0，
+   * 所以同一个函数对两边都成立：公开部分照旧，私密部分有就加。
+   */
+  function gistCount(u) {
+    return (u.public_gists || 0) + (u.private_gists || 0);
+  }
+
   /** 用户名 + 右边一个「复制主页地址」小按钮 */
   function nameCell(u, label) {
     var url = homeUrl(u);
@@ -121,7 +133,7 @@
             : '<a href="#/' + U.esc(login) + '?tab=followers"><b>' + U.num(u.followers) + '</b>粉丝</a>' +
               '<a href="#/' + U.esc(login) + '?tab=following"><b>' + U.num(u.following) + '</b>关注</a>') +
           '<a href="#/' + U.esc(login) + '?tab=stars"><b id="starcount">—</b>Star</a>' +
-          '<a href="#/' + U.esc(login) + '?tab=gists"><b>' + U.num(u.public_gists || 0) + '</b>Gist</a>' +
+          '<a href="#/' + U.esc(login) + '?tab=gists"><b>' + U.num(gistCount(u)) + '</b>Gist</a>' +
           '</div>' +
           /* 这段（资料卡）只在看别人时才拼出来；「编辑资料」入口在自己名下移到右上角菜单 */
           (u.type !== 'Organization' ? '<button class="btn block mt12" id="follow">' + window.icon('person', 14) + '<span id="ftxt">' + window.I18n.t('关注') + '</span></button>' : '') +
@@ -1454,7 +1466,7 @@
   /**
    * 复制 Gist 文件的**直链**（raw 地址，点开就是纯文本）：
    *   单文件 → 直接复制
-   *   多文件 → 先选是哪个文件（不然「复制直链」复的是哪一个都说不清）
+   *   多文件 → 先选是哪个文件（不然「复制单文件直链」复的是哪一个都说不清）
    * raw_url 列表接口就带着，没有时按 GitHub 的固定格式拼一个。
    */
   function gistRawUrl(g, name) {
@@ -1467,11 +1479,11 @@
   function copyGistRaw(g) {
     var names = Object.keys(g.files || {});
     if (!names.length) return UI.toast(window.I18n.t('这个 Gist 没有文件'));
-    if (names.length === 1) return UI.copy(gistRawUrl(g, names[0]), window.I18n.t('已复制直链'));
+    if (names.length === 1) return UI.copy(gistRawUrl(g, names[0]), window.I18n.t('已复制单文件直链'));
     UI.menu(window.I18n.t('选一个文件'), names.map(function (n) {
       return { icon: 'file', label: n, key: n };
     })).then(function (n) {
-      if (n) UI.copy(gistRawUrl(g, n), window.I18n.t('已复制直链'));
+      if (n) UI.copy(gistRawUrl(g, n), window.I18n.t('已复制单文件直链'));
     });
   }
 
@@ -1485,7 +1497,6 @@
       } else {
         items.push({ icon: 'repo-forked', label: window.I18n.t('Fork 到我的 Gist'), key: 'fork' });
       }
-      items.push({ icon: 'history', label: window.I18n.t('修订历史'), key: 'rev' });
       items.push('-');
       items = items.concat([
         {
@@ -1495,8 +1506,9 @@
         },
         { icon: 'download', label: window.I18n.t('下载 ZIP'), key: 'zip' },
         { icon: 'code', label: window.I18n.t('复制嵌入代码'), key: 'embed' },
-        { icon: 'copy', label: window.I18n.t('克隆地址'), key: 'clone' },
-        { icon: 'file-code', label: window.I18n.t('复制直链'), key: 'raw' },
+        { icon: 'copy', label: window.I18n.t('复制克隆地址'), key: 'clone' },
+        { icon: 'file-code', label: window.I18n.t('复制单文件直链'), key: 'raw' },
+        { icon: 'history', label: window.I18n.t('修订历史'), key: 'rev' },
         { icon: 'link-external', label: window.I18n.t('在浏览器打开'), key: 'web' },
         { icon: 'share-android', label: window.I18n.t('分享'), key: 'share' }
       ]);
@@ -1857,24 +1869,25 @@
            零件与事件都出自 nameCell/idChip/bindCopyBits，改一边两边都变。 */
         idChip(u) +
         '</div>' +
+        /* 统计七项全放在头像与用户名**右侧**的两列小格子里：左边是数字、右边是标签。
+           原先它们铺成两整行（仓库/收到 Star/被 Fork 一行，社交与收藏一行），
+           把头像和用户名挤成孤零零一行、卡面还高。挪到右侧后卡面矮了一截，
+           眼睛也能顺着「头像 → 名字 → 数字」一次读完。
+           仓库数用 repoCount（/user 给 total_private_repos，只数公开会少）；
+           收到 Star / 被 Fork 要把每个仓库的数字加起来，同步拿不到，
+           先占位「—」，由下面 repoStarsForks() 回填。 */
+        '<div class="stat-grid">' +
+        '<a href="#/' + U.esc(u.login) + '?tab=repos"><b>' + U.num(repoCount(u)) + '</b><span>' + L('stats.repos') + '</span></a>' +
+        '<a href="#/' + U.esc(u.login) + '?tab=followers"><b>' + U.num(u.followers) + '</b><span>' + L('stats.followers') + '</span></a>' +
+        '<span><b id="gotstars">—</b><span>' + window.I18n.t('收到 Star') + '</span></span>' +
+        '<a href="#/' + U.esc(u.login) + '?tab=following"><b>' + U.num(u.following) + '</b><span>' + L('stats.following') + '</span></a>' +
+        '<span><b id="gotforks">—</b><span>' + window.I18n.t('被 Fork') + '</span></span>' +
+        '<a href="#/' + U.esc(u.login) + '?tab=stars"><b id="starcount">—</b><span>Star</span></a>' +
+        '<a href="#/gists"><b>' + U.num(gistCount(u)) + '</b><span>Gist</span></a>' +
+        '</div>' +
         '</div>' +
         (u.bio ? '<div class="profile-bio">' + U.esc(u.bio) + '</div>' : '') +
-        /* 统计分两行：第一行是「我产出了什么」（仓库 / 收到 Star / 被 Fork），
-           第二行是「社交与收藏」。七项挤一行放不下 —— 中文标签会被压成两行。
-           仓库数用 repoCount：/user 会给 total_private_repos，只数公开的会少。
-           收到 Star / 被 Fork 需要把每个仓库的数字加起来，同步拿不到，
-           先占位「—」，由下面 repoStarsForks() 回填。 */
-        '<div class="stat-row">' +
-        '<a href="#/' + U.esc(u.login) + '?tab=repos"><b>' + U.num(repoCount(u)) + '</b>' + L('stats.repos') + '</a>' +
-        '<span><b id="gotstars">—</b>' + window.I18n.t('收到 Star') + '</span>' +
-        '<span><b id="gotforks">—</b>' + window.I18n.t('被 Fork') + '</span>' +
         '</div>' +
-        '<div class="stat-row">' +
-        '<a href="#/' + U.esc(u.login) + '?tab=followers"><b>' + U.num(u.followers) + '</b>' + L('stats.followers') + '</a>' +
-        '<a href="#/' + U.esc(u.login) + '?tab=following"><b>' + U.num(u.following) + '</b>' + L('stats.following') + '</a>' +
-        '<a href="#/' + U.esc(u.login) + '?tab=stars"><b id="starcount">—</b>Star</a>' +
-        '<a href="#/gists"><b>' + U.num(u.public_gists || 0) + '</b>Gist</a>' +
-        '</div></div>' +
         '<div class="section"></div>' +
         '<div class="set-group">' +
         '<button class="set-row" id="editprofile"><span class="ico">' + window.icon('pencil', 16) + '</span>' +

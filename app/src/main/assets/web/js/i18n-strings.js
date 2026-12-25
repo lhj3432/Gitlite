@@ -691,8 +691,6 @@
     "删除里程碑？": "Delete milestone?",
     "合并拉取请求": "Merge pull request",
     "在浏览器打开": "Open in browser",
-    "复制直链": "Copy raw link",
-    "已复制直链": "Raw link copied",
     "复制这枚指纹": "Copy this fingerprint",
     "官网接口异常": "GitHub API error",
     "将删除发布「": "This deletes release \"",
@@ -1498,7 +1496,10 @@
     "评论": "Comments",
     "还没有评论": "No comments yet",
     "这一版没有内容": "This revision has no content",
-    "这个文件超过 1MB，内容没能取到；不动它就会原样保留在服务端。": "This file is over 1 MB, so its content wasn't loaded; leave it as is and the server copy is kept."
+    "这个文件超过 1MB，内容没能取到；不动它就会原样保留在服务端。": "This file is over 1 MB, so its content wasn't loaded; leave it as is and the server copy is kept.",
+    "复制克隆地址": "Copy clone URL",
+    "复制单文件直链": "Copy file raw link",
+    "已复制单文件直链": "File raw link copied"
   };
   window.I18N_STRINGS = S;
 })();

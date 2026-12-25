@@ -1070,7 +1070,10 @@ html[data-theme="dark"] .toast { background: #30363d; }
 
 /* ============ 用户页 ============ */
 .profile-head { background: var(--bg); padding: 16px 14px; border-bottom: 1px solid var(--border); }
-.profile-top { display: flex; gap: 14px; align-items: center; }
+.profile-top { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; }
+/* 名字块留个下限：窄屏上宁肯让右侧统计自己换到下一行，
+   也别把名字挤成一串省略号（.grow 本身 min-width:0，可以无限缩） */
+.profile-top > .grow { min-width: 8em; }
 /*
  * 用户名 + 右侧「复制主页地址」小按钮。
  *
@@ -1152,6 +1155,27 @@ html[data-theme="dark"] .toast { background: #30363d; }
 /* 统计现在分两行（第一行 仓库/收到 Star/被 Fork，第二行 社交与收藏），
    第二行只留 6px：两行都 12px 会把资料卡撑太高 */
 .stat-row + .stat-row { margin-top: 8px; }
+
+/*
+ * 「我的」页资料卡：七项统计挪到头像与用户名右侧，排成两列小格子。
+ *
+ * 为什么不用 .stat-row：那一套是「等分整行、数字在上标签在下」的大格子，
+ * 七项铺满两整行会把头像与名字挤成孤零零一行，卡面也高。
+ * 这里改成「数字 标签」横排、靠右对齐，宽的一列（收到 Star / 被 Fork）自己撑开，
+ * 窄的（仓库 / 粉丝）跟着收，七项四行就装完。
+ */
+.stat-grid {
+  display: grid; grid-template-columns: repeat(2, auto); gap: 2px 12px;
+  flex: none; margin-left: auto; align-content: center;
+}
+.stat-grid > a, .stat-grid > span {
+  display: inline-flex; align-items: baseline; gap: 4px; white-space: nowrap;
+  color: var(--fg-muted); font-size: calc(11px * var(--ui-scale, 1)); line-height: 1.5;
+}
+/* 数字给一个最小宽度并靠右：不然「5」和「—」宽度不同，
+   右边那列的标签会跟着左右跳 */
+.stat-grid b { color: var(--fg); font-size: calc(13px * var(--ui-scale, 1)); font-weight: 600; min-width: 2ch; text-align: right; }
+.stat-grid a:active { opacity: .6; }
 
 /* ============ 设置 ============ */
 .set-group { background: var(--bg); border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); }

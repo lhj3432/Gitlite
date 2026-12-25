@@ -1,3 +1,31 @@
+# GitLite v1.2.102（Gist 菜单改名归位、Gist 计数、Pages 构建列表不压字、资料卡统计右移）
+
+> 四件小事：Gist 操作菜单两个名字改成「复制克隆地址 / 复制单文件直链」，「修订历史」挪到
+> 「在浏览器打开」上面；Gist 计数改成公开 + 私密之和；GitHub Pages 面板里长提交说明不再压住「N 天前」；
+> 「我的」页七项统计从两整行挪到头像与用户名右侧。版本号 1.2.102 / versionCode 1002102。
+
+| 位置 | 改动 |
+| --- | --- |
+| `gistMenu` | `复制直链` → **`复制单文件直链`**（`copyGistRaw` 的 toast 同步改成「已复制单文件直链」），`克隆地址` → **`复制克隆地址`**；`修订历史` 从第一组挪到第二组，紧跟 `在浏览器打开` 之前 |
+| `gistCount(u)` | 新增，放在 `repoCount` 旁：`(public_gists \|\| 0) + (private_gists \|\| 0)`。以前只数 `public_gists`，只放 secret gist 的账号在「我的」页显示 0，但列表里明明有；`private_gists` 只有 `/user` 会给，别人主页拿到 0，所以同一函数对两边都成立 |
+| `P.user` / `P.profile` | 两处 `U.num(u.public_gists \|\| 0)` 换成 `gistCount(u)` |
+| `RepoTools.pages` 构建列表 | 构建行改 `gap:8px`，说明列 `min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap`，状态与时间 `flex:none`，去掉原来的 `margin-left:8px`。原因：长提交说明靠 `flex:1` 但 `min-width:auto`，会溢出压住右边的「N 天前」 |
+| 「我的」页资料卡 | 七项统计（仓库 / 粉丝 / 收到 Star / 关注 / 被 Fork / Star / Gist）从两整行 `.stat-row` 挪进 `.profile-top` 右侧的 `.stat-grid`：两列网格，每格「数字 + 标签」横排右对齐；数字给 `min-width:2ch` 靠右，免得「5」和「—」宽度不同让标签左右跳。`.profile-top` 加 `flex-wrap`＋名字块 `min-width:8em`，极窄屏下宁肯统计换到下一行也不把名字挤成省略号。三个 id（`#gotstars` / `#gotforks` / `#starcount`）与链接保持不变，回填逻辑没动 |
+| `i18n-strings.js` | 补 `复制克隆地址` / `复制单文件直链` / `已复制单文件直链` 三条英文；删死键 `复制直链` / `已复制直链` / `多文件 Gist`；全表扫描 0 死键（1462 条） |
+
+**验证**（无头 Chromium + 原生桩，31 个包内前端文件另由 `verify-apk-web.py` 核对）：
+
+| 断言 | 结果 |
+| --- | --- |
+| Gist 菜单 | `编辑 / 删除 / Star / 下载 ZIP / 复制嵌入代码 / 复制克隆地址 / 复制单文件直链 / 修订历史 / 在浏览器打开 / 分享`，修订历史在「在浏览器打开」之上 |
+| Gist 计数 | stub 账号 `public_gists:0` + `private_gists:4` → 资料卡显示 `4 Gist`（旧代码为 0） |
+| 资料卡布局 | `.profile-top` 子元素 `avatar / grow / stat-grid`；七项文本 `5仓库 2粉丝 —收到 Star 1关注 —被 Fork 0Star 4Gist`；统计块 right=441 在卡片 right=486 内 |
+| Pages 构建行 | 长说明行实测三格矩形 `48→377` / `385→410` / `418→452`，**无重叠**；短说明行同样通过 |
+| 包内前端 | 核对 31 个文件，0 个有问题 |
+
+包信息：`com.githublite.app` 1.2.102 / 1002102，APK 1 225 996 字节，SHA-256 `c4a7d328…25a9a6674`，
+SRC_SHA256 `f16dea87…cb71c5cb8`，源码包 ZIP_SIZE_PLACEHOLDER 字节。
+
 # GitLite v1.2.101（Gist 对齐网页端：多文件编辑、大文件、评论、Fork / ZIP / 嵌入、修订历史）
 
 > 应用内的 Gist 以前只算「能看单文件」，这版对齐网页端：多文件编辑（含删除）、大文件正文补齐、
