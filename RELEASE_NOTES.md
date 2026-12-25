@@ -26,7 +26,7 @@
 包内前端 32 文件 0 问题。
 
 包信息：`com.githublite.app` 1.2.98 / 1002098，APK 1 225 293 字节，SHA-256 `ae7d93d5…5292240e`，
-SRC_SHA256 `972880c3…4aeec2f`，源码包 ZIP_SIZE_PLACEHOLDER 字节。
+SRC_SHA256 `972880c3…4aeec2f`，源码包 7 403 626 字节。
 
 # GitLite v1.2.97（清缓存：不再误删下载设置，网页缓存真的能清掉）
 
