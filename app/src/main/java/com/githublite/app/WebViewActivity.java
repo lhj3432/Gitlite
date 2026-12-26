@@ -61,6 +61,7 @@ public class WebViewActivity extends Activity {
     /** 新窗口链接脚本正文（同上） */
     private static String links;
     private static String fpjs;      // 首帧护栏（browser-firstpaint.js）
+    private static String cleanjs;   // 浮窗/广告过滤（browser-cleanup.js）
     private TextView trBtn;
 
     /* ---------------- 页面基底 ---------------- */
@@ -541,6 +542,10 @@ public class WebViewActivity extends Activity {
         }
         String links = linksScript();
         if (!links.isEmpty()) view.evaluateJavascript(links, null);
+        String clean = cleanScript();
+        if (!clean.isEmpty()) {
+            view.evaluateJavascript(clean + ";try{window.__glClean();}catch(e){}", null);
+        }
     }
 
     /** assets 里那份「新窗口链接」脚本，只读一次 */
@@ -577,6 +582,20 @@ public class WebViewActivity extends Activity {
                 + "else __glGo();"
                 + "window.addEventListener('load',__glGo);}}catch(e){}";
         view.evaluateJavascript(fit + boot, null);
+        /* 浮窗过滤也提前装上：它要在「下载 App 条 / 二维码浮窗」出现之前就盯着 DOM。
+           放到下一个 tick 再跑整页扫描 —— 先把配色与放行做完，别抢首帧。 */
+        String clean = cleanScript();
+        if (!clean.isEmpty()) {
+            view.evaluateJavascript(clean + ";setTimeout(function(){try{window.__glClean();}catch(e){}},0)",
+                    null);
+        }
+    }
+
+    /** assets 里那份「浮窗 / 广告位」过滤脚本，只读一次 */
+    private String cleanScript() {
+        if (cleanjs != null) return cleanjs;
+        cleanjs = readAsset("web/js/browser-cleanup.js");
+        return cleanjs;
     }
 
     /** assets 里那份首帧护栏脚本，只读一次 */

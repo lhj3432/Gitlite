@@ -1,3 +1,52 @@
+# GitLite v1.3.32（「又闪白」的真因是观察器一次都没装；广告位与浮窗开始过滤）
+
+> 上一版就写了「新插入的节点当场换色」，代码也确实是那么写的 —— 但那行 `watch()`
+> 挂在 `if (window.__glFitForced)` 底下，而 `__glFitForced` 是「第一趟真改过东西」
+> 的意思。页面首屏本来就与主题同档时它一个都不会改，观察器于是从来没装上。
+> 版本 1.3.32 / 1003032。
+
+## 一、闪白的真因：门槛写错，观察器没装
+
+| | 1.3.31 | 1.3.32 |
+| --- | --- | --- |
+| 装观察器的条件 | `if (window.__glFitForced) watch();` | 无条件 `watch()` |
+| 首屏一个都没改的页面（同档页、纯文字页） | 没有观察器 → 后插入的节点只等 0.6s / 1.5s / 3.5s 三趟补扫 | 新节点进 DOM 即换色，跟着这一帧一起画 |
+| 每 250ms 追一张白底卡片的页面，插入后到下一帧实测底色 | **6/6 白**（`rgb(246,248,250)`） | **0/6 白**（`rgb(22,27,34)`，1ms） |
+
+为什么门槛是错的：`__glFitForced` 只说明「这一屏现在需不需要改」，不说明「以后会不会
+有新内容」。而流式渲染、列表分页、骨架屏换成真数据，全都是后面才进 DOM 的。
+现在改成无条件装 —— `watch()` 自己会判断 `document.body` 与 `MutationObserver` 是否存在。
+
+## 二、新注入脚本 browser-cleanup.js：广告位、浮窗、飘图
+
+四类判定，从硬证据到经验判断：
+
+| # | 判据 | 命中即隐藏 |
+| --- | --- | --- |
+| ① | `<iframe>` 的 `src` 域名/路径属于广告网络（googlesyndication、doubleclick、amazon-adsystem、taboola、criteo、adnxs…） | 硬证据，不看布局 |
+| ② | `<ins class="adsbygoogle">`，或 id/class 里整词写着 `ad-slot` / `adslot` / `ad-unit` | 站点自己标的广告位 |
+| ③ | `position:fixed\|sticky`，且文字 ≤80 字并整段是推广语（下载 App / 打开 App / 扫码 / 二维码 / 广告…），或 id/class 整词写着 `float` / `popup` / `pop-ad` / `qrcode` / `app-guide` | 底部下载条、二维码浮窗、气泡 |
+| ④ | `position:fixed\|sticky`、`z-index ≥ 300`、占屏 5%–45%、几乎没有文字、里面是图/画布/视频 | 右下角飘图、贴片广告 |
+
+**明确不碰的**（宁可漏，不可误删）：`html` / `body` / `main` / `article` / `nav` / `header` /
+`footer`；任何里面装着 `<main>`/`<article>` 的块；占屏超过 60% 的固定层（更可能是正文遮罩或
+全屏播放器，留给用户自己关）；只有 36px 的「回到顶部」小圆钮（面积不到 5%）。
+
+落手只有一件事：`display:none !important`，并在元素上留 `data-gl-hide="<原因>"` 便于排查。
+不删节点 —— 有些框架拿节点状态做逻辑，删了会报错。站内 JS 后插的浮层由观察器接手（新增节点
+即时判、`class`/`style` 变了重判一次），2.5 秒再补扫一趟懒加载出来的。
+
+**验证**
+
+| 场景 | 结果 |
+| --- | --- |
+| 样例页（下载条 + 二维码浮窗 + 飘图 + pagead iframe + `ins.adsbygoogle` + 站内底栏 + 回顶钮 + 全屏遮罩） | 命中 5 / 5，原因分别为 `promo-float` ×2、`named-float`、`ad-frame`、`ad-slot`；底栏、回顶钮、遮罩 **原样保留** |
+| zm94.com/lite | 隐藏 57 个，全部是 `ins.adsense-*` 与 `.ad-slot`，正文与底栏 0 误伤 |
+| python.org / example.com | 隐藏 0 个（没有误判） |
+
+注入点两处：`onPageStarted` 的护栏里一起装（整页扫描放到下一个 tick，先让配色与放行做完，
+不抢首帧），以及 `onPageFinished` 的 `injectAll`。
+
 # GitLite v1.3.31（zm94.com/lite 顶部那块白：它是渐变，不是背景色）
 
 > 你点的那块白不是漏扫，是它压根没有 `background-color` —— 白是

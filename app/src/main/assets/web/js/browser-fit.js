@@ -204,9 +204,9 @@
     var vh = window.innerHeight || 800;
     for (var i = 0; i < n; i++) {
       var el = els[i];
-      var tag = el.tagName;
       if (el.hasAttribute(TAG)) continue;
-      if (tag === 'BODY' || tag === 'HTML' || SKIP.test(tag)) {
+      var tag0 = el.tagName;
+      if (tag0 === 'BODY' || tag0 === 'HTML' || SKIP.test(tag0)) {
         el.setAttribute(TAG, '');          // 这些永远不用改，打标省掉以后的重复判断
         continue;
       }
@@ -216,69 +216,100 @@
       }
       if (seen >= budget) { more = true; break; }
       seen++;
-
-      var cs;
-      try { cs = window.getComputedStyle(el); } catch (e) { continue; }
-
-      var bg = parse(cs.backgroundColor);
-      var opaque = !!(bg && bg.a > 0.05);
-      /* 只翻**中性**底色：品牌色（绿按钮、蓝 banner、黄 Doante）一律保留原样 ——
-         那些块的文字色是页面照着它自己的底色配好的，连底一起翻只会配出
-         「浅蓝字压浅蓝块」这种更糟的组合。 */
-      var bgNeutral = opaque && chromaOf(bg) < 0.08;
-      var touched = false, newBg = null;
-
-      if (opaque && bgNeutral && wrongBg(bg, dark)) {
-        newBg = map(bg, dark, true);
-        set(el, 'background-color', newBg);
-        touched = true;
-      }
-      /* 渐变铺满整块时只换背景色看不出来 —— 它压在底色上面（见 mapGradient） */
-      var bi = cs.backgroundImage;
-      if (bi && bi !== 'none' && /gradient/i.test(bi)) {
-        var g = mapGradient(bi, dark);
-        if (g) { set(el, 'background-image', g); touched = true; }
-      }
-
-      var fg = parse(cs.color);
-      /* 自家底色是彩色的（绿按钮、黄 banner）：对比是页面配好的，字一个都不动 */
-      var ownColoredBg = opaque && chromaOf(bg) >= 0.08;
-      if (tag === 'A' && !ownColoredBg) {
-        /* 普通链接统一给主题链接色；「按钮样式」的链接有自己的底色，不动 */
-        var themeLink = (dark ? DARK : LIGHT).link;
-        if (coloredFlip || wrongFg(fg || { r: 0, g: 0, b: 0 }, dark)) {
-          set(el, 'color', themeLink);
-          touched = true;
-        }
-        el.setAttribute(TAG, '');
-        if (touched) got = true;
-        continue;
-      }
-      if (fg && !ownColoredBg) {
-        var fgNeutral = chromaOf(fg) < 0.08;
-        /* 彩色文字只在「明显看不清」时才动（深蓝字压深底 / 浅黄字压白底） */
-        var tooDark = dark && lum(fg) < 0.35;
-        var tooLight = !dark && lum(fg) > 0.78;
-        var want = null;
-        if (wrongFg(fg, dark) && (fgNeutral || tooDark || tooLight)) {
-          want = map(fg, dark, false);
-        }
-        /* 底换过了：字必须压得住新底，哪怕它本来不算「反着来」
-           （浅灰字压在刚变黑的卡片上就是这一种） */
-        if (newBg) {
-          var bl = lum(parse(newBg));
-          var cur = want ? parse(want) : fg;
-          if (Math.abs(lum(cur) - bl) < 0.30) want = textOn(bl);
-        }
-        if (want) {
-          set(el, 'color', want);
-          touched = true;
-        }
-      }
-      el.setAttribute(TAG, '');
-      if (touched) got = true;
+      if (recolorOne(el, dark)) got = true;
     }
     return { got: got, more: more };
+  }
+
+  /**
+   * 单个元素重上色。调用前保证它没有 TAG（否则会重复翻）。
+   * @returns {boolean} 有没有真的写进样式
+   */
+  function recolorOne(el, dark) {
+    var tag = el.tagName;
+    var cs;
+    try { cs = window.getComputedStyle(el); } catch (e) { el.setAttribute(TAG, ''); return false; }
+
+    var bg = parse(cs.backgroundColor);
+    var opaque = !!(bg && bg.a > 0.05);
+    /* 只翻**中性**底色：品牌色（绿按钮、蓝 banner、黄 Doante）一律保留原样 ——
+       那些块的文字色是页面照着它自己的底色配好的，连底一起翻只会配出
+       「浅蓝字压浅蓝块」这种更糟的组合。 */
+    var bgNeutral = opaque && chromaOf(bg) < 0.08;
+    var touched = false, newBg = null;
+
+    if (opaque && bgNeutral && wrongBg(bg, dark)) {
+      newBg = map(bg, dark, true);
+      set(el, 'background-color', newBg);
+      touched = true;
+    }
+    /* 渐变铺满整块时只换背景色看不出来 —— 它压在底色上面（见 mapGradient） */
+    var bi = cs.backgroundImage;
+    if (bi && bi !== 'none' && /gradient/i.test(bi)) {
+      var g = mapGradient(bi, dark);
+      if (g) { set(el, 'background-image', g); touched = true; }
+    }
+
+    var fg = parse(cs.color);
+    /* 自家底色是彩色的（绿按钮、黄 banner）：对比是页面配好的，字一个都不动 */
+    var ownColoredBg = opaque && chromaOf(bg) >= 0.08;
+    if (tag === 'A' && !ownColoredBg) {
+      /* 普通链接统一给主题链接色；「按钮样式」的链接有自己的底色，不动 */
+      var themeLink = (dark ? DARK : LIGHT).link;
+      if (coloredFlip || wrongFg(fg || { r: 0, g: 0, b: 0 }, dark)) {
+        set(el, 'color', themeLink);
+        touched = true;
+      }
+      el.setAttribute(TAG, '');
+      return touched;
+    }
+    if (fg && !ownColoredBg) {
+      var fgNeutral = chromaOf(fg) < 0.08;
+      /* 彩色文字只在「明显看不清」时才动（深蓝字压深底 / 浅黄字压白底） */
+      var tooDark = dark && lum(fg) < 0.35;
+      var tooLight = !dark && lum(fg) > 0.78;
+      var want = null;
+      if (wrongFg(fg, dark) && (fgNeutral || tooDark || tooLight)) {
+        want = map(fg, dark, false);
+      }
+      /* 底换过了：字必须压得住新底，哪怕它本来不算「反着来」
+         （浅灰字压在刚变黑的卡片上就是这一种） */
+      if (newBg) {
+        var bl = lum(parse(newBg));
+        var cur = want ? parse(want) : fg;
+        if (Math.abs(lum(cur) - bl) < 0.30) want = textOn(bl);
+      }
+      if (want) {
+        set(el, 'color', want);
+        touched = true;
+      }
+    }
+    el.setAttribute(TAG, '');
+    return touched;
+  }
+
+  /**
+   * 对一棵新插入的子树立刻上色。
+   *
+   * <p>为什么必须「立刻」而不是等去抖：MutationObserver 的回调在**当前任务结束、
+   * 渲染之前**作为微任务跑，所以在这里写进去的颜色会跟着这一帧一起画出来 ——
+   * 用户根本看不到「白着出现再变暗」。之前去抖 300ms，页面边流边渲染时就是
+   * 一段一段的白，那正是「又闪白」的来源。
+   */
+  function recolorTree(root, dark) {
+    if (!root || root.nodeType !== 1) return;
+    var n = 0;
+    if (!root.hasAttribute(TAG)) recolorOne(root, dark);
+    if (!root.querySelectorAll) return;
+    var list = root.querySelectorAll('*');
+    for (var i = 0; i < list.length; i++) {
+      var el = list[i];
+      if (el.hasAttribute(TAG)) continue;
+      var tag = el.tagName;
+      if (tag === 'BODY' || tag === 'HTML' || SKIP.test(tag)) { el.setAttribute(TAG, ''); continue; }
+      recolorOne(el, dark);
+      if (++n > 500) return;              // 一次插入太多：剩下的交给 drain/去抖
+    }
   }
 
   /**
@@ -368,9 +399,30 @@
     recolor(mode === 'dark', CHUNK, false);
   }
 
+  /**
+   * 盯着 DOM 变化。
+   *
+   * 新插入的节点**当场**上色：MutationObserver 的回调是微任务，跑在「当前任务结束、
+   * 渲染之前」，所以这一帧画出来就已经是适配后的颜色 —— 页面边流边渲染、框架重新
+   * 渲染整块列表，都不会再出现「白着出现、过一会儿才变暗」。
+   *
+   * 去抖的全量补扫留着兜另外两类变化：class/style 被站内脚本原地改掉、
+   * 以及一次插入太多（>500 个节点）没来得及处理完的部分。
+   */
   function watch() {
     if (!window.MutationObserver || !document.body) return;
-    var mo = new MutationObserver(function () {
+    var mo = new MutationObserver(function (muts) {
+      var n = 0;
+      for (var i = 0; i < muts.length; i++) {
+        var add = muts[i].addedNodes;
+        for (var j = 0; j < add.length; j++) {
+          var nd = add[j];
+          if (!nd || nd.nodeType !== 1) continue;
+          try { recolorTree(nd, mode === 'dark'); } catch (e) { }
+          if (++n > 40) break;
+        }
+        if (n > 40) break;
+      }
       if (timer) clearTimeout(timer);
       timer = setTimeout(rerun, 300);
     });
@@ -392,7 +444,9 @@
       setTimeout(function () { try { apply(mode, through); } catch (e) { } }, 600);
       setTimeout(function () { try { apply(mode, through); } catch (e) { } }, 1500);
       setTimeout(function () { try { apply(mode, through); } catch (e) { } }, 3500);
-      if (window.__glFitForced) watch();
+      /* 无条件装观察器：第一趟「一个都没改」不代表以后不用改 ——
+         首屏本来就同档的页面，后面流进来的卡片照样是白底。 */
+      watch();
     } catch (e) { }
   };
 

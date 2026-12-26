@@ -158,7 +158,16 @@
   **渐变也算底色**（`mapGradient` 逐色标换，保住方向与断点，透明色标与 alpha 原样）；
   普通链接给主题链接色，按钮样式的链接不动；图片一律不反色。同一元素只处理一次（`data-gl-fit`），
   首屏先扫屏幕附近一批、其余后台每 16ms 补 900 个，站内 JS 后建的浮层由 `MutationObserver`
-  （300ms 去抖）与 0.6/1.5/3.5 秒三趟定时补扫。设了背景图时底板转半透明，壁纸透得出来。
+  观察器**无条件装上**（1.3.32 修掉「首屏一个都没改就不装」的门槛，那正是「又闪白」的真因），
+  新节点进 DOM 即换色、跟着同一帧画出来，`class`/`style` 原地改也重判；设了背景图时底板转半透明，
+  壁纸透得出来。
+- **网页里的杂物收掉**：注入 `assets/web/js/browser-cleanup.js` —— 广告联盟的 `iframe`
+  （googlesyndication / doubleclick / amazon-adsystem / taboola / criteo…）、`ins.adsbygoogle`
+  与 id/class 写着 `ad-slot` / `ad-unit` 的广告位、`fixed|sticky` 且内容是「下载 App / 打开 App /
+  扫码」或名字像浮窗的推广块、右下角高 z-index 的飘图。`html`/`body`/`main`/`article`/`nav`/`header`/
+  `footer`、装着正文的块、占屏 >60% 的固定层一律不碰；命中只 `display:none !important` 并留
+  `data-gl-hide` 原因，不删节点（有些框架拿节点状态做逻辑）。实测 zm94.com/lite 收掉 57 个广告位，
+  正文 0 误伤，python.org / example.com 一个都不动。
 - **通知权限补上申请**：`POST_NOTIFICATIONS` 之前只声明、只检查，全工程唯一一处
   `requestPermissions()` 还是选图用的 —— Android 13+ 全新安装后它恒为拒，后台轮询抓到新通知也发不出去。
   现在登录后（周期 > 0）与设置页把周期改成 > 0 时各申请一次，且**整个安装只弹一次**。
