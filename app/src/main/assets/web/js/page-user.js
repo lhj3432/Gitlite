@@ -2545,6 +2545,14 @@
             var m = window.App.notifPollMinutes();
             return m ? m + ' ' + window.I18n.t('分钟') : window.I18n.t('已关闭');
           })(), 'notifpoll') +
+        /* 清除缓存条件：点底栏攒过阈值顺手清一遍，填 0 关掉。
+           右侧显示这一轮已经累计的次数（不是阈值 —— 阈值在面板里看） */
+        setItem('history', window.I18n.t('清除缓存条件'),
+          (function () {
+            return window.App.cacheClearAt()
+              ? window.I18n.t('已累计') + ' ' + window.App.tabClicks() + ' ' + window.I18n.t('次')
+              : window.I18n.t('不自动清理');
+          })(), 'cacheat') +
         '</div>' +
         /*
           这里原本挂着一段 .set-note，把上面几行的字面意思又说了一遍，
@@ -2621,6 +2629,7 @@
             { key: 'profile', label: L('settings.startTab.profile'), icon: 'person' }
           ], s.startTab, function (v) { window.Store.set('startTab', v); window.Router.reload(); });
           if (k === 'notifpoll') return window.App.notifPollSheet();
+          if (k === 'cacheat') return window.App.cacheClearSheet();
           if (k === 'lang') { if (window.I18n && window.I18n.chooseSheet) return window.I18n.chooseSheet(); return UI.toast(window.I18n.t('当前版本不支持')); }
           if (k === 'trmgr') {
             if (window.GhTranslator && window.GhTranslator.chooseEngine) return window.GhTranslator.chooseEngine();

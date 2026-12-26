@@ -3326,7 +3326,11 @@
     var items = [
       { icon: 'repo', label: window.I18n.t("查看仓库"), key: 'repo' },
       { icon: 'rocket', label: window.I18n.t("查看最新发布页"), key: 'last' },
-      { icon: 'copy', label: window.I18n.t("复制最新发布页地址"), key: 'copylast' }
+      { icon: 'copy', label: window.I18n.t("复制最新发布页地址"), key: 'copylast' },
+      /* 「最新发布页」是 /releases/latest 那个端点，永远指向最新一版；
+         这一条才是**手头这个版本**的地址。长按菜单与详情页 ⋮ 共用这张表，
+         加一处两边都有。 */
+      { icon: 'copy', label: window.I18n.t("复制此版本发布页地址"), key: 'copyver' }
     ];
 
     if (can) {
@@ -3357,6 +3361,9 @@
          有专门分支（改查 /releases/latest），站内能直接打开这一页 */
       if (k === 'last') return window.Router.go('/' + full + '/releases/latest');
       if (k === 'copylast') return UI.copy(web + '/releases/latest', window.I18n.t("已复制最新发布页地址"));
+      /* 优先用接口给的 html_url（草稿/预发布也拿得到），拿不到再按标签拼 */
+      if (k === 'copyver') return UI.copy(rel.html_url || (web + '/releases/tag/' + rel.tag_name),
+        window.I18n.t("已复制此版本发布页地址"));
       if (k === 'edit') return editRelease(repo, rel);
       if (k === 'unpre') return setPrerelease(repo, rel, false);
       if (k === 'pre') return setPrerelease(repo, rel, true);

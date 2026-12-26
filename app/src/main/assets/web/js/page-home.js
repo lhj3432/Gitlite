@@ -814,7 +814,9 @@
       { icon: 'issue-opened', label: window.I18n.t('我的议题'), path: '/issues/mine' },
       { icon: 'code-square', label: window.I18n.t('我的 Gist'), path: '/gists' },
       { icon: 'git-pull-request', label: window.I18n.t("我的 PR"), path: '/pulls/mine' },
-      { icon: 'organization', label: window.I18n.t('我的组织'), path: '/' + me.login + '?tab=orgs' }
+      /* 第六格原是「我的组织」—— 组织列表在「我的」页的「组织」标签里本来就有，
+         而通知是每天要看的东西，首页反而没有入口。换成通知，组织从「我的」页进。 */
+      { icon: 'bell', label: window.I18n.t('我的通知'), path: '/notifications' }
     ];
     /* 六格快捷入口：排版和配色全交给 CSS（.qgrid）—— 原先这里是内联样式，
        字号写死 11px、颜色写死 --fg-muted、底色写死 --bg，于是在同一张卡片里

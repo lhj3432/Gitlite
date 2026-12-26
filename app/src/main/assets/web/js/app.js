@@ -632,6 +632,86 @@
       });
     },
 
+    /* ---------------- 「清除缓存条件」：点底栏攒够次数顺手清一遍 ----------------
+     *
+     * 缓存是慢慢长出来的，没人会盯着它的体积去按「清除缓存」。这里给一条
+     * 「顺手就清」的路：点底栏切页面，攒过阈值就替用户清一遍；不想用就填 0。
+     *
+     * 计数只看「点底栏」这一个动作，不要求连续 —— 中间翻多少页、关不关应用
+     * 都接着算。两个键都写在设置里（清缓存本身不动设置），否则「点 50 次清
+     * 一次」永远也到不了 50。
+     */
+    cacheClearAt: function () {
+      var n = +window.Store.get('cache_clear_at') || 0;
+      if (!isFinite(n) || n <= 0) return 0;
+      /* 上限一万次：再大，等它自动触发还不如自己点一下「清除缓存」 */
+      return Math.min(Math.round(n), 10000);
+    },
+
+    /* 当前这一轮已经点了多少下（设置页右侧要显示它） */
+    tabClicks: function () {
+      var n = +window.Store.getJSON('tab_clicks', 0) || 0;
+      return (isFinite(n) && n > 0) ? Math.round(n) : 0;
+    },
+
+    /* 每次点底栏记一次。**严格大于**阈值才触发（填的数是「攒到第几下之后清」），
+       清完归零，进入下一轮。返回这一次有没有清。 */
+    bumpTabClick: function () {
+      var rule = this.cacheClearAt();
+      if (!rule) return false;
+      var n = this.tabClicks() + 1;
+      if (n > rule) {
+        window.Store.setJSON('tab_clicks', 0);
+        /* 清的是「删了也能正常用」的缓存与页面缓存，登录与设置一律不动
+           （白名单见 clearAllData） */
+        try { this.clearAllData(); } catch (e) { }
+        return true;
+      }
+      window.Store.setJSON('tab_clicks', n);
+      return false;
+    },
+
+    /**
+     * 「清除缓存条件」面板 —— 和「检测通知周期」同一副骨架：
+     * 一个数字输入框，下面一句「填 0 表示…」。
+     *
+     * 为什么是输入框而不是几档：多少次算「够」，每个人的用法差得太远
+     * （只在三页之间来回的人一天也就几十下，整天刷的人几百下）。
+     */
+    cacheClearSheet: function () {
+      var cur = App.cacheClearAt();
+      var body =
+        '<div class="field"><label>' + window.I18n.t('点击底部导航栏次数（循环累计）') + '</label>' +
+        UI.input({ id: 'ccn', type: 'number', inputmode: 'numeric',
+          attrs: 'min="0" max="10000" step="1"',
+          value: String(cur), placeholder: '0' }) +
+        '<div class="muted tiny" style="margin-top:8px;line-height:1.55">' +
+          window.I18n.t('填 0 表示不自动清理') + '</div></div>';
+      UI.sheet({
+        title: window.I18n.t('清除缓存条件'), body: body,
+        foot: UI.sheetFoot({ ok: window.I18n.t('保存') }),
+        onMount: function () {
+          var root = document.getElementById('sheet-root');
+          if (!root) return;
+          var input = root.querySelector('#ccn');
+          var no = root.querySelector('[data-no]'), yes = root.querySelector('[data-yes]');
+          if (no) no.onclick = function () { UI.closeSheet(); };
+          if (yes) yes.onclick = function () {
+            var v = input ? String(input.value).trim() : '';
+            var n = v === '' ? 0 : Number(v);
+            if (!isFinite(n) || n < 0) return UI.toast(window.I18n.t('请填写 0 或正整数'));
+            n = Math.min(Math.round(n), 10000);
+            window.Store.set('cache_clear_at', n);
+            /* 只换阈值，已累计的次数留着 —— 计数是「点了多少下」的事实，
+               不因为改了个条件就被抹掉；攒过新阈值时下一次点底栏就清。 */
+            UI.closeSheet();
+            window.Router.reload();
+            UI.toast(n ? window.I18n.t('已保存') : window.I18n.t('已关闭'));
+          };
+        }
+      });
+    },
+
     /**
      * 右上角「下载通道管理」按钮 —— 下载管理页专有。
      *
@@ -2029,6 +2109,8 @@
       var map = { home: '/', explore: '/explore', search: '/search', profile: '/profile' };
       // 先落指示器再跳路由：否则要等页面渲染完才动，手感像是「点了没反应」
       App.setTab(name);
+      /* 「清除缓存条件」：这一下算一次；攒过阈值就地清一遍再走，清完归零 */
+      App.bumpTabClick();
       Router.go(map[name]);
     };
   });
