@@ -53,7 +53,7 @@ targetSdk 36 起：**预测性返回默认开启，`onBackPressed()` 不再被�
 | 前端回归 | 14 条路由冒烟 `ERRS[0]` / `NODES 37` |
 
 包信息：`com.githublite.app` 1.3.17 / 1003017，APK 1 259 097 字节，SHA-256 `7c09a01a…a66f`，
-源码包 ZIP_SIZE_PLACEHOLDER，SRC_SHA256 `f177390b…9a38`。
+源码包 7 511 737，SRC_SHA256 `f177390b…9a38`。
 
 # GitLite v1.3.16（Key 先验后存；新增通道不预填 https://；工作流面板浓度审计）
 
