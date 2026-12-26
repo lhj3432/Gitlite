@@ -1877,7 +1877,7 @@
      * 拿输出的哈希对「设置 → 关于 → 源码指纹」里显示的那串，
      * 一致就说明手上的包确实来自这份源码。
      */
-    SRC_SHA256: '7ce50bc7860f8d64e66ac4ccc957174a95f25c86e7d12bc3140d1c7e40f704df'
+    SRC_SHA256: '32880e644434fdf00458d9b13247e88073e44b1e6bd26238f330f76714c6287a'
   };
 
   window.API = API;
@@ -1910,9 +1910,19 @@
     raw: function (html) { return { __raw: true, v: html }; },
     /** 行号列的缩放系数：列宽固定按 3 位数字，位数再多就缩字号（位数 3 → 1）
      *  4 位 .75、5 位 .6、6 位 .5 —— 正好让数字仍塞得进 3 位那点宽度。 */
+    /* 行号列的两个量：显示几位数字（1~3，栏宽按它自适应）、要不要缩字号。
+       3 位以内栏宽跟着位数走（12 行的文件就不必留 3 位的空档）；超过 3 位
+       不再加宽 —— 缩字号把数字塞进 3 位的宽度，代码正文的起点才不会跟着
+       文件长短乱跳。两个量一起给，调用方写一处 style 就够。 */
+    lnDigits: function (n) {
+      return Math.min(3, Math.max(1, String(Math.max(0, Math.round(+n || 0))).length));
+    },
     lnK: function (n) {
       var d = String(Math.max(0, Math.round(+n || 0))).length;
       return d <= 3 ? 1 : Math.round((3 / d) * 1000) / 1000;
+    },
+    lnCols: function (n) {
+      return '--ln-d:' + this.lnDigits(n) + ';--ln-k:' + this.lnK(n);
     },
     esc: function (s) {
       return String(s === undefined || s === null ? '' : s)

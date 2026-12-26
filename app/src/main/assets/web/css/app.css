@@ -1153,19 +1153,19 @@ html[data-theme="dark"] .breadcrumb {
   backdrop-filter: none; -webkit-backdrop-filter: none; }
 /* 按行渲染：一行一个 .crow，左边行号右边代码 —— 换行时行号仍钉在逻辑行首，不会错位 */
 .crow { display: flex; align-items: flex-start; min-height: 1.6em; }
-/* 行号栏宽固定按「3 位数字」算（4.1em = 3em 数字 + 1.1em 内边距）：原来按位数
-   加宽（--ln-w），同一份代码换个文件列宽就跳一次，窄屏上 4 位数字的列还要吃掉
-   小半行。位数超过 3 位时改成缩字号（JS 按位数写 --ln-k：4 位 .75、5 位 .6），
-   数字仍塞得进同样的宽度，代码正文的起点也就永远是同一个位置。 */
+/* 行号栏宽：位数以内自适应，3 位封顶。
+   宽度 = 1.1em 内边距 + 位数 × 1em（--ln-d 由 JS 写：12 行是 2、9 行是 1）。
+   超过 3 位不再加宽，改成缩字号（--ln-k：4 位 .75、5 位 .6），数字缩进 3 位的
+   宽度里 —— 4 位行号的文件在窄屏上只占 3 位的位置，代码正文起点也不会因为
+   文件长短而左右跳。em 跟着自己的字号走，所以宽度要除回去。 */
 /* 行号列：吸左，横向滚动时代码从它下面过，所以它得自己有一层底色把字挡住。
    这层底色以前只写 --bg（实色画布）—— 代码面是玻璃，行号列却是一块更黑的贴死板，
    深色下一屏里就多出一列近乎全黑的方块（截图里就是这么出现的）。
    现在按代码面的**合成配方**铺：先 --bg，再压一层 --code-surface，得到的正是
    「代码面压在画布上」那个颜色 —— 和旁边严丝合缝，又不透明（字透不上来）；
    浓度跟着设置里的全局透明度走，不用另写死色值。 */
-.crow .ln { flex: none; box-sizing: border-box; width: calc(4.1em / var(--ln-k, 1)); text-align: right; padding: 0 10px 0 8px; color: var(--fg-subtle); user-select: none; position: sticky; left: 0; z-index: 1;
-  /* 字号缩了，em 也跟着缩 —— 宽度除回去，列宽才是「3 位数字」那点固定宽度；
-     行高由代码列撑着，行距不受影响 */
+.crow .ln { flex: none; box-sizing: border-box; width: calc((1.1em + var(--ln-d, 3) * 1em) / var(--ln-k, 1)); text-align: right; padding: 0 10px 0 8px; color: var(--fg-subtle); user-select: none; position: sticky; left: 0; z-index: 1;
+  /* 行高由代码列撑着，缩字号不动行距 */
   font-size: calc(1em * var(--ln-k, 1));
   background-color: var(--bg);
   background-image: linear-gradient(var(--code-surface), var(--code-surface)); }
@@ -1194,7 +1194,7 @@ html[data-theme="dark"] .breadcrumb {
 .md-code { margin: 10px 0; padding: 0; background: var(--code-surface); border: 1px solid var(--border-muted); border-radius: 10px; overflow: hidden; }
 .md-code .code-lines { overflow-x: auto; tab-size: 4; -moz-tab-size: 4; }
 /* 行号列：粘性吸左，横向滚动时不会跟着代码跑掉 */
-.md-rows .crow .ln { flex: none; box-sizing: border-box; width: calc(3.6em / var(--ln-k, 1)); text-align: right; padding: 0 10px 0 8px; color: var(--fg-subtle); user-select: none; position: sticky; left: 0; z-index: 1;
+.md-rows .crow .ln { flex: none; box-sizing: border-box; width: calc((1.1em + var(--ln-d, 3) * 1em) / var(--ln-k, 1)); text-align: right; padding: 0 10px 0 8px; color: var(--fg-subtle); user-select: none; position: sticky; left: 0; z-index: 1;
   font-size: calc(1em * var(--ln-k, 1));
   background-color: var(--bg);
   background-image: linear-gradient(var(--code-surface), var(--code-surface)); }

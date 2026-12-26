@@ -90,7 +90,7 @@
           h += '<div class="crow"><span class="ln">' + (i + 1) + '</span>' +
             '<code class="lc hljs">' + lines[i] + '</code></div>';
         }
-        body = '<div class="code-lines md-rows" style="--ln-k:' + U.lnK(lines.length) + '">' + h + '</div>';
+        body = '<div class="code-lines md-rows" style="' + U.lnCols(lines.length) + '">' + h + '</div>';
       } else {
         /* 单行或超长：不排行号，退化成整块（不会错位，因为根本没有行号） */
         body = '<div class="code-lines"><code class="hljs md-noln">' + html + '</code></div>';

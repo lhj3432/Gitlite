@@ -2225,7 +2225,7 @@
     host.innerHTML =
       '<div class="code-view' + (wrap ? ' wrap' : '') + '" id="codeview">' +
         (bar ? '' : '<div class="code-tools"><button class="btn sm" id="wraptgl"></button></div>') +
-        '<div class="code-lines" style="font-size:var(--code-font, ' + size + 'px);--ln-k:' + U.lnK(lines.length) + '">' + codeRowsHtml(lines, true) + '</div>' +
+        '<div class="code-lines" style="font-size:var(--code-font, ' + size + 'px);' + U.lnCols(lines.length) + '">' + codeRowsHtml(lines, true) + '</div>' +
       '</div>';
     if (bar) {
       var tools = document.createElement('span');
