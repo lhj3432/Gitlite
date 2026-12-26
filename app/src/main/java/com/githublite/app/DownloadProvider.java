@@ -291,8 +291,7 @@ public class DownloadProvider extends ContentProvider {
                     return dm.openDownloadedFile(id);
                 } catch (Throwable ignored) { }
             }
-        } catch (Throwable ignored) {
-        } finally {
+        } catch (Throwable ignored) { } finally {
             if (c != null) c.close();
         }
         return null;

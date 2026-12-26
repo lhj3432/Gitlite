@@ -29,17 +29,6 @@
     'splash.sub': 'GitHub 客户端',
 
     /* ---- 通用 ---- */
-    'common.cancel': '取消',
-    'common.confirm': '确定',
-    'common.ok': '好的',
-    'common.loading': '加载中…',
-    'common.retry': '重试',
-    'common.copied': '已复制',
-    'common.close': '关闭',
-    'common.save': '保存',
-    'common.delete': '删除',
-    'common.more': '更多',
-    'common.done': '完成',
 
     /* ---- 设置页 ---- */
     'settings.title': '设置',
@@ -77,7 +66,6 @@
     'me.orgs': '我的组织',
     'me.notifications': '我的通知',
     'me.settings': '设置',
-    'me.appSettings': '应用设置',
     'me.gists': '我的 Gist',
     'me.notSet': '未设置',
 
@@ -85,12 +73,9 @@
     'stats.repos': '仓库',
     'stats.followers': '粉丝',
     'stats.following': '关注',
-    'stats.stars': 'Star',
-    'stats.gists': 'Gist',
 
     /* ---- 语言切换弹层 ---- */
     'lang.title': '界面语言',
-    'lang.note': '跟随系统时使用手机当前的语言；也可以在这里固定成某一种。',
     'lang.switched': '已切换为中文',
     'lang.switched.en': 'Language switched to English'
   };
@@ -106,17 +91,6 @@
     'splash.sub': 'GitHub Client',
 
     /* ---- Common ---- */
-    'common.cancel': 'Cancel',
-    'common.confirm': 'Confirm',
-    'common.ok': 'OK',
-    'common.loading': 'Loading…',
-    'common.retry': 'Retry',
-    'common.copied': 'Copied',
-    'common.close': 'Close',
-    'common.save': 'Save',
-    'common.delete': 'Delete',
-    'common.more': 'More',
-    'common.done': 'Done',
 
     /* ---- Settings ---- */
     'settings.title': 'Settings',
@@ -154,7 +128,6 @@
     'me.orgs': 'My Organizations',
     'me.notifications': 'My Notifications',
     'me.settings': 'Settings',
-    'me.appSettings': 'App Settings',
     'me.gists': 'My Gists',
     'me.notSet': 'Not set',
 
@@ -162,12 +135,9 @@
     'stats.repos': 'Repositories',
     'stats.followers': 'Followers',
     'stats.following': 'Following',
-    'stats.stars': 'Stars',
-    'stats.gists': 'Gists',
 
     /* ---- Language sheet ---- */
     'lang.title': 'Language',
-    'lang.note': 'Follow System uses your device language. You can also pin one here.',
     'lang.switched': '已切换为中文',
     'lang.switched.en': 'Language switched to English'
   };

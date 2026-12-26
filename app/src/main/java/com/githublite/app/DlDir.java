@@ -125,8 +125,7 @@ public final class DlDir {
                     return DocumentsContract.buildDocumentUriUsingTree(tree, cur.getString(0));
                 }
             }
-        } catch (Throwable ignored) {
-        } finally {
+        } catch (Throwable ignored) { } finally {
             if (cur != null) { try { cur.close(); } catch (Throwable ignored) { } }
         }
         return null;

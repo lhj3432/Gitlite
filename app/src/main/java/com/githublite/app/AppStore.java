@@ -109,6 +109,28 @@ final class AppStore {
         } catch (Throwable ignored) { }
     }
 
+    /**
+     * 清掉「写到一半」留下的 .tmp 残骸。
+     *
+     * PrefsFile 与背景图都是「先写 .tmp，再 rename」：正常路径上 .tmp 会改名成
+     * 正式文件，但进程在 write 之后、rename 之前被杀，就会留下
+     * {@code <名字>.json.tmp}、{@code backdrop.jpg.tmp}。它们既不是设置本身
+     * （不在 A 的语义里），也不在 B 里（清缓存碰不到），只能启动时扫一遍。
+     *
+     * .tmp 永远不是成品：正式文件在，它是废稿；正式文件不在，它是半截。都删。
+     */
+    static void sweepTmp(Context ctx) {
+        Context app = ctx.getApplicationContext();
+        sweepTmp1(dirA(app));
+        sweepTmp1(app.getFilesDir());
+    }
+
+    private static void sweepTmp1(File dir) {
+        File[] kids = dir == null ? null : dir.listFiles();
+        if (kids == null) return;
+        for (File k : kids) if (k.isFile() && k.getName().endsWith(".tmp")) k.delete();
+    }
+
     /* ---------------- 文件小工具 ---------------- */
 
     /** 删掉目录里的全部内容（目录本身留下），返回释放的字节数 */

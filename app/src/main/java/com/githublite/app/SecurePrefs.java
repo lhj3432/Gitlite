@@ -2,7 +2,6 @@ package com.githublite.app;
 
 import android.content.Context;
 import android.content.SharedPreferences;
-import android.os.Build;
 import android.security.keystore.KeyGenParameterSpec;
 import android.security.keystore.KeyProperties;
 import android.util.Base64;
@@ -26,7 +25,6 @@ public final class SecurePrefs {
     private static final String ALIAS = "hubmobile_aes_key";
     private static final String PREF = "hub_secure";
     private static final String IV_SEP = "]";
-    private static volatile boolean checked = false;
 
     private SecurePrefs() {}
 
@@ -52,7 +50,6 @@ public final class SecurePrefs {
             kg.init(spec);
             return kg.generateKey();
         } catch (Exception e) {
-            com.githublite.app.Diag.caught(com.githublite.app.Diag.NATIVE, e);
             return null;
         }
     }
@@ -72,7 +69,6 @@ public final class SecurePrefs {
             c.init(Cipher.DECRYPT_MODE, sk, new GCMParameterSpec(128, iv));
             return new String(c.doFinal(data), StandardCharsets.UTF_8);
         } catch (Exception e) {
-            com.githublite.app.Diag.caught(com.githublite.app.Diag.NATIVE, e);
             return def;
         }
     }
@@ -96,8 +92,7 @@ public final class SecurePrefs {
                 sp.edit().putString(key, out.replace("\n", "")).apply();
                 return;
             }
-        } catch (Exception ignored) {
-        }
+        } catch (Exception ignored) { }
         sp.edit().putString(key, value).apply();
     }
 

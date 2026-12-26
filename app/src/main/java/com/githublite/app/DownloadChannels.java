@@ -367,7 +367,6 @@ final class DownloadChannels {
      * @param allowMirror 是否允许走镜像（带令牌时必须传 false）
      */
     static List<String> candidates(String url, boolean allowMirror) {
-        Diag.n(Diag.ALGO, "生成下载候选通道（allowMirror=" + allowMirror + "）");
         List<String> out = new ArrayList<>();
         /* 直连永远在第一位：能通就是最短的一条路 */
         out.add(url);

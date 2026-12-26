@@ -48,8 +48,7 @@ final class Theme {
                 String v = new org.json.JSONObject(raw).optString(KEY, "auto");
                 if ("dark".equals(v) || "light".equals(v)) return v;
             }
-        } catch (Throwable ignored) {
-        }
+        } catch (Throwable ignored) { }
         return "auto";
     }
 
@@ -65,13 +64,11 @@ final class Theme {
         try {
             String v = AppStore.prefs(c, PREFS).getString("gh_lang", "");
             if ("zh".equals(v) || "en".equals(v)) return v;
-        } catch (Throwable ignored) {
-        }
+        } catch (Throwable ignored) { }
         try {
             String l = java.util.Locale.getDefault().getLanguage();
             if (l != null && l.toLowerCase(java.util.Locale.US).startsWith("en")) return "en";
-        } catch (Throwable ignored) {
-        }
+        } catch (Throwable ignored) { }
         return "zh";
     }
 
@@ -120,7 +117,6 @@ final class Theme {
             c.uiMode = (c.uiMode & ~Configuration.UI_MODE_NIGHT_MASK) | night;
             return base.createConfigurationContext(c);
         } catch (Throwable t) {
-            Diag.caught(Diag.NATIVE, t);
             return base;
         }
     }

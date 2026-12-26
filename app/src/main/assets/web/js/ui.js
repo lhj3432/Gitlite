@@ -956,12 +956,6 @@
       } catch (e) {
      /* 不许挡住页面自己的渲染 */ }
     },
-
-    /** 当前是否有弹层打开（菜单 / 确认框 / 表单弹层等） */
-    hasSheet: function () {
-      var root = document.getElementById('sheet-root');
-      return !!(root && root.classList.contains('show'));
-    }
   };
 
   window.UI = UI;

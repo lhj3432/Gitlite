@@ -231,7 +231,6 @@ public final class ImageProxy {
                 return wrap(hit);
             }
         } catch (Throwable t) {
-            com.githublite.app.Diag.caught(com.githublite.app.Diag.NATIVE, t);
             Log.w(TAG, "代理抛异常，退回 WebView：" + log, t);
             return null;
         }
@@ -250,8 +249,7 @@ public final class ImageProxy {
     private boolean takeOver(String url) {
         try {
             if (fileFor(url).exists()) return true;
-        } catch (Throwable ignored) {
-        }
+        } catch (Throwable ignored) { }
         return needsAuth(url);
     }
 
@@ -283,8 +281,7 @@ public final class ImageProxy {
         if (authPrefs != null) {
             try {
                 authPrefs.edit().putBoolean(k, true).apply();
-            } catch (Throwable ignored) {
-            }
+            } catch (Throwable ignored) { }
         }
     }
 
@@ -305,7 +302,6 @@ public final class ImageProxy {
             }
             return u.getProtocol() + "://" + u.getHost().toLowerCase(Locale.US) + head;
         } catch (Exception e) {
-            com.githublite.app.Diag.caught(com.githublite.app.Diag.NATIVE, e);
             return null;
         }
     }
@@ -347,11 +343,9 @@ public final class ImageProxy {
             try {
                 Thread.sleep(PREFETCH_DELAY_MS);
             } catch (InterruptedException e) {
-            com.githublite.app.Diag.caught(com.githublite.app.Diag.NATIVE, e);
                 Thread.currentThread().interrupt();
                 return;
-            } catch (Throwable ignored) {
-            }
+            } catch (Throwable ignored) { }
             for (String u : todo) {
                 try {
                     File f = fileFor(u);
@@ -430,7 +424,6 @@ public final class ImageProxy {
             long n = Long.parseLong(cl.trim());
             return n > 0 && n <= PREFETCH_MAX_BYTES;
         } catch (Throwable t) {
-            com.githublite.app.Diag.caught(com.githublite.app.Diag.NATIVE, t);
             return false;
         }
     }
@@ -453,7 +446,6 @@ public final class ImageProxy {
                     || host.equals("github.io")
                     || host.endsWith(".github.io");
         } catch (Exception e) {
-            com.githublite.app.Diag.caught(com.githublite.app.Diag.NATIVE, e);
             return false;
         }
     }
@@ -724,7 +716,6 @@ public final class ImageProxy {
             hit.headers.put("Content-Type", hit.mime);
             return hit;
         } catch (Throwable t) {
-            com.githublite.app.Diag.caught(com.githublite.app.Diag.NATIVE, t);
             return null;
         }
     }
@@ -752,8 +743,7 @@ public final class ImageProxy {
                 writesSinceTrim.set(0);
                 trim();
             }
-        } catch (Throwable ignored) {
-        }
+        } catch (Throwable ignored) { }
     }
 
     /**
@@ -782,8 +772,7 @@ public final class ImageProxy {
                     total -= len;
                 }
             }
-        } catch (Throwable ignored) {
-        }
+        } catch (Throwable ignored) { }
     }
 
     private static void collect(File d, List<File> out) {
@@ -809,7 +798,6 @@ public final class ImageProxy {
             }
             return new String(b, java.nio.charset.StandardCharsets.UTF_8).trim();
         } catch (Throwable t) {
-            com.githublite.app.Diag.caught(com.githublite.app.Diag.NATIVE, t);
             return null;
         }
     }
@@ -822,8 +810,7 @@ public final class ImageProxy {
             } finally {
                 os.close();
             }
-        } catch (Throwable ignored) {
-        }
+        } catch (Throwable ignored) { }
     }
 
     private static String sha1(String s) {
@@ -834,7 +821,6 @@ public final class ImageProxy {
             for (byte b : d) sb.append(String.format("%02x", b));
             return sb.toString();
         } catch (Exception e) {
-            com.githublite.app.Diag.caught(com.githublite.app.Diag.NATIVE, e);
             return Integer.toHexString(s.hashCode());
         }
     }

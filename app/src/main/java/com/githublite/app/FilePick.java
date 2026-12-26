@@ -4,7 +4,6 @@ import android.content.ContentResolver;
 import android.content.Context;
 import android.database.Cursor;
 import android.net.Uri;
-import android.os.Build;
 import android.provider.DocumentsContract;
 import android.provider.OpenableColumns;
 import android.webkit.MimeTypeMap;
@@ -69,8 +68,7 @@ final class FilePick {
                 if (nameIdx >= 0) m.name = c.getString(nameIdx);
                 if (sizeIdx >= 0) m.size = c.getLong(sizeIdx);
             }
-        } catch (Exception ignored) {
-        } finally {
+        } catch (Exception ignored) { } finally {
             if (c != null) { try { c.close(); } catch (Exception ignored) {} }
         }
         if (m.name == null || m.name.isEmpty()) {
@@ -216,7 +214,6 @@ final class FilePick {
                     outLen = enc.length;
                     outPos = 0;
                 } catch (Throwable t) {
-            com.githublite.app.Diag.caught(com.githublite.app.Diag.NATIVE, t);
                     if (t instanceof java.io.IOException) throw (java.io.IOException) t;
                     throw new java.io.IOException("Base64 编码失败", t);
                 }

@@ -3372,8 +3372,6 @@
       },
       targets: TARGETS,
       setTarget: applyTarget,
-      _needTranslate: function (s) { return needTranslate(s); },
-      _detectScript: function (s) { return detectScript(s); },
       probe: function () {
         return Promise.all(orderList().map(function (k) {
           return probe(k).then(function (ok) { return { engine: k, ok: ok, label: ENGINES[k].label }; });

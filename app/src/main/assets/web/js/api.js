@@ -920,9 +920,6 @@
    * 留空就是普通的「需要登录」模式，一切照旧。
    */
   function embeddedToken() {
-    /* 内置令牌一旦被证明无效（401），本次会话内不再回落 ——
-       否则退了又立刻用坏令牌登回来，界面卡在「已登录但什么都刷不出来」。 */
-    if (Session && Session._embeddedBroken) return '';
     return (window.EMBEDDED_TOKEN || '').trim();
   }
 
@@ -1227,16 +1224,6 @@
       try { if (window.App && window.App.startNotifPoll) window.App.startNotifPoll(); } catch (e) {}
     },
 
-    /** 内置令牌被证明无效时调用：真正清空，不再回落 */
-    markEmbeddedBroken: function () {
-      this._embeddedBroken = true;
-      this.token = '';
-      this.user = null;
-      this.savedToken = '';
-      Native.setToken('');
-      Native.setSavedToken('');
-    },
-    _embeddedBroken: false,
     get isLogin() { return !!this.token; }
   };
   window.Session = Session;
@@ -1877,7 +1864,7 @@
      * 拿输出的哈希对「设置 → 关于 → 源码指纹」里显示的那串，
      * 一致就说明手上的包确实来自这份源码。
      */
-    SRC_SHA256: '0b974ab481b096bf4cbe4c89f43979ec67e9ae09212bd3d44629ef8b97e5d23b'
+    SRC_SHA256: 'b24ab7ce2680cfc749b504c16b803ba3ac4ee296e130f33c0ef3c105696ad0c9'
   };
 
   window.API = API;

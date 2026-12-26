@@ -4,7 +4,6 @@ import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
 import android.graphics.Color;
-import android.os.Build;
 import android.os.Bundle;
 import android.window.OnBackInvokedDispatcher;
 import android.text.TextUtils;
@@ -102,13 +101,11 @@ public class WebViewActivity extends Activity {
            不再为这个页面单独写一套清理逻辑。设成 0（不自动清）时前端忽略。 */
         try {
             AppStore.prefs(this, "hub_prefs").edit().putString("browser_visit", "1").apply();
-        } catch (Throwable ignored) {
-        }
+        } catch (Throwable ignored) { }
         final int pageBg = Theme.pageBg(this);
         try {
             getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(pageBg));
-        } catch (Throwable ignored) {
-        }
+        } catch (Throwable ignored) { }
         /* 背景图（设置页那张）当页面基底：加载中 / 打不开时看到的是自己的壁纸。
            图是前端落盘到原生那份（JsBridge.setBackdrop），这里只解码 + 蒙一层主题色
            保证正文可读；没图就是原来的纯色。 */
@@ -286,13 +283,10 @@ public class WebViewActivity extends Activity {
                 } else {
                     name = android.net.Uri.parse(dlUrl).getLastPathSegment();
                 }
-            } catch (Throwable ignored) {
-            }
+            } catch (Throwable ignored) { }
             JsBridge bridge = JsBridge.live();
             if (bridge != null) {
-                try { bridge.enqueueWebViewDownload(dlUrl, ua, name); return; } catch (Throwable t) {
-                    Diag.caught(Diag.NATIVE, t);
-                }
+                try { bridge.enqueueWebViewDownload(dlUrl, ua, name); return; } catch (Throwable t) { }
             }
             /* 主界面没活着（理论上不会）：退回系统浏览器，至少别让点击没反应 */
             try {
@@ -331,8 +325,7 @@ public class WebViewActivity extends Activity {
            白面照样是白的），所以这里只留 fit 一套。 */
         try {
             s.setAlgorithmicDarkeningAllowed(false);
-        } catch (Throwable ignored) {
-        }
+        } catch (Throwable ignored) { }
 
         /* 闪白的第一个来源就是这一层：WebView 自己的默认底色是白的，页面第一帧
            还没画上来时露的就是它。现在两层一律透明 —— 底下那层永远是根布局的
@@ -494,9 +487,7 @@ public class WebViewActivity extends Activity {
                     "直连不通，换到「" + (c == null ? "直连" : c.label) + "」重试",
                     android.widget.Toast.LENGTH_SHORT).show();
             if (webView != null) webView.loadUrl(next);
-        } catch (Throwable t) {
-            Diag.caught(Diag.NATIVE, t);
-        }
+        } catch (Throwable t) { }
     }
 
     private boolean onRendererGone(WebView dead) {
@@ -510,7 +501,6 @@ public class WebViewActivity extends Activity {
             if (!TextUtils.isEmpty(currentUrl)) fresh.loadUrl(currentUrl);
             try { dead.destroy(); } catch (Throwable ignored) { }
         } catch (Throwable t) {
-            com.githublite.app.Diag.caught(com.githublite.app.Diag.NATIVE, t);
             finish();
         }
         return true;
@@ -645,8 +635,7 @@ public class WebViewActivity extends Activity {
                     (android.view.inputmethod.InputMethodManager)
                             getSystemService(INPUT_METHOD_SERVICE);
             if (im != null) im.hideSoftInputFromWindow(addr.getWindowToken(), 0);
-        } catch (Throwable ignored) {
-        }
+        } catch (Throwable ignored) { }
     }
 
     /** 「译 / 原」：一次翻整页，再点一次还原 */

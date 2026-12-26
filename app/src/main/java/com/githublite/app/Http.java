@@ -16,9 +16,7 @@ import java.net.Socket;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.HashMap;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -406,8 +404,7 @@ public final class Http {
             if (kv[0] == null) continue;
             try {
                 jo.put(kv[0].toLowerCase(Locale.US), kv[1]);
-            } catch (Exception ignored) {
-            }
+            } catch (Exception ignored) { }
         }
         return jo.toString();
     }
@@ -499,7 +496,6 @@ public final class Http {
                 if (bodyBytes != null) os.write(bodyBytes);
                 os.flush();
             } catch (IOException e) {
-            Diag.caught(Diag.NET, e);
                 /* 写就失败了 = 这条连接已经死了（服务端空闲超时关掉了，
                  * 但本地还没感知到）。这时请求**确定没有被服务端执行**
                  * —— 要么一个字节都没发出去，要么发的是残缺的请求、
@@ -706,7 +702,6 @@ public final class Http {
         try {
             all = InetAddress.getAllByName(host);
         } catch (Throwable t) {
-            Diag.caught(Diag.NET, t);
             /* 系统解析器直接失败（DNS 挂了 / 被劫持成 NXDOMAIN）：再给 DoH 一次机会。
                以前这条路什么都不做，于是「换 DoH 就能通」的网络里，App 只能干等
                系统那套超时。只在失败时才走 —— 正常解析一次就返回，不额外加延迟。 */
@@ -797,8 +792,7 @@ public final class Http {
                         InetAddress a = InetAddress.getByName(m.group(1));  // 字面 IP，不查 hosts
                         if (!isLoopbackAddr(a)) return a;
                     }
-                } catch (Throwable ignored) {
-                }
+                } catch (Throwable ignored) { }
             }
         } finally {
             IN_DOH.set(Boolean.FALSE);
@@ -818,8 +812,7 @@ public final class Http {
                 for (String h : hosts) {
                     try {
                         InetAddress.getByName(h);
-                    } catch (Exception ignored) {
-                    }
+                    } catch (Exception ignored) { }
                 }
             }
         }, "http-warmup").start();
@@ -885,7 +878,6 @@ public final class Http {
             try {
                 size = Integer.parseInt(line.trim().split(";")[0], 16);
             } catch (Exception e) {
-            Diag.caught(Diag.NET, e);
                 return new ChunkResult(out.toByteArray(), false);
             }
             if (size == 0) {

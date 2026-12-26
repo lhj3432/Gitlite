@@ -26,10 +26,6 @@ public class App extends Application {
     public void onCreate() {
         super.onCreate();
 
-        /* 错误日志 / 崩溃自记 / 诊断上报已按用户要求整体移除：
-           CrashLog、LogBook、LogProvider 三个类都删了，Diag 只剩空壳。
-           这里原来那三行 install 一并去掉。 */
-
         /* 顺手把常用域名的 DNS 解析掉。
          *
          * 首屏那几个请求都要先解析 api.github.com，运营商 DNS 动辄上百毫秒，

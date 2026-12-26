@@ -429,15 +429,6 @@
         if (i >= 0) { favs.splice(i, 1); window.Store.setJSON(fk, favs); }
       } catch (e) { }
       return n;
-    },
-
-    /** 刷新快照：列表详情页后台逐仓 /repos/<full_name> 后调用 */
-    updateRepo: function (id, repo, login) {
-      var lists = load(login), l = find(lists, id);
-      if (!l || !l.repos || !l.repos[repo.full_name]) return false;
-      l.repos[repo.full_name] = snap(repo);
-      save(login || me(), lists);
-      return true;
     }
   };
 

@@ -15,7 +15,6 @@ import android.graphics.Insets;
 import android.graphics.Matrix;
 import android.media.ExifInterface;
 import android.net.Uri;
-import android.os.Build;
 import android.os.Environment;
 import android.provider.MediaStore;
 import android.os.VibrationEffect;
@@ -375,7 +374,6 @@ public class JsBridge {
                         + JSONObject.quote(r.headers == null ? "{}" : r.headers) + ")";
                 runJs(js);
             } catch (Throwable t) {
-            Diag.caught(Diag.NATIVE, t);
                 String msg = t.getMessage();
                 if (msg == null) msg = t.getClass().getSimpleName();
                 String js = "window.Native._cb(" + JSONObject.quote(String.valueOf(id)) + ",0,"
@@ -410,7 +408,6 @@ public class JsBridge {
                 Http.Response r = Http.requestB64("GET", url, null, headers);
                 emitB64(id, r.code, r.body, r.headers == null ? "{}" : r.headers);
             } catch (Throwable t) {
-            Diag.caught(Diag.NATIVE, t);
                 String msg = t.getMessage();
                 if (msg == null) msg = t.getClass().getSimpleName();
                 emitB64(id, 0, "", "{\"error\":" + JSONObject.quote(msg) + "}");
@@ -493,10 +490,6 @@ public class JsBridge {
 
     /** 当前挂起的文件选择回调 id（一次只允许一个）。 */
     private String pendingPickId;
-    private String pendingUploadId;
-    private Uri pendingUploadUri;
-    private String pendingUploadUrl;
-    private String pendingUploadHeaders;
 
     /*
      * 打开选择器；结果通过 window.Native._pick(id, json) 回调。
@@ -655,18 +648,14 @@ public class JsBridge {
         try {
             activity.startActivityForResult(docIntent(types), FilePick.REQ_PICK);
             return;
-        } catch (Exception e) {
-            Diag.caught(Diag.NATIVE, e);
-        }
+        } catch (Exception e) { }
         for (String pkg : new String[]{"com.google.android.documentsui", "com.android.documentsui"}) {
             try {
                 Intent i = docIntent(types);
                 i.setPackage(pkg);
                 activity.startActivityForResult(i, FilePick.REQ_PICK);
                 return;
-            } catch (Exception e) {
-                Diag.caught(Diag.NATIVE, e);
-            }
+            } catch (Exception e) { }
         }
         try {
             Intent i = new Intent(Intent.ACTION_GET_CONTENT);
@@ -680,9 +669,7 @@ public class JsBridge {
             i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
             activity.startActivityForResult(Intent.createChooser(i, "选择文件"), FilePick.REQ_PICK);
             return;
-        } catch (Exception e) {
-            Diag.caught(Diag.NATIVE, e);
-        }
+        } catch (Exception e) { }
         failPick(pendingPickId, "无法打开文件选择器");
     }
 
@@ -733,7 +720,6 @@ public class JsBridge {
         try {
             activity.requestPermissions(need.toArray(new String[0]), REQ_MEDIA_PERM);
         } catch (Exception e) {
-            Diag.caught(Diag.NATIVE, e);
             return true;   // 申请失败也别把选择器堵死
         }
         return false;
@@ -834,7 +820,6 @@ public class JsBridge {
             runJs("window.Native._pick(" + JSONObject.quote(id) + ","
                     + arr.toString() + ",\"\")");
         } catch (Exception e) {
-            Diag.caught(Diag.NATIVE, e);
             failPick(id, "读取文件信息失败");
         }
     }
@@ -866,7 +851,6 @@ public class JsBridge {
                         | Intent.FLAG_GRANT_PREFIX_URI_PERMISSION);
                 activity.startActivityForResult(i, FilePick.REQ_PICK_FOLDER);
             } catch (Exception e) {
-            Diag.caught(Diag.NATIVE, e);
                 failPick(pendingPickId, "无法打开文件夹选择器");
             }
         });
@@ -903,7 +887,6 @@ public class JsBridge {
             runJs("window.Native._pick(" + JSONObject.quote(id) + ","
                     + jo.toString() + ",\"\")");
         } catch (Exception e) {
-            Diag.caught(Diag.NATIVE, e);
             failPick(id, "读取文件夹信息失败");
         }
     }
@@ -935,7 +918,6 @@ public class JsBridge {
                 runJs("window.Native._list(" + JSONObject.quote(String.valueOf(id)) + ","
                         + arr.toString() + ",\"\")");
             } catch (Throwable t) {
-            Diag.caught(Diag.NATIVE, t);
                 String msg = t.getMessage();
                 if (msg == null) msg = t.getClass().getSimpleName();
                 runJs("window.Native._list(" + JSONObject.quote(String.valueOf(id))
@@ -981,7 +963,6 @@ public class JsBridge {
                 runJs("window.Native._read(" + JSONObject.quote(String.valueOf(id)) + ","
                         + JSONObject.quote(b64) + ",\"\")");
             } catch (Throwable t) {
-            Diag.caught(Diag.NATIVE, t);
                 String msg = t.getMessage();
                 if (msg == null) msg = t.getClass().getSimpleName();
                 runJs("window.Native._read(" + JSONObject.quote(String.valueOf(id)) + ",null,"
@@ -1050,7 +1031,6 @@ public class JsBridge {
                 runJs("window.Native._img(" + JSONObject.quote(String.valueOf(id)) + ","
                         + JSONObject.quote(b64) + ",\"\")");
             } catch (Throwable t) {
-                Diag.caught(Diag.NATIVE, t);
                 String msg = t.getMessage();
                 if (msg == null) msg = t.getClass().getSimpleName();
                 runJs("window.Native._img(" + JSONObject.quote(String.valueOf(id)) + ",null,"
@@ -1139,7 +1119,6 @@ public class JsBridge {
                         + r.code + "," + JSONObject.quote(r.body == null ? "" : r.body) + ","
                         + JSONObject.quote(r.headers == null ? "{}" : r.headers) + ")");
             } catch (Throwable t) {
-            Diag.caught(Diag.NATIVE, t);
                 String msg = t.getMessage();
                 if (msg == null) msg = t.getClass().getSimpleName();
                 runJs("window.Native._cb(" + JSONObject.quote(String.valueOf(id)) + ",0,"
@@ -1197,7 +1176,6 @@ public class JsBridge {
                         + r.code + "," + JSONObject.quote(r.body == null ? "" : r.body) + ","
                         + JSONObject.quote(r.headers == null ? "{}" : r.headers) + ")");
             } catch (Throwable t) {
-            Diag.caught(Diag.NATIVE, t);
                 String msg = t.getMessage();
                 if (msg == null) msg = t.getClass().getSimpleName();
                 runJs("window.Native._cb(" + JSONObject.quote(String.valueOf(id)) + ",0,"
@@ -1293,7 +1271,6 @@ public class JsBridge {
                         + r.code + "," + JSONObject.quote(r.body == null ? "" : r.body) + ","
                         + JSONObject.quote(r.headers == null ? "{}" : r.headers) + ")");
             } catch (Throwable t) {
-            Diag.caught(Diag.NATIVE, t);
                 String msg = t.getMessage();
                 if (msg == null) msg = t.getClass().getSimpleName();
                 runJs("window.Native._cb(" + JSONObject.quote(String.valueOf(id)) + ",0,"
@@ -1348,7 +1325,6 @@ public class JsBridge {
                 for (byte b : md.digest()) sb.append(String.format("%02x", b));
                 out = sb.toString();
             } catch (Throwable t) {
-            Diag.caught(Diag.NATIVE, t);
                 out = null;
             }
             runJs("window.Native._cb(" + JSONObject.quote(String.valueOf(id)) + ","
@@ -1383,7 +1359,6 @@ public class JsBridge {
                         + r.code + "," + JSONObject.quote(r.body == null ? "" : r.body) + ","
                         + JSONObject.quote(r.headers == null ? "{}" : r.headers) + ")");
             } catch (Throwable t) {
-            Diag.caught(Diag.NATIVE, t);
                 String msg = t.getMessage();
                 if (msg == null) msg = t.getClass().getSimpleName();
                 runJs("window.Native._cb(" + JSONObject.quote(String.valueOf(id)) + ",0,"
@@ -1401,7 +1376,6 @@ public class JsBridge {
         try {
             return BuildConfig.VERSION_NAME;
         } catch (Throwable t) {
-            Diag.caught(Diag.NATIVE, t);
             return "";
         }
     }
@@ -1519,9 +1493,7 @@ public class JsBridge {
                     activity.requestPermissions(
                             new String[]{android.Manifest.permission.POST_NOTIFICATIONS},
                             REQ_NOTIF_PERM);
-                } catch (Exception e) {
-                    Diag.caught(Diag.NATIVE, e);
-                }
+                } catch (Exception e) { }
             });
         } catch (Throwable ignored) { }
     }
@@ -1586,9 +1558,7 @@ public class JsBridge {
                     f.delete();
                 //noinspection ResultOfMethodCallIgnored
                 tmp.renameTo(f);
-            } catch (Throwable t) {
-                Diag.caught(Diag.NATIVE, t);
-            }
+            } catch (Throwable t) { }
         });
     }
 
@@ -1600,8 +1570,7 @@ public class JsBridge {
                 java.io.File f = backdropFile(activity);
                 if (f.exists()) //noinspection ResultOfMethodCallIgnored
                     f.delete();
-            } catch (Throwable ignored) {
-            }
+            } catch (Throwable ignored) { }
         });
     }
 
@@ -1624,7 +1593,6 @@ public class JsBridge {
                 i.putExtra(Intent.EXTRA_SUBJECT, title == null ? "" : title);
                 activity.startActivity(Intent.createChooser(i, "分享"));
             } catch (Exception e) {
-            Diag.caught(Diag.NATIVE, e);
                 Toast.makeText(activity, "无法分享", Toast.LENGTH_SHORT).show();
             }
         });
@@ -1644,7 +1612,6 @@ public class JsBridge {
                 i.putExtra(WebViewActivity.EXTRA_TITLE, title);
                 activity.startActivity(i);
             } catch (Exception e) {
-            Diag.caught(Diag.NATIVE, e);
                 Toast.makeText(activity, "无法打开页面", Toast.LENGTH_SHORT).show();
             }
         });
@@ -1677,7 +1644,6 @@ public class JsBridge {
                 if (isWebUrl(url)) i.addCategory(Intent.CATEGORY_BROWSABLE);
                 activity.startActivity(i);
             } catch (Exception e) {
-            Diag.caught(Diag.NATIVE, e);
                 // 没人接这条 scheme（多半是对应 App 没装）：退回浏览器打开
                 try {
                     if (!isWebUrl(url)) {
@@ -1694,13 +1660,45 @@ public class JsBridge {
 
     private static String nzName(String s) { return s == null || s.isEmpty() ? "?" : s; }
 
+    /**
+     * 系统下载组件（com.android.providers.downloads）的状态。
+     *
+     * 下载失败时给用户的一句现场描述（被冻结 / 被停用 / 正常）。纯内存查询，
+     * 不落盘。原来挂在 Diag 上，Diag 删掉后跟着搬到这里，是它唯一的用处。
+     */
+    private static String downloadManagerState(Context ctx) {
+        try {
+            PackageManager pm = ctx.getPackageManager();
+            int st;
+            try {
+                st = pm.getApplicationEnabledSetting("com.android.providers.downloads");
+            } catch (Throwable t) {
+                return "未找到该组件（" + nz(t.getMessage(), t.getClass().getSimpleName()) + "）";
+            }
+            if (st == PackageManager.COMPONENT_ENABLED_STATE_DISABLED
+                    || st == PackageManager.COMPONENT_ENABLED_STATE_DISABLED_USER
+                    || st == PackageManager.COMPONENT_ENABLED_STATE_DISABLED_UNTIL_USED) {
+                return "已停用/冻结（enabledSetting=" + st + "），下载会失败";
+            }
+            if (pm.resolveContentProvider("downloads", 0) == null) {
+                return "已停用/冻结（downloads Provider 解析不到），下载会失败";
+            }
+            return "正常";
+        } catch (Throwable t) {
+            return "检查失败：" + nz(t.getMessage(), t.getClass().getSimpleName());
+        }
+    }
+
+    private static String nz(String s, String def) {
+        return (s == null || s.trim().isEmpty()) ? def : s;
+    }
+
     /** 是不是 http/https 链接（只有这类才该带 CATEGORY_BROWSABLE） */
     private static boolean isWebUrl(String url) {
         try {
             String s = Uri.parse(url).getScheme();
             return s != null && (s.equalsIgnoreCase("http") || s.equalsIgnoreCase("https"));
         } catch (Exception e) {
-            Diag.caught(Diag.NATIVE, e);
             return false;
         }
     }
@@ -1907,7 +1905,6 @@ public class JsBridge {
 
                     toast("已保存到相册");
                 } catch (Throwable t) {
-            Diag.caught(Diag.NATIVE, t);
                     /*
                       记一笔：把**真实地址**和异常类型写进错误日志。
 
@@ -2337,7 +2334,6 @@ public class JsBridge {
                 runJs("window.Native._runlogs(" + JSONObject.quote(id) + ","
                         + JSONObject.quote(jo.toString()) + ",\"\")");
             } catch (Throwable t) {
-                Diag.caught(Diag.NATIVE, t);
                 String msg = t.getMessage();
                 if (msg == null || msg.isEmpty()) msg = "读取日志失败";
                 runJs("window.Native._runlogs(" + JSONObject.quote(id) + ",null,"
@@ -2468,7 +2464,6 @@ public class JsBridge {
                         | Intent.FLAG_GRANT_PREFIX_URI_PERMISSION);
                 activity.startActivityForResult(i, DlDir.REQ_PICK);
             } catch (Throwable e) {
-                Diag.caught(Diag.NATIVE, e);
                 Toast.makeText(activity, "无法打开目录选择器", Toast.LENGTH_SHORT).show();
             }
         });
@@ -2508,7 +2503,6 @@ public class JsBridge {
             try { dm.remove(id); } catch (Throwable ignored) { }
             return u;
         } catch (Throwable e) {
-            Diag.caught(Diag.NATIVE, e);
             return "";
         } finally {
             if (in != null) { try { in.close(); } catch (Throwable ignored) { } }
@@ -2516,10 +2510,6 @@ public class JsBridge {
     }
 
 
-    /** 议题（Issue / PR）内触发的下载：落到 GitLite/议题/ */
-    public static final String DL_CATEGORY_ISSUE = "议题";
-    /** Release 相关下载：落到 GitLite/release/ */
-    public static final String DL_CATEGORY_RELEASE = "release";
 
     /**
      * 清洗前端传来的下载分类（子目录名）。
@@ -2603,8 +2593,6 @@ public class JsBridge {
                                  String userAgent, boolean autoInstall, String expectedSha,
                                  long expectedBytes, String category) {
         if (url == null || url.isEmpty()) return;
-        Diag.n(Diag.DL, "发起下载：" + nzName(filename) + "；组件状态："
-                + Diag.downloadManagerState(activity));
         /* 自定义下载位置：每次下载前统一刷新，保证静态路径函数拿到最新根名 */
         refreshDlRoot();
         final String name = (filename == null || filename.isEmpty()) ? "download" : filename;
@@ -2692,7 +2680,6 @@ public class JsBridge {
                             cands, dlCategory);
                     t.expectedBytes = expectedBytes;
                     if (!startTask(t)) {
-                        Diag.e(Diag.DL, "下载失败（用户可见提示）", "组件状态：" + Diag.downloadManagerState(activity), null);
                     Toast.makeText(activity, "下载失败", Toast.LENGTH_SHORT).show();
                         return;
                     }
@@ -2708,8 +2695,6 @@ public class JsBridge {
                             : "开始下载 " + name, Toast.LENGTH_SHORT).show();
                     startWatch();
                 } catch (Exception e) {
-            Diag.caught(Diag.NATIVE, e);
-                    Diag.e(Diag.DL, "下载失败（用户可见提示）", "组件状态：" + Diag.downloadManagerState(activity), null);
                     Toast.makeText(activity, "下载失败", Toast.LENGTH_SHORT).show();
                 }
             });
@@ -2802,7 +2787,6 @@ public class JsBridge {
      * 一条不剩时才按失败收尾 —— 那才是真的没辙。
      */
     private void resumeTakeoverFailed(ResumeTask rt, String reason) {
-        Diag.n(Diag.ALGO, "续传接管失败：" + (reason == null ? "未提供" : reason));
         final DlTask owner = rt.owner;
         if (owner == null) {
             finishResume(rt, false, rt.done, reason, false);
@@ -2832,8 +2816,6 @@ public class JsBridge {
         }
         addHistory(owner, false, rt.done);
         final String n = owner.filename;
-        Diag.e(Diag.ALGO, "所有下载通道都试过仍失败",
-                "文件：" + n + "（含换道接力）；原因：" + (reason == null ? "未提供" : reason), null);
         activity.runOnUiThread(() -> Toast.makeText(activity,
                 "下载失败：" + n + "（所有通道都试过了，请检查网络）",
                 Toast.LENGTH_LONG).show());
@@ -2879,8 +2861,6 @@ public class JsBridge {
         } catch (Throwable ignored) { }
 
         if (!ok) {
-            Diag.e(Diag.ALGO, "续传接管收尾判定失败",
-                    "文件：" + t.filename + "；原因：" + (reason == null ? "未提供" : reason), null);
             Toast.makeText(activity,
                     "下载失败" + (reason == null || reason.isEmpty() ? "" : "：" + reason),
                     Toast.LENGTH_SHORT).show();
@@ -2930,7 +2910,6 @@ public class JsBridge {
                     activity.getPackageName() + ApkProvider.AUTHORITY_SUFFIX, outName);
             openInstaller(uri);
         } catch (Throwable e) {
-            Diag.caught(Diag.NATIVE, e);
             Toast.makeText(activity,
                     "请在下载目录中找到该 APK 并安装", Toast.LENGTH_LONG).show();
         }
@@ -2974,9 +2953,7 @@ public class JsBridge {
             if (sb.toString().equalsIgnoreCase(expected.trim())) return null;
             return "校验和不一致（安装包可能被篡改）";
         } catch (Throwable t) {
-            Diag.caught(Diag.NATIVE, t);
             String r = "校验失败：" + t.getClass().getSimpleName();
-        Diag.e(Diag.ALGO, "SHA-256 校验过程抛异常", "文件：" + file.getName() + "；" + r, t);
         return r;
         } finally {
             if (in != null) try { in.close(); } catch (Throwable ignored) { }
@@ -3098,7 +3075,6 @@ public class JsBridge {
             file.delete();     // 私有目录那份可以清掉，省空间
             return true;
         } catch (Throwable e) {
-            Diag.caught(Diag.NATIVE, e);
             /* 失败要收摊：留着 pending 记录会变成一个永远看不见的幽灵文件 */
             if (item != null) {
                 try { activity.getContentResolver().delete(item, null, null); }
@@ -3139,7 +3115,6 @@ public class JsBridge {
             String cat = safeCategory(category);
             return cat.isEmpty() ? g : new File(g, cat);
         } catch (Throwable e) {
-            Diag.caught(Diag.NATIVE, e);
             return null;
         }
     }
@@ -3314,8 +3289,7 @@ public class JsBridge {
                        进度保护要算百分比，靠它（HEAD 探出来的 expectedBytes
                        常常是 0 —— 很多镜像不响应 HEAD）。 */
                     if (ti >= 0) dmTotal = c.getLong(ti);
-                } catch (Throwable ignored) {
-                } finally {
+                } catch (Throwable ignored) { } finally {
                     if (c != null) c.close();
                 }
                 if (status == DownloadManager.STATUS_FAILED
@@ -3439,13 +3413,9 @@ public class JsBridge {
                     if (owner == null || owner.idx + 1 >= owner.urls.size()) {
                         /* 没有下一条了：安静地下完，别把还能下完的文件掐死 */
                         rt.slowGiveUp = true;
-                        Diag.n(Diag.ALGO, "接管的最后一条通道也慢：停止换道，继续下载 · "
-                                + rt.filename);
                         continue;
                     }
                     recordSlowEvent(rnow);
-                    Diag.n(Diag.ALGO, "接管任务速度太慢：换下一条 · " + rt.filename
-                            + " · " + (rt.bps / 1024) + "KB/s");
                     rt.running = false;
                     ResumeDownloader.Handle h = rt.handle;
                     if (h != null) h.cancel();
@@ -3575,7 +3545,6 @@ public class JsBridge {
             t.resumeSeed = written;
             return written;
         } catch (Throwable e) {
-            Diag.caught(Diag.NATIVE, e);
             return 0;
         } finally {
             if (out != null) { try { out.close(); } catch (Throwable ignored) { } }
@@ -3653,7 +3622,6 @@ public class JsBridge {
             startWatch();
             return true;
         } catch (Throwable e) {
-            Diag.caught(Diag.NATIVE, e);
             android.util.Log.w("GitLite", "续传接管启动失败", e);
             return false;
         }
@@ -3698,7 +3666,6 @@ public class JsBridge {
 
         if (wrap && t.idx + 1 >= t.urls.size()) {
             /* 手动换道：回绕。idx 先退一格，下面的 idx++ 会把它变回 0 */
-            Diag.n(Diag.ALGO, "手动换道：已到最后一条，回到第一条重走");
             t.idx = -1;
         }
         if (t.idx + 1 >= t.urls.size()) {
@@ -3712,8 +3679,6 @@ public class JsBridge {
             if (!wrap && "速度太慢".equals(why) && !t.slowGiveUp) {
                 t.slowGiveUp = true;
                 t.slowStrikes = 0;
-                Diag.n(Diag.ALGO, "最后一条通道也慢：停止换道，继续下载 · "
-                        + t.filename + " · " + t.channel());
                 return;
             }
             if (dm != null && t.id > 0) {
@@ -3725,15 +3690,11 @@ public class JsBridge {
             /* 一条都不剩了：这才算真正的失败，落进历史里 */
             addHistory(t, false, bytes);
             final String n = t.filename;
-            Diag.e(Diag.ALGO, "所有下载通道都试过仍失败",
-                    "文件：" + n + "；共 " + t.urls.size() + " 条通道；"
-                            + Diag.downloadManagerState(activity), null);
             activity.runOnUiThread(() -> Toast.makeText(activity,
                     "下载失败：" + n + "（所有通道都试过了，请检查网络）",
                     Toast.LENGTH_LONG).show());
             return;
         }
-        Diag.n(Diag.ALGO, "下载换道：" + t.channel() + " → 下一条（共 " + t.urls.size() + " 条）");
         t.idx++;
         t.slowStrikes = 0;
         t.slowGiveUp = false;          /* 换了新通道，慢判定重新上岗 */
@@ -3863,7 +3824,6 @@ public class JsBridge {
                     if (!startTask(t)) {
                         addHistory(t, false, bytes);
                         final String n = t.filename;
-                        Diag.e(Diag.DL, "下载失败（换道后仍起不来）", "文件：" + n, null);
                         activity.runOnUiThread(() -> Toast.makeText(activity,
                                 "下载失败：" + n, Toast.LENGTH_SHORT).show());
                         return;
@@ -3874,7 +3834,6 @@ public class JsBridge {
                             reason + "，已切换到" + ch,
                             Toast.LENGTH_SHORT).show());
                 } catch (Throwable e) {
-            Diag.caught(Diag.NATIVE, e);
                     /* 兜底：换道线程自己炸了也不能把任务丢在半路 */
                     t.switching = false;
                     discardResumePart(t);
@@ -3943,8 +3902,7 @@ public class JsBridge {
                 String p = c.getString(j);
                 if (p != null && !p.isEmpty()) return p;
             }
-        } catch (Throwable ignored) {
-        } finally {
+        } catch (Throwable ignored) { } finally {
             if (c != null) { try { c.close(); } catch (Throwable ignored) { } }
         }
         return "";
@@ -4212,12 +4170,7 @@ public class JsBridge {
                                 if (st.candIdx + 1 >= st.candCount) {
                                     /* 没有下一条可换：别掐死还能下完的文件 */
                                     st.slowGiveUp = true;
-                                    Diag.n(Diag.ALGO, "流式下载的最后一条通道也慢：继续下载 · "
-                                            + st.filename + " · " + (sp / 1024) + "KB/s");
                                 } else {
-                                    Diag.n(Diag.ALGO, "流式下载速度太慢：换下一条 · "
-                                            + st.filename + " · " + st.channel
-                                            + " · " + (sp / 1024) + "KB/s");
                                     throw new java.io.IOException("速度太慢");
                                 }
                             }
@@ -4360,9 +4313,7 @@ public class JsBridge {
                     copyFile(tmp, dst);
                     u = ApkProvider.uriFor(
                             activity.getPackageName() + ApkProvider.AUTHORITY_SUFFIX, apkName);
-                } catch (Throwable e) {
-                    Diag.caught(Diag.NATIVE, e);
-                }
+                } catch (Throwable e) { }
                 apkUri = u;
             } else {
                 apkUri = null;
@@ -4431,8 +4382,6 @@ public class JsBridge {
             toast("已取消下载 " + name);
             return true;
         }
-        Diag.e(Diag.DL, "自动流式下载未成功，改走系统下载器",
-                "文件名：" + name + "；最后一条通道：" + usedChannel + "；原因：" + reason, null);
         /* 交给 DownloadManager 兜底：它会自己登记任务，进行中状态照样能显示 */
         return false;
     }
@@ -4494,7 +4443,6 @@ public class JsBridge {
             if (!isSignedAssetHost(finalUrl)) return null;
             return finalUrl;
         } catch (Throwable t) {
-            Diag.caught(Diag.NATIVE, t);
             return null;
         }
     }
@@ -4624,8 +4572,6 @@ public class JsBridge {
             } catch (Throwable ignored) { }
             sSlowBps = slow;
             sKeepRatio = ratio;
-            Diag.n(Diag.ALGO, "换道阈值已更新：慢 " + (slow / 1024) + "KB/s，保护线 "
-                    + ((long) (slow * ratio) / 1024) + "KB/s（×" + ratio + "）");
         } catch (Throwable ignored) { }
     }
 
@@ -5037,11 +4983,7 @@ public class JsBridge {
             }
             return id;
         } catch (Throwable e) {
-            Diag.caught(Diag.NATIVE, e);
             android.util.Log.w("GitLite", "enqueue 失败", e);
-            Diag.e(Diag.SYS, "系统下载器没接住这次下载任务",
-                    "文件：" + t.filename + "；通道：" + t.channel()
-                            + "；组件状态：" + Diag.downloadManagerState(activity), e);
             return -1;
         }
     }
@@ -5407,9 +5349,7 @@ public class JsBridge {
                否则「一条通道都没有」会退化成只能直连 */
             if (l.isEmpty()) return;
             DownloadChannels.setList(l);
-        } catch (Throwable t) {
-            Diag.caught(Diag.NATIVE, t);
-        }
+        } catch (Throwable t) { }
     }
 
     private void saveChannels() {
@@ -5425,9 +5365,7 @@ public class JsBridge {
                 a.put(o);
             }
             dlPrefs().edit().putString(KEY_CH_LIST, a.toString()).apply();
-        } catch (Throwable t) {
-            Diag.caught(Diag.NATIVE, t);
-        }
+        } catch (Throwable t) { }
     }
 
     /** 当前清单（管理界面用）：id / label / prefix / 是否内置 / 适用范围 */
@@ -5832,7 +5770,6 @@ public class JsBridge {
             if (dt < 100) dt = 100;
             return got * 1000L / dt;
         } catch (Throwable t) {
-            Diag.caught(Diag.NATIVE, t);
             return -1;
         } finally {
             if (c != null) { try { c.disconnect(); } catch (Throwable ignored) { } }
@@ -5913,7 +5850,6 @@ public class JsBridge {
             while (h.endsWith("/")) h = h.substring(0, h.length() - 1);
             return h;
         } catch (Throwable t) {
-            Diag.caught(Diag.NATIVE, t);
             return mirrorPrefix;
         }
     }
@@ -5978,8 +5914,7 @@ public class JsBridge {
                     /* 还有下一条通道才让前端显示「更换通道」按钮 */
                     o.put("sw", t.canSwitch() ? 1 : 0);
                     arr.put(o);
-                } catch (Throwable ignored) {
-                } finally {
+                } catch (Throwable ignored) { } finally {
                     if (c != null) c.close();
                 }
             }
@@ -6040,7 +5975,6 @@ public class JsBridge {
 
             return arr.toString();
         } catch (Throwable t) {
-            Diag.caught(Diag.NATIVE, t);
             return "[]";
         }
     }
@@ -6094,7 +6028,6 @@ public class JsBridge {
             if (sb.toString().equalsIgnoreCase(expected.trim())) return null;
             return "校验和不一致（安装包可能被篡改）";
         } catch (Throwable t) {
-            Diag.caught(Diag.NATIVE, t);
             first = t;
             return "读不到下载好的文件：" + t.getClass().getSimpleName();
         } finally {
@@ -6137,7 +6070,6 @@ public class JsBridge {
                不写的话完成广播收不到 —— 下载完不弹提示也不拉起安装。 */
             appCtx.registerReceiver(r, f, 4);
         } catch (Throwable t) {
-            Diag.caught(Diag.NATIVE, t);
             RX_DONE.set(false);   // 没注册上就放开，下次再试
         }
     }
@@ -6318,8 +6250,7 @@ public class JsBridge {
                         int i = c.getColumnIndex(android.provider.MediaStore.MediaColumns.SIZE);
                         return i >= 0 ? c.getLong(i) : -1;
                     }
-                } catch (Throwable ignored) {
-                } finally {
+                } catch (Throwable ignored) { } finally {
                     if (c != null) { try { c.close(); } catch (Throwable ignored) { } }
                 }
             }
@@ -6347,8 +6278,7 @@ public class JsBridge {
                 ok = si >= 0 && c.getInt(si) == DownloadManager.STATUS_SUCCESSFUL;
                 if (bi >= 0) bytes = c.getLong(bi);
             }
-        } catch (Throwable ignored) {
-        } finally {
+        } catch (Throwable ignored) { } finally {
             if (c != null) c.close();
         }
         if (!ok) {
@@ -6529,8 +6459,7 @@ public class JsBridge {
                     if (s != null && !s.isEmpty()) return Uri.parse(s);
                 }
             }
-        } catch (Throwable ignored) {
-        } finally {
+        } catch (Throwable ignored) { } finally {
             if (c != null) c.close();
         }
         return null;
@@ -6630,8 +6559,7 @@ public class JsBridge {
                                 MediaStore.VOLUME_EXTERNAL, id), null, null) > 0) gone = true;
                     } catch (Throwable ignored) { }
                 }
-            } catch (Throwable ignored) {
-            } finally {
+            } catch (Throwable ignored) { } finally {
                 if (c != null) { try { c.close(); } catch (Throwable ignored) { } }
             }
         }
@@ -6724,8 +6652,7 @@ public class JsBridge {
                                 + MediaStore.MediaColumns.RELATIVE_PATH + "=?",
                         new String[]{n, dir}, null);
                 if (c != null && c.moveToFirst()) return true;
-            } catch (Throwable ignored) {
-            } finally {
+            } catch (Throwable ignored) { } finally {
                 if (c != null) { try { c.close(); } catch (Throwable ignored) { } }
             }
         }
@@ -6760,8 +6687,7 @@ public class JsBridge {
                                 MediaStore.VOLUME_EXTERNAL, id), null, null) > 0) gone = true;
                     } catch (Throwable ignored) { }
                 }
-            } catch (Throwable ignored) {
-            } finally {
+            } catch (Throwable ignored) { } finally {
                 if (c != null) { try { c.close(); } catch (Throwable ignored) { } }
             }
         }
@@ -7089,11 +7015,6 @@ public class JsBridge {
 
     /** 用户主动清空过记录：置位后就不再自动扫回来，否则「清空」等于白点 */
     private static final String SP_DL_CLEARED = "dl_cleared";
-    /** 已经补回过一次，避免每次启动都去查 MediaStore */
-    private static final String SP_DL_RECOVERED = "dl_recovered";
-    /** 补回节流：页面 800ms 轮询一次，不能每次都扫 */
-    private static final long RECOVER_GAP_MS = 10_000L;
-    private volatile long lastRecoverAt = 0;
 
     /**
      * 扫 Download/GitLite/ 下**真实存在**的文件。
@@ -7134,8 +7055,7 @@ public class JsBridge {
                     String sub = subOfRel(rel);
                     out.add(new Object[]{n, sz, mod, sub});
                 }
-            } catch (Throwable ignored) {
-            } finally {
+            } catch (Throwable ignored) { } finally {
                 if (c != null) { try { c.close(); } catch (Throwable ignored) { } }
             }
         } catch (Throwable ignored) { }
@@ -7269,9 +7189,6 @@ public class JsBridge {
     }
 
     /* ─────────────── 磁盘 ⇄ 历史 双向同步 ─────────────── */
-
-    private volatile long lastSyncAt = 0;
-    private static final long SYNC_GAP_MS = 10_000L;
 
     /**
      * 找一条落盘名匹配、但 sub 为空的记录（老版本留下的那批）。
@@ -7805,7 +7722,6 @@ public class JsBridge {
                     try {
                         activity.startActivity(i);
                     } catch (Exception e) {
-            Diag.caught(Diag.NATIVE, e);
                         Toast.makeText(activity, "没有能打开这类文件的应用", Toast.LENGTH_SHORT).show();
                     }
                 }
@@ -7894,7 +7810,6 @@ public class JsBridge {
                 }
             }
         } catch (Throwable t) {
-            Diag.caught(Diag.NATIVE, t);
             /* 解压都失败了，自然谈不上装上 —— 撤回「正在装」 */
             toast("解压失败：" + zipName);
             return;
@@ -7942,7 +7857,6 @@ public class JsBridge {
             i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             activity.startActivity(i);
         } catch (Exception e) {
-            Diag.caught(Diag.NATIVE, e);
             /* 连安装器都拉不起来（ROM 屏蔽 / 没声明权限），这次更新等于没发生 */
             Toast.makeText(activity, "请在下载目录中找到该 APK 并安装", Toast.LENGTH_LONG).show();
         }
@@ -7961,8 +7875,7 @@ public class JsBridge {
                 Vibrator v = (Vibrator) activity.getSystemService(Context.VIBRATOR_SERVICE);
                 if (v == null) return;
                 v.vibrate(VibrationEffect.createOneShot(12, VibrationEffect.DEFAULT_AMPLITUDE));
-            } catch (Exception ignored) {
-            }
+            } catch (Exception ignored) { }
         });
     }
 
@@ -8157,8 +8070,7 @@ public class JsBridge {
             top = s[0];
             left = s[1];
             right = s[2];
-        } catch (Throwable ignored) {
-        }
+        } catch (Throwable ignored) { }
         return "[" + top + "," + bottomInsetPx() + "," + left + "," + right + "," + mode + "]";
     }
 
@@ -8248,7 +8160,6 @@ public class JsBridge {
         try {
             activity.getWindowManager().getDefaultDisplay().getRealMetrics(dm);
         } catch (Throwable t) {
-            Diag.caught(Diag.NATIVE, t);
             return REACH_UNKNOWN;
         }
         if (dm.heightPixels <= 0) return REACH_UNKNOWN;
@@ -8266,8 +8177,7 @@ public class JsBridge {
                     WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
             out[1] = side.left;
             out[2] = side.right;
-        } catch (Throwable ignored) {
-        }
+        } catch (Throwable ignored) { }
         return out;
     }
 
@@ -8291,12 +8201,10 @@ public class JsBridge {
                     default: return 0;
                 }
             }
-        } catch (Throwable ignored) {
-        }
+        } catch (Throwable ignored) { }
         try {
             if (ViewConfiguration.get(activity).hasPermanentMenuKey()) return 9;
-        } catch (Throwable ignored) {
-        }
+        } catch (Throwable ignored) { }
         return 0;
     }
 
@@ -8328,8 +8236,7 @@ public class JsBridge {
                 /* 三键导航下底部那条仍要跟主题实色（手势导航透明，靠前端 --safe-b 留白）。
                    35 起这个 API 已废弃，但对三键导航仍有效。 */
                 activity.getWindow().setNavigationBarColor(color);
-            } catch (Exception ignored) {
-            }
+            } catch (Exception ignored) { }
         });
     }
 
@@ -8358,7 +8265,6 @@ public class JsBridge {
                     & android.content.res.Configuration.UI_MODE_NIGHT_MASK;
             return mode == android.content.res.Configuration.UI_MODE_NIGHT_YES;
         } catch (Exception e) {
-            Diag.caught(Diag.NATIVE, e);
             return false;
         }
     }
@@ -8368,7 +8274,6 @@ public class JsBridge {
         try {
             return activity.getPackageManager().getPackageInfo(activity.getPackageName(), 0).versionName;
         } catch (Exception e) {
-            Diag.caught(Diag.NATIVE, e);
             return "1.0.0";
         }
     }
@@ -8501,7 +8406,6 @@ public class JsBridge {
                     ok = true;
                 }
             } catch (Throwable t) {
-            Diag.caught(Diag.NATIVE, t);
                 reason = t.getMessage() == null ? "取不到" : t.getMessage();
             }
 

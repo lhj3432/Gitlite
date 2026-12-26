@@ -1248,67 +1248,6 @@
    *   长哈希要能整段选中复制，不能被压成省略号（见 app.css 里 .md table 那段）。
    */
 
-  /* ------------------------------------------------------------
-   * 指纹表格渲染：「关于」页用这一套。
-   *
-   * 为什么还留着 ——
-   *   「关于」页没有「说明正文」可渲染，它读的是包里烙的常量
-   *   （api.js 的 SRC_SHA256 + 原生层读的安装包签名），
-   *   这两条不来自任何 Markdown，只能自己画。
-   *
-   * 为什么用表格 ——
-   *   指纹是「名称 / 值 / 操作」三元组，天生是表格。之前是每行
-   *   一块 div，标签和值上下挤在一起、行与行之间对不齐；
-   *   表格三列对齐后一眼能扫完，也与说明正文里的表格同形。
-   * ------------------------------------------------------------ */
-  window.Fingerprints = {
-
-    /**
-     * "源码指纹（源码快照 SHA-256）" → { name:'源码指纹', algo:'源码快照 SHA-256' }
-     * 表格里名称列要短，算法那半截挪到名称下方的小字，整表才不挤。
-     */
-    splitKind: function (kind) {
-      var m = /^(.+?)[（(](.+?)[)）]\s*$/.exec(String(kind || ''));
-      if (m) return { name: m[1], algo: m[2] };
-      return { name: String(kind || ''), algo: '' };
-    },
-
-    /** @param items [{kind, val}] @param note 表下方那句提示（可空） */
-    cardHtml: function (items, note) {
-      var self = this;
-      return '<div class="fp-head">' + window.icon('shield', 14) + '<span>校验信息</span></div>' +
-        '<div class="fp-scroll"><table class="fp-table">' +
-        '<thead><tr><th>项目</th><th>指纹（完整值）</th><th class="fp-act-h"></th></tr></thead>' +
-        '<tbody>' +
-        items.map(function (it) {
-          var k = self.splitKind(it.kind);
-          return '<tr>' +
-            '<td class="fp-kind"><span class="fp-name">' + U.esc(k.name) + '</span>' +
-              (k.algo ? '<span class="fp-algo">' + U.esc(k.algo) + '</span>' : '') + '</td>' +
-            '<td class="fp-val"><code>' + U.esc(it.val) + '</code></td>' +
-            '<td class="fp-act">' +
-              '<button class="fp-copy" data-fp="' + U.esc(it.val) + '" ' +
-              'title="' + window.I18n.t("复制这枚指纹") + '" aria-label="复制' + U.esc(k.name) + '">' +
-              window.icon('copy', 14) + '</button>' +
-            '</td>' +
-            '</tr>';
-        }).join('') +
-        '</tbody></table></div>' +
-        (note ? '<div class="fp-hint">' + note + '</div>' : '');
-    },
-
-    /** 给容器内的复制按钮挂事件 */
-    bind: function (root) {
-      if (!root) return;
-      UI.$$('.fp-copy', root).forEach(function (b) {
-        b.onclick = function (e) {
-          if (e && e.stopPropagation) e.stopPropagation();
-          UI.copy(b.getAttribute('data-fp'), window.I18n.t('指纹已复制'));
-        };
-      });
-    }
-  };
-
   P.release = {
     title: window.I18n.t("发布详情"),
     render: function (ctx, host) {

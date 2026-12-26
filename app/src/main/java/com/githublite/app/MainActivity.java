@@ -6,19 +6,16 @@ import android.content.Context;
 import android.content.Intent;
 import android.graphics.Color;
 import android.net.Uri;
-import android.os.Build;
 import android.os.Bundle;
 import android.window.OnBackInvokedDispatcher;
 import android.util.Log;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
-import android.webkit.DownloadListener;
 import android.webkit.RenderProcessGoneDetail;
 import android.webkit.WebChromeClient;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
-import android.webkit.ValueCallback;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
 import android.webkit.WebViewClient;
@@ -100,7 +97,6 @@ public class MainActivity extends Activity {
         try {
             boot(savedInstanceState);
         } catch (Throwable e) {
-            com.githublite.app.Diag.caught(com.githublite.app.Diag.NATIVE, e);
             /* 走到这里就说明启动流程炸了。
              * 直接把堆栈画到屏幕上，让用户看得见、截得下来。 */
             showFatal(e);
@@ -109,10 +105,12 @@ public class MainActivity extends Activity {
 
     /** 真正的启动流程。外层 onCreate 负责兜底，这里专注干活 */
     private void boot(Bundle savedInstanceState) throws Throwable {
-        try { Diag.install(this); } catch (Throwable ignored) { }
         /* 老版本把临时文件写在 A/B 之外（filesDir/apks、外部私有目录下的下载
            残骸），搬家后那份还占着地方，启动时清一次 */
         try { AppStore.dropLegacyDirs(this); } catch (Throwable ignored) { }
+        /* .tmp 是「写一半」的残骸（设置文件、背景图都会先写 .tmp 再改名），
+           它们落在 A 和 filesDir 根上，清缓存扫不到，启动时一并清掉 */
+        try { AppStore.sweepTmp(this); } catch (Throwable ignored) { }
 
         /* 过了卡点再预热 DNS。
          *
@@ -512,8 +510,7 @@ public class MainActivity extends Activity {
                 } else {
                     name = Uri.parse(url).getLastPathSegment();
                 }
-            } catch (Exception ignored) {
-            }
+            } catch (Exception ignored) { }
             try {
                     /* 统一交给 JsBridge：加速通道、卡住/失败自动换道、落盘位置
                      * （Download/GitLite/）、进度条登记全在那边一份实现，
@@ -521,7 +518,6 @@ public class MainActivity extends Activity {
                 if (bridge != null) bridge.enqueueWebViewDownload(url, userAgent, name);
                 else openExternal(url);
             } catch (Exception e) {
-            com.githublite.app.Diag.caught(com.githublite.app.Diag.NATIVE, e);
                 openExternal(url);
             }
         });
@@ -532,8 +528,7 @@ public class MainActivity extends Activity {
             try {
                 contentRoot.removeView(dead);
                 dead.destroy();
-            } catch (Throwable ignored) {
-            }
+            } catch (Throwable ignored) { }
         }
         webView = v;
     }
@@ -546,14 +541,12 @@ public class MainActivity extends Activity {
         try {
             Log.w("GitLite", "WebView 渲染进程退出（crash=" +
                     (detail != null && detail.didCrash()) + "），正在重建");
-        } catch (Throwable ignored) {
-        }
+        } catch (Throwable ignored) { }
         try {
             attachWebView();
             webView.loadUrl(HOME_URL);
             toastTrouble("页面被系统回收了，正在重新加载", Toast.LENGTH_SHORT);
         } catch (Throwable t) {
-            com.githublite.app.Diag.caught(com.githublite.app.Diag.NATIVE, t);
             finish();       // 实在起不来：干脆收掉，别留一张不会动的图
         }
         return true;
@@ -594,8 +587,7 @@ public class MainActivity extends Activity {
            minSdk 35 起只有 setAlgorithmicDarkeningAllowed（33+）这一条路。 */
         try {
             s.setAlgorithmicDarkeningAllowed(false);
-        } catch (Throwable ignored) {
-        }
+        } catch (Throwable ignored) { }
     }
 
     /**
@@ -638,7 +630,6 @@ public class MainActivity extends Activity {
             i.putExtra(WebViewActivity.EXTRA_TITLE, title);
             startActivity(i);
         } catch (Exception e) {
-            com.githublite.app.Diag.caught(com.githublite.app.Diag.NATIVE, e);
             openExternal(url);
         }
     }
@@ -650,7 +641,6 @@ public class MainActivity extends Activity {
             if (isWebUrl(url)) i.addCategory(Intent.CATEGORY_BROWSABLE);
             startActivity(i);
         } catch (Exception e) {
-            com.githublite.app.Diag.caught(com.githublite.app.Diag.NATIVE, e);
             try {
                 if (!isWebUrl(url)) {
                     Intent web = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
@@ -669,7 +659,6 @@ public class MainActivity extends Activity {
             String s = Uri.parse(url).getScheme();
             return s != null && (s.equalsIgnoreCase("http") || s.equalsIgnoreCase("https"));
         } catch (Exception e) {
-            com.githublite.app.Diag.caught(com.githublite.app.Diag.NATIVE, e);
             return false;
         }
     }

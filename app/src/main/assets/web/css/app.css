@@ -627,7 +627,7 @@ html[data-editing="1"] #view { padding-bottom: 24px; }
 .skel { background: var(--skeleton); animation: shimmer 1.4s infinite linear; }
 @keyframes shimmer { 0%{opacity:1} 50%{opacity:.55} 100%{opacity:1} }
 .skel-row { height: 16px; margin: 10px 14px; }
-.skel-row.w60 { width: 60%; } .skel-row.w40 { width: 40%; } .skel-row.w80 { width: 80%; }
+.skel-row.w40 { width: 40%; } .skel-row.w80 { width: 80%; }
 .spinner {
   width: 18px; height: 18px; border: 2px solid var(--border); border-top-color: var(--accent);
   border-radius: 50%; animation: spin .7s linear infinite; margin: 0 auto;
@@ -1515,7 +1515,6 @@ html[data-theme="dark"] .breadcrumb {
 .set-note { color: var(--fg-muted); border-bottom: 1px solid var(--border-muted); }
 .set-group-title { padding: 14px 14px 8px; font-size: 12px; font-weight: 600; color: var(--fg-muted); }
 
-.set-row .set-sub { display: block; font-size: 12px; color: var(--fg-muted); font-weight: 400; margin-top: 2px; }
 
 /* ============ 登录 ============ */
 .login-wrap { padding: 24px 20px calc(24px + var(--safe-b)); }
@@ -2462,67 +2461,6 @@ input[type="search"]::-webkit-search-decoration { -webkit-appearance: none; disp
   padding: 14px 12px 18px;
   font-size: 12px;
   color: var(--fg-muted);
-}
-
-/* ============ 校验信息表格（Release 详情页 / 关于页共用） ============ */
-.fp-head {
-  display: flex; align-items: center; gap: 6px;
-  font-size: 12px; font-weight: 600; color: var(--fg-muted);
-  margin-bottom: 8px;
-}
-.fp-head > svg { flex: none; }
-
-/* 表格可能比屏宽：外层允许横向滑动，绝不把长指纹挤成省略号 */
-.fp-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
-.fp-table { width: 100%; border-collapse: collapse; table-layout: fixed; }
-
-.fp-table th {
-  font-size: 11px; font-weight: 600; color: var(--fg-muted);
-  text-align: left; padding: 0 6px 6px 0; border-bottom: 1px solid var(--border);
-}
-.fp-table th.fp-act-h { width: 34px; }
-
-.fp-table td {
-  padding: 9px 6px 9px 0; vertical-align: top;
-  border-bottom: 1px solid var(--border-muted);
-}
-.fp-table tr:last-child td { border-bottom: 0; }
-
-/* 名称列：名称一行 + 算法小字一行 */
-.fp-table td.fp-kind { width: 30%; }
-.fp-name { display: block; font-size: 12px; line-height: 1.35; color: var(--fg); }
-.fp-algo { display: block; font-size: 10px; line-height: 1.4; color: var(--fg-muted); margin-top: 2px; }
-
-/* 指纹列：等宽、按词换行，绝不从中间断开（断了就没法整段复制比对） */
-.fp-table td.fp-val code {
-  display: block; font-family: var(--mono, monospace); font-size: 11px; line-height: 1.5;
-  word-break: break-all; overflow-wrap: anywhere;
-  background: var(--btn-bg-hover); border-radius: 6px; padding: 6px 8px;
-  user-select: all; -webkit-user-select: all;
-}
-
-/* 操作列 */
-.fp-table td.fp-act { width: 34px; text-align: right; }
-.fp-copy {
-  border: 1px solid var(--border); background: var(--bg);
-  border-radius: 6px; padding: 5px 7px; cursor: pointer;
-  display: inline-flex; align-items: center; color: var(--fg-muted);
-}
-.fp-copy:active { background: var(--btn-bg-hover); color: var(--fg); }
-
-.fp-hint { font-size: 11px; color: var(--fg-muted); margin-top: 8px; line-height: 1.6; }
-.fp-hint code { font-size: 10px; }
-
-/* 极窄屏：三列挤不下就改成两行（名称在上、指纹在下），复制按钮跟到指纹右侧 */
-@media (max-width: 380px) {
-  .fp-table td.fp-kind { width: auto; }
-  .fp-table, .fp-table tbody, .fp-table tr, .fp-table td { display: block; width: auto; }
-  .fp-table thead { display: none; }
-  .fp-table tr { border-bottom: 1px solid var(--border-muted); padding: 8px 0; }
-  .fp-table tr:last-child { border-bottom: 0; }
-  .fp-table td { border-bottom: 0; padding: 0; }
-  .fp-table td.fp-val { margin-top: 4px; }
-  .fp-table td.fp-act { text-align: left; margin-top: 6px; }
 }
 
 /* ============ 上传进度条 ============ */

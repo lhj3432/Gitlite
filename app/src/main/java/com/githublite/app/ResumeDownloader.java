@@ -670,7 +670,6 @@ final class ResumeDownloader {
             closeQuietly(in, out, conn);
             return AttemptResult.CANCELLED;
         } catch (Throwable e) {
-            Diag.caught(Diag.ALGO, e);
             closeQuietly(in, out, conn);
             String msg = e.getMessage();
             AttemptResult r = AttemptResult.retryable(
@@ -723,6 +722,5 @@ final class ResumeDownloader {
      * 正常通道不受影响：它走 DownloadManager，每次新建任务、落盘名还带
      * 查重（-2、-3），从不复用旧文件。只有这里自己管 .part。
      */
-    private static final String META_SUFFIX = ".part.meta";
 
 }
