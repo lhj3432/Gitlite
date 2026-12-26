@@ -1877,7 +1877,7 @@
      * 拿输出的哈希对「设置 → 关于 → 源码指纹」里显示的那串，
      * 一致就说明手上的包确实来自这份源码。
      */
-    SRC_SHA256: '32c55a6bd70bef97f49d0648808e42f70fed06105f225541d5f9c60f12709b99'
+    SRC_SHA256: 'f12115d124935a7635f647c6d8d33e477812b60fcbc61b8a5a3ce9c31b97f396'
   };
 
   window.API = API;
@@ -1908,6 +1908,12 @@
     },
     /** 把一段「本来就安全」的 HTML 交给 h`` 原样插入 */
     raw: function (html) { return { __raw: true, v: html }; },
+    /** 行号列的缩放系数：列宽固定按 3 位数字，位数再多就缩字号（位数 3 → 1）
+     *  4 位 .75、5 位 .6、6 位 .5 —— 正好让数字仍塞得进 3 位那点宽度。 */
+    lnK: function (n) {
+      var d = String(Math.max(0, Math.round(+n || 0))).length;
+      return d <= 3 ? 1 : Math.round((3 / d) * 1000) / 1000;
+    },
     esc: function (s) {
       return String(s === undefined || s === null ? '' : s)
         .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')

@@ -1516,6 +1516,7 @@
     "全局透明度": "Global opacity",
     "拖动即时预览，保存后全局生效：卡片、列表、目录、输入框、弹层、顶栏底栏一起变。": "Drag to preview live; saving applies it everywhere: cards, lists, file rows, inputs, sheets, bars.",
     "完全不透明": "Fully opaque",
+    "次后触发": "taps to clear",
     "完全透明": "Fully transparent",
     "0% 三个面全部实心，100% 只剩底图；明暗两套同时生效。": "0% makes every surface solid, 100% leaves only the wallpaper; applies to both light and dark.",
     "讨论": "Discussions",

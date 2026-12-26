@@ -2549,13 +2549,15 @@
             var m = window.App.notifPollMinutes();
             return m ? m + ' ' + window.I18n.t('分钟') : window.I18n.t('已关闭');
           })(), 'notifpoll') +
-        /* 清除缓存条件：点底栏攒过阈值顺手清一遍，填 0 关掉。
-           右侧写「已点/阈值」：原来只有「已累计 7 次」，看不出离自动清理
-           还有多远，得点开面板才知道阈值是 20 —— 现在 7/20 一眼就是还剩 13 下 */
+        /* 清除缓存条件：点底栏攒到阈值顺手清一遍，填 0 关掉。
+           右侧直接写「还差几下触发」：写到阈值那一下就会清，所以是阈值 - 已点。
+           原来只写「已累计 7 次」，看不出离自动清理还有多远，还得点开面板看阈值。 */
         setItem('history', window.I18n.t('清除缓存条件'),
           (function () {
             var at = window.App.cacheClearAt();
-            return at ? window.App.tabClicks() + '/' + at : window.I18n.t('不自动清理');
+            if (!at) return window.I18n.t('不自动清理');
+            var left = Math.max(1, at - window.App.tabClicks());
+            return left + ' ' + window.I18n.t('次后触发');
           })(), 'cacheat') +
         '</div>' +
         /*

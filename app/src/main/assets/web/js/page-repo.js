@@ -2175,10 +2175,6 @@
    * 原来写死 4em —— 一万行以上的文件（日志、锁文件、压缩前的 js）行号是 5 位，
    * 会被 4em 的框裁掉半个数字，看着像「行号少了一位」。
    */
-  function gutterEm(n) {
-    return (Math.max(3, String(n).length) + 1.1).toFixed(2) + 'em';
-  }
-
   /* 单次渲染的行数上限。
      一个 1 MB 的 min.js 能有几万逻辑行，逐行建 <div> 会让首屏停在白屏几秒
      并吃掉几十 MB 内存 —— 手机上这是「打开就卡死」。超过就只画前这么多行，
@@ -2229,7 +2225,7 @@
     host.innerHTML =
       '<div class="code-view' + (wrap ? ' wrap' : '') + '" id="codeview">' +
         (bar ? '' : '<div class="code-tools"><button class="btn sm" id="wraptgl"></button></div>') +
-        '<div class="code-lines" style="font-size:var(--code-font, ' + size + 'px);--ln-w:' + gutterEm(lines.length) + '">' + codeRowsHtml(lines, true) + '</div>' +
+        '<div class="code-lines" style="font-size:var(--code-font, ' + size + 'px);--ln-k:' + U.lnK(lines.length) + '">' + codeRowsHtml(lines, true) + '</div>' +
       '</div>';
     if (bar) {
       var tools = document.createElement('span');

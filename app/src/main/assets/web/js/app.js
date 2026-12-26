@@ -654,13 +654,15 @@
       return (isFinite(n) && n > 0) ? Math.round(n) : 0;
     },
 
-    /* 每次点底栏记一次。**严格大于**阈值才触发（填的数是「攒到第几下之后清」），
-       清完归零，进入下一轮。返回这一次有没有清。 */
+    /* 每次点底栏记一次。攒到阈值那一下（第 N 下）就清，清完归零进入下一轮。
+       填的数就是「点几下清一次」：设置页右侧「还差几下」= 阈值 - 已点，
+       不用在心里多加一格。（以前写成严格大于，等于第 N+1 下才清，右侧那个
+       「还差几次」就永远比人想的少一格。） */
     bumpTabClick: function () {
       var rule = this.cacheClearAt();
       if (!rule) return false;
       var n = this.tabClicks() + 1;
-      if (n > rule) {
+      if (n >= rule) {
         window.Store.setJSON('tab_clicks', 0);
         /* 清的是「删了也能正常用」的缓存与页面缓存，登录与设置一律不动
            （白名单见 clearAllData） */
