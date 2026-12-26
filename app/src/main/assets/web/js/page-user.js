@@ -13,6 +13,40 @@
      return key; }
   }
 
+  /* ---------- Gist 代码块的高亮 ----------
+     GitHub 给的 f.language 是给人看的名字（JavaScript、C++、Shell、Plain Text），
+     不一定是 highlight.js 的 id，所以先归一到包内真有的语言（vendor 里只有
+     bash c cpp csharp css diff dockerfile go gradle graphql ini java javascript
+     json kotlin markdown objectivec perl php python r ruby rust scala scss shell
+     sql swift typescript xml yaml）。认不出来就按纯文本 —— 绝不调 highlightAuto
+     去猜：那是把三十来套语法全试一遍，几千行的文件实测要十几秒（数据见
+     page-repo.js 的 CODE_LANG 上方）。 */
+  var GIST_LANG = {
+    'javascript': 'javascript', 'js': 'javascript', 'typescript': 'typescript',
+    'python': 'python', 'ruby': 'ruby', 'perl': 'perl', 'php': 'php',
+    'go': 'go', 'rust': 'rust', 'java': 'java', 'kotlin': 'kotlin',
+    'scala': 'scala', 'swift': 'swift', 'c': 'c', 'c#': 'csharp', 'csharp': 'csharp',
+    'c++': 'cpp', 'cpp': 'cpp', 'objective-c': 'objectivec', 'objectivec': 'objectivec',
+    'shell': 'shell', 'bash': 'bash', 'sh': 'bash', 'zsh': 'bash',
+    'sql': 'sql', 'json': 'json', 'yaml': 'yaml', 'yml': 'yaml', 'toml': 'ini',
+    'ini': 'ini', 'html': 'xml', 'xml': 'xml', 'css': 'css', 'scss': 'scss',
+    'markdown': 'markdown', 'md': 'markdown', 'diff': 'diff', 'graphql': 'graphql',
+    'dockerfile': 'dockerfile', 'gradle': 'gradle', 'r': 'r'
+  };
+
+  /** Gist 文件内容 → 高亮 HTML（认不出语言就只转义） */
+  function hlGist(content, language) {
+    var text = content || '';
+    var key = String(language || '').trim().toLowerCase();
+    var lang = GIST_LANG[key] || '';
+    try {
+      if (lang && window.hljs && hljs.getLanguage(lang)) {
+        return hljs.highlight(text, { language: lang, ignoreIllegals: true }).value;
+      }
+    } catch (e) { }
+    return U.esc(text);
+  }
+
   /* ---------- 资料卡上那几个「点一下复制」的零件 ----------
      两处资料卡（看别人的 P.user 公共头、看自己的 P.profile 头）以前各写一遍
      ID 复制，onclick 也是各挂一次；现在统一由这里出 HTML、统一由 bindCopyBits 挂事件。
@@ -1797,9 +1831,7 @@
               var pre = pres[i];
               if (!pre) return;
               try {
-                pre.innerHTML = window.hljs
-                  ? hljs.highlightAuto(f.content || '', [f.language ? f.language.toLowerCase() : '']).value
-                  : U.esc(f.content || '');
+                pre.innerHTML = hlGist(f.content, f.language);
               } catch (e) { pre.textContent = f.content || ''; }
             });
             UI.$$('[data-cp]', box).forEach(function (b) {
@@ -1959,7 +1991,7 @@
             var pre = UI.$(sel, host) || UI.$$('pre', host)[names.indexOf(n)];
             if (pre) {
               try {
-                pre.innerHTML = (window.hljs ? hljs.highlightAuto(f.content || '', [f.language ? f.language.toLowerCase() : '']).value : U.esc(f.content || ''));
+                pre.innerHTML = hlGist(f.content, f.language);
               } catch (e) { pre.textContent = f.content || ''; }
             }
           });

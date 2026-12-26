@@ -1606,7 +1606,7 @@ public class JsBridge {
                     Http.RawResponse resp = null;
                     /* 1) 拿到图片字节。
                      *    分两种来源：
-                     *      a) 本地 assets 资源（赞赏码 tips.png 这类）—— 直接读 assets
+                     *      a) 本地 assets 资源（内置图片这类）—— 直接读 assets
                      *      b) 网络图片（GitHub 附件、仓库图）—— 走 Http，带 token */
                     byte[] data;
                     /*
@@ -1638,8 +1638,8 @@ public class JsBridge {
                     } else {
                     assetPath = assetPathOf(url);
                     if (assetPath != null) {
-                        /* 本地 assets：file:///android_asset/web/img/tips.png
-                         * 或相对路径 img/tips.png，都映射到 assets/web/... */
+                        /* 本地 assets：file:///android_asset/web/img/x.png
+                         * 或相对路径 img/x.png，都映射到 assets/web/... */
                         java.io.InputStream in = null;
                         try {
                             in = activity.getAssets().open(assetPath);

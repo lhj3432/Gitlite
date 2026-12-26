@@ -127,6 +127,12 @@
 - **targetSdk 35（Android 15）**：compileSdk/targetSdk 一起抬到 35，AGP 8.1.4→8.6.1、Gradle 8.2→8.7。
   主界面本来就是全屏画 + 前端按 insets 留白，视觉不变；应用内浏览器原本靠窗口默认留白躲系统栏，
   现在自己补 `systemBars | displayCutout` 四边内边距。**不再往上抬 36**：36 起 `onBackPressed()` 不再被调用。
+- **代码高亮修好了**：`vendor/highlight.min.js` 是打包器产物，API 全挂在 `.default` 上，
+  三处调用用的都是 `hljs.getLanguage(...)`，一直抛异常被冲成纯文本 —— 引入后补一行解包，代码页才真的上色。
+  同时不再用 `highlightAuto()` 猜语言（实测 4000 行 17.6 秒），认不出就当纯文本；
+  只读预览也只高亮要显示的前 4000 行，5 MB 的文件 1.5 秒出首屏。
+- **包体减 31%**：删掉 `assets/web/img/tips.png`（426 943 字节、全站无引用，早期赞赏码残留），
+  APK 1 351 429 → 926 608 字节。
 - **minSdk 24 → 35**：真机已是 Android 17，不再照顾 15 以下机型。全工程 37 处 `SDK_INT` 判断清零，
   旧存储权限、旧通知渠道、旧相册/旧 insets 的分支一并删除（Java 侧净减 197 行）。
   代价是只能装到 Android 15 及以上，更低的机器会被安装器直接拒绝。

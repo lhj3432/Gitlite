@@ -2115,10 +2115,41 @@
    * 多行字符串）会跨行，硬切会把标签撕断。这里按标签平衡来切：到行尾把
    * 未闭合的 <span> 补齐，行首再补回，保证每行都是独立合法的 HTML。
    * ============================================================ */
-  var CODE_LANG = { js: 'javascript', jsx: 'javascript', mjs: 'javascript', cjs: 'javascript', ts: 'typescript', tsx: 'typescript', py: 'python', rb: 'ruby', md: 'markdown', markdown: 'markdown', yml: 'yaml', yaml: 'yaml', sh: 'bash', bash: 'bash', zsh: 'bash', kt: 'kotlin', kts: 'kotlin', java: 'java', go: 'go', rs: 'rust', json: 'json', html: 'xml', htm: 'xml', xml: 'xml', css: 'css', scss: 'scss', less: 'less', c: 'c', h: 'c', cpp: 'cpp', cc: 'cpp', hpp: 'cpp', cs: 'csharp', php: 'php', swift: 'swift', sql: 'sql', vue: 'xml', gradle: 'groovy', groovy: 'groovy', pl: 'perl', lua: 'lua', dart: 'dart' };
+  /* 扩展名 → highlight.js 语言 id。只收包里真实存在的那些
+     （vendor/highlight.min.js 的 listLanguages()：bash c cpp csharp css diff
+     dockerfile go gradle graphql ini java javascript json kotlin markdown
+     objectivec perl php plaintext python r ruby rust scala scss shell sql
+     swift typescript xml yaml），查不到就按纯文本显示。
+
+     ⚠️ 原来这里查不到会退回 hljs.highlightAuto() —— 那个函数要把内置的
+     三十来套语法逐段试一遍打分。实测（同一台机器、同样文本）：500 行 1.5 秒、
+     2000 行 4.9 秒、4000 行 17.6 秒，手机还要慢 3~5 倍。一个没有扩展名的
+     LICENSE、Makefile 点开就是十几秒白屏。所以现在不猜了：认不出就当纯文本，
+     颜色少一点，但打开即出内容。 */
+  var CODE_LANG = {
+    js: 'javascript', jsx: 'javascript', mjs: 'javascript', cjs: 'javascript',
+    ts: 'typescript', tsx: 'typescript',
+    py: 'python', rb: 'ruby', pl: 'perl', pm: 'perl', php: 'php', r: 'r',
+    scala: 'scala', sc: 'scala', swift: 'swift', go: 'go', rs: 'rust',
+    c: 'c', h: 'c', cpp: 'cpp', cc: 'cpp', cxx: 'cpp', hpp: 'cpp', hh: 'cpp', hxx: 'cpp',
+    cs: 'csharp', mm: 'objectivec', java: 'java', kt: 'kotlin', kts: 'kotlin',
+    json: 'json', jsonc: 'json', html: 'xml', htm: 'xml', xml: 'xml', svg: 'xml',
+    vue: 'xml', plist: 'xml',
+    css: 'css', scss: 'scss', sass: 'scss', less: 'css',
+    md: 'markdown', markdown: 'markdown', yml: 'yaml', yaml: 'yaml',
+    sh: 'bash', bash: 'bash', zsh: 'bash', shell: 'shell', sql: 'sql',
+    diff: 'diff', patch: 'diff', graphql: 'graphql', gql: 'graphql',
+    ini: 'ini', toml: 'ini', conf: 'ini', cfg: 'ini', properties: 'ini', env: 'ini',
+    gradle: 'gradle', dockerfile: 'dockerfile'
+  };
+
+  /* 没有扩展名、但一眼就知道是什么的文件名 */
+  var NAME_LANG = { dockerfile: 'dockerfile', containerfile: 'dockerfile' };
 
   function langOf(name) {
-    var ext = String(name || '').split('.').pop().toLowerCase();
+    var base = String(name || '').split('/').pop().toLowerCase();
+    if (NAME_LANG[base]) return NAME_LANG[base];
+    var ext = base.split('.').pop().toLowerCase();
     return CODE_LANG[ext] || '';
   }
 
@@ -2154,9 +2185,8 @@
     try {
       if (lang && window.hljs && hljs.getLanguage(lang)) {
         html = hljs.highlight(text, { language: lang, ignoreIllegals: true }).value;
-      } else if (window.hljs && text.length < 200000) {
-        html = hljs.highlightAuto(text).value;
       } else {
+        /* 认不出语言就不猜，直接纯文本（见 CODE_LANG 上方的实测说明） */
         html = U.esc(text);
       }
     } catch (e) {
@@ -2185,10 +2215,12 @@
    * @param {string[]} lines 已高亮的逐行 HTML
    * @param {boolean} [limit] true = 只画前 MAX_CODE_ROWS 行（**只用于只读预览**）。
    *        编辑器的高亮层必须和 textarea 逐行对齐，截断会让光标错位，所以那里不传。
+   * @param {number} [totalAll] 真实总行数。传了就是「只读预览切了头」的情况 ——
+   *        lines 里只有前 MAX_CODE_ROWS 行，末尾那句「仅显示前 N / M 行」要用它算 M。
    */
-  function codeRowsHtml(lines, limit) {
-    var total = lines.length;
-    var shown = (limit && total > MAX_CODE_ROWS) ? MAX_CODE_ROWS : total;
+  function codeRowsHtml(lines, limit, totalAll) {
+    var total = totalAll || lines.length;
+    var shown = (limit && total > MAX_CODE_ROWS) ? Math.min(MAX_CODE_ROWS, lines.length) : lines.length;
     var h = '';
     for (var i = 0; i < shown; i++) {
       h += '<div class="crow"><span class="ln">' + (i + 1) + '</span>' +
@@ -2210,7 +2242,16 @@
   function setCodeWrap(on) { window.Store.set('codeWrap', !!on); }
 
   function paintCode(text, name, box, holderId, barSel) {
-    var lines = highlightLines(text, name);
+    /* 先按行数掐头再高亮。只读预览本来就只画 MAX_CODE_ROWS 行，但高亮是对
+       **全文**做的 —— 一个 5 MB 的 min.js 有几万逻辑行，先全文高亮一遍再把
+       99% 丢掉，首屏就停在那儿转圈（2000 行 1.2 秒、4000 行 1.5 秒，手机乘
+       3~5；五万行量级直接是灾难）。切头之后高亮量恒定在 4000 行，真实总行数
+       交给 codeRowsHtml 拼那句「仅显示前 N / M 行」。 */
+    var all = text.split('\n');
+    if (all.length > 1 && all[all.length - 1] === '') all.pop();
+    var totalLines = all.length;
+    var shownText = totalLines > MAX_CODE_ROWS ? all.slice(0, MAX_CODE_ROWS).join('\n') : text;
+    var lines = highlightLines(shownText, name);
     var wrap = isCodeWrap();
     var size = window.Store.get('codeFont') || 13;
     /* holderId：Markdown 双态视图里的「源码」态 —— 切换条已经占着 #fbody
@@ -2225,7 +2266,7 @@
     host.innerHTML =
       '<div class="code-view' + (wrap ? ' wrap' : '') + '" id="codeview">' +
         (bar ? '' : '<div class="code-tools"><button class="btn sm" id="wraptgl"></button></div>') +
-        '<div class="code-lines" style="font-size:var(--code-font, ' + size + 'px);' + U.lnCols(lines.length) + '">' + codeRowsHtml(lines, true) + '</div>' +
+        '<div class="code-lines" style="font-size:var(--code-font, ' + size + 'px);' + U.lnCols(totalLines) + '">' + codeRowsHtml(lines, true, totalLines) + '</div>' +
       '</div>';
     if (bar) {
       var tools = document.createElement('span');

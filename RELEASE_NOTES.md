@@ -1,3 +1,79 @@
+# GitLite v1.3.19（代码高亮终于生效；大文件不再卡；包体 −31%）
+
+> 这一版有三件事：语法高亮其实一直是坏的（vendor 打包方式导致 API 挂在 `.default` 上），
+> 顺手修掉；认不出语言的文件不再调 `highlightAuto` 去猜（那是把三十来套语法全试一遍）；
+> 只读预览只高亮要显示的那 4000 行。另外删掉一张 426 943 字节的死图。
+> 版本号 1.3.19 / versionCode 1003019。
+
+## 一、语法高亮从来没生效过
+
+`vendor/highlight.min.js` 是打包器的产物，真正的 API 挂在 `.default` 上：
+
+```
+window.hljs                        → { default: { highlight, highlightAuto, getLanguage, … } }
+window.hljs.getLanguage            → undefined
+```
+
+而三处调用都写成 `hljs.getLanguage(...)` / `hljs.highlight(...)`，必然抛 `TypeError`，
+被各自的 `catch` 吞掉后退化成纯文本 —— 所以代码页一直是「行号 + 黑字」，从来没上过色。
+现在在 `index.html` 引入之后加一行解包：
+
+```html
+<script>if (window.hljs && !window.hljs.highlight && window.hljs.default) window.hljs = window.hljs.default;</script>
+```
+
+实测 `Demo.java` 12 行出 27 个 `hljs-*` span，关键字、字符串、数字都按 GitHub 配色上色
+（浅色/深色两套 CSS 本来就都在，只是之前没有 span 可染）。
+
+## 二、认不出语言不再猜
+
+| 文本量 | `hljs.highlight(language)` | `hljs.highlightAuto()` |
+| --- | --- | --- |
+| 500 行 | 150 ms | **1 539 ms** |
+| 2 000 行 | 261 ms | **4 931 ms** |
+| 4 000 行 | 549 ms | **17 650 ms** |
+| 50 KB | — | 1 416 ms |
+| 200 KB | — | 2 730 ms |
+
+（同一台机器实测；手机 CPU 还要乘 3~5。）原来 `page-repo` 只在 `text.length < 200000`
+时才猜，`md.js` 干脆没有闸门；`LICENSE`、`Makefile`、`.env` 这类认不出扩展名的文件全走这条路。
+
+现在**一律不猜**：认不出语言就按纯文本渲染。语言表也补全到「包内真有的 31 种」
+（bash c cpp csharp css diff dockerfile go gradle graphql ini java javascript json kotlin
+markdown objectivec perl php python r ruby rust scala scss shell sql swift typescript xml yaml），
+新增 `toml/ini/conf/env`、`diff/patch`、`graphql`、`dockerfile`、`scala`、`r`、`mm`、`less→css` 等，
+`Dockerfile` 这类没有扩展名的按文件名认。Gist 页的 `f.language` 是给人看的名字
+（`JavaScript`、`C++`、`Shell`），也归一后再高亮。
+
+## 三、大文件只高亮要显示的部分
+
+只读预览本来就只画 4000 行（`MAX_CODE_ROWS`），但高亮是对**全文**做的 —— 一个 5 MB 的
+`vendor.min.js` 有几万逻辑行，先全文高亮一遍再把 99% 丢掉。现在先按行掐头再高亮，
+真实总行数交给 `codeRowsHtml` 拼那句「仅显示前 N / M 行」。
+
+实测 5 MB / 5 万行：**1 538 ms** 出首屏、4000 行、64 000 个 span，末尾写「仅显示前 4000 / 50000 行」；
+200 KB / 3 400 行的无扩展名文本 **394 ms**（改前这条路是 `highlightAuto`，同量级 2.7 s 起步）。
+
+## 四、删掉那张死图，包体 −31%
+
+`assets/web/img/tips.png` 426 943 字节，全站 grep 不到任何一处加载它（只在注释里当示例路径），
+是早期「赞赏码」留下的。删掉后：
+
+| 项 | 1.3.18 | 1.3.19 |
+| --- | --- | --- |
+| APK | 1 351 429 字节 | **926 608 字节** |
+| 包内前端文件 | 31 个 | 30 个 |
+
+## 五、验证
+
+| 项 | 结果 |
+| --- | --- |
+| `assembleRelease` | BUILD SUCCESSFUL |
+| 包内前端 | 核对 30 个文件，0 个有问题 |
+| 14 路由冒烟 | `ERRS[0]`、`NODES 37` |
+| 高亮生效 | `Demo.java` 12 行 / 27 个 `hljs-*` span；2000 行 JS / 32 000 个 |
+| 签名 | 证书 SHA-256 `d824a1d4…1dd88`，可直接覆盖安装 |
+
 # GitLite v1.3.18（minSdk 24 → 35：删掉全部不可达的兼容分支）
 
 > 上一版把 targetSdk 抬到 35，这次把 **minSdk 一起抬到 35** —— 真机已是 Android 17，

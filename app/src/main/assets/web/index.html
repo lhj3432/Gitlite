@@ -78,6 +78,10 @@
 <script src="vendor/marked.min.js"></script>
 <script src="vendor/purify.min.js"></script>
 <script src="vendor/highlight.min.js"></script>
+<!-- vendor/highlight.min.js 是打包器产物，真正的 API 挂在 .default 上；
+     不解这一层的话 window.hljs.getLanguage / highlight 全是 undefined，
+     每次调用都抛异常被 catch 成纯文本 —— 也就是语法高亮一直没生效。 -->
+<script>if (window.hljs && !window.hljs.highlight && window.hljs.default) window.hljs = window.hljs.default;</script>
 <!-- 界面多语言。必须在所有业务脚本之前：后面的模块在运行时会调 t()，
      加载顺序晚了就有「t is not defined」的一闪。 -->
 <script src="js/i18n.js"></script>

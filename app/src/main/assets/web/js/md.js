@@ -76,9 +76,12 @@
       try {
         if (lang && window.hljs && hljs.getLanguage(lang)) {
           html = hljs.highlight(code, { language: lang, ignoreIllegals: true }).value;
-        } else if (window.hljs) {
-          html = hljs.highlightAuto(code).value;
-        } else html = U.esc(code);
+        } else {
+          /* 没写语言（``` 后留空）或写了个包内没有的语言：不调 highlightAuto 去猜。
+             那是把三十来套语法全试一遍，几千行的块能卡住十几秒（实测见
+             page-repo.js 的 CODE_LANG 上方）。纯文本出去，滚动立刻可用。 */
+          html = U.esc(code);
+        }
       } catch (e) {
      html = U.esc(code); }
 
