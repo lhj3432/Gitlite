@@ -3,7 +3,7 @@
 一个**轻量的 GitHub 安卓客户端**：能读代码、能改文件、能管议题和合并请求、能触发和查看 Actions、能下载 Release，
 界面干净、不装更新器、不做遥测、不塞应用商店那套东西。
 
-- **[v1.31](https://github.com/lhj3432/Gitlite/releases/v1.3.1)** 是界面材质收官的版本：顶栏、底栏、页签栏、卡片、按钮、浮层全部走同一套
+- **[v1.31](https://github.com/lhj3432/Gitlite/releases/tag/v1.3.1)** 是界面材质收官的版本：顶栏、底栏、页签栏、卡片、按钮、浮层全部走同一套
 玻璃与浮层规范，深浅两色共用一份令牌。
 - **[点此查看最新发布版本](https://github.com/lhj3432/Gitlite/releases/latest)**
 
