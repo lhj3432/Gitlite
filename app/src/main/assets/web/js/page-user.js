@@ -2099,7 +2099,10 @@
           /* 清除缓存紧挨着「设置」上方：用户找它就是「我要去设置里收拾一下」，
              放同一组里比另起一组更好找。 */
           '<button class="set-row" id="clearcache"><span class="ico">' + window.icon('trash', 16) + '</span>' +
-          '<span class="k">' + L('settings.cache') + '</span></button>' +
+          '<span class="k">' + L('settings.cache') + '</span>' +
+          /* 右侧「已点/阈值」：和设置页「清除缓存条件」同一份数，两处写法一致，
+             都不用点进去才知道还差几下 */
+          (function () { var t = window.App.cacheTally(); return t ? '<span class="v">' + t + '</span>' : ''; })() + '</button>' +
           setRow('gear', L('me.settings'), '/settings') +
           /* 「API 配额」「关于」从设置页挪到这里（设置按钮下方）：
              这两项都是打开看一眼就关的东西，不是需要来回调的设置项，
@@ -2550,14 +2553,11 @@
             return m ? m + ' ' + window.I18n.t('分钟') : window.I18n.t('已关闭');
           })(), 'notifpoll') +
         /* 清除缓存条件：点底栏攒到阈值顺手清一遍，填 0 关掉。
-           右侧直接写「还差几下触发」：写到阈值那一下就会清，所以是阈值 - 已点。
-           原来只写「已累计 7 次」，看不出离自动清理还有多远，还得点开面板看阈值。 */
+           右侧写「已点/阈值」（如 7/20）：原来只写「已累计 7 次」，看不出离
+           自动清理还有多远，还得点开面板看阈值。我的页「清除缓存」那行同一份数。 */
         setItem('history', window.I18n.t('清除缓存条件'),
           (function () {
-            var at = window.App.cacheClearAt();
-            if (!at) return window.I18n.t('不自动清理');
-            var left = Math.max(1, at - window.App.tabClicks());
-            return left + ' ' + window.I18n.t('次后触发');
+            return window.App.cacheTally() || window.I18n.t('不自动清理');
           })(), 'cacheat') +
         '</div>' +
         /*

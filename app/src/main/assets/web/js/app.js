@@ -648,6 +648,15 @@
       return Math.min(Math.round(n), 10000);
     },
 
+    /** 「已点/阈值」这一串：我的页的「清除缓存」和设置页的「清除缓存条件」
+     *  右侧显示同一份（两处要是各算一遍，「还差几下」迟早对不上）。
+     *  阈值 0（不自动清）时返回空串，由调用方决定写什么。 */
+    cacheTally: function () {
+      var at = this.cacheClearAt();
+      if (!at) return '';
+      return this.tabClicks() + '/' + at;
+    },
+
     /* 当前这一轮已经点了多少下（设置页右侧要显示它） */
     tabClicks: function () {
       var n = +window.Store.getJSON('tab_clicks', 0) || 0;
