@@ -10,6 +10,9 @@
   --fg-subtle: rgba(0, 0, 0, .32);
   --accent: #3482ff;
   --accent-subtle: rgba(52, 130, 255, .12);
+  /* accent 当**字**用时的那一档：--accent 本身是给实底配的，压在浅色玻璃上偏亮、
+     深色玻璃上偏暗，两头都不够读。这个只换色相的字色，不动任何面的浓度。 */
+  --accent-ink: #1f6fe8;
   --btn-bg: #f3f3f4;
   --btn-bg-hover: #e8e8ea;
   /* 玻璃按钮的面：半透明，压在任何面上都能透出底下的色（见 .btn 的 backdrop-filter） */
@@ -222,6 +225,7 @@ html[data-theme="dark"] {
   --fg-subtle: rgba(255, 255, 255, .34);
   --accent: #277af7;
   --accent-subtle: rgba(39, 122, 247, .18);
+  --accent-ink: #6aa8ff;
   --btn-bg: #2a2a2a;
   --btn-bg-hover: #353535;
   --glass-btn: rgba(255, 255, 255, .09);
@@ -527,7 +531,7 @@ svg { display: block; }
 .filterbar::-webkit-scrollbar { display: none; }
 .filterbar > .seg { flex: none; }
 .filterbar > .btn { flex: none; }
-.seg button.active { color: var(--fg); }
+.seg button.active { color: var(--accent-ink); font-weight: 600; }
 
 .chip {
   display: inline-flex; align-items: center; gap: 4px; font-size: calc(12px * var(--ui-scale, 1)); color: var(--fg-muted);
@@ -956,7 +960,7 @@ html[data-theme="dark"] .breadcrumb {
   flex: none; padding: 12px 14px; background: none; border: 0; border-bottom: 2px solid transparent;
   color: var(--fg-muted); font-size: calc(14px * var(--ui-scale, 1)); cursor: pointer; display: flex; align-items: center; gap: 6px;
 }
-.tabs button.active { color: var(--fg); font-weight: 600; border-bottom-color: var(--accent); }
+.tabs button.active { color: var(--accent-ink); font-weight: 600; border-bottom-color: var(--accent); }
 .tabs-pad { padding: 8px 16px 8px; }
 .tabs-pad.sec { padding: 2px 16px 10px; }
 
@@ -988,6 +992,7 @@ html[data-theme="dark"] .breadcrumb {
 .tabs.pair button.active {
   background: var(--field);
   border-bottom: 0;
+  color: var(--accent-ink);
   box-shadow: 0 1px 2px rgba(31, 35, 40, .12);
 }
 
@@ -1072,7 +1077,7 @@ html[data-theme="dark"] .breadcrumb {
   font-size: calc(12px * var(--ui-scale, 1)); color: var(--fg-muted); cursor: pointer; min-height: 30px; white-space: nowrap;
 }
 .clone-seg button:last-child { border-right: 0; }
-.clone-seg button.active { background: var(--field); color: var(--fg); font-weight: 600; box-shadow: inset 0 -2px 0 var(--accent); }
+.clone-seg button.active { background: var(--field); color: var(--accent-ink); font-weight: 600; box-shadow: inset 0 -2px 0 var(--accent); }
 .clone-row { display: flex; align-items: stretch; gap: 6px; }
 .clone-row .input {
   /* 面交给 .input 的 --field：这里再写一层实色就把输入框变回塑料片 */
@@ -1853,6 +1858,9 @@ html[data-theme="dark"] .card, html[data-theme="dark"] .set-group, html[data-the
 }
 .seg button.active {
   background: var(--field);
+  /* 选中靠「字换成强调色」表达：以前两边字都是 --fg，只差一层白药丸，
+     浅色玻璃上几乎分不出哪格是选中的。面还是 --field，浓度不动。 */
+  color: var(--accent-ink);
   font-weight: 600;
   box-shadow: 0 3px 8px rgba(0, 0, 0, .12), 0 1px 1px rgba(0, 0, 0, .04);
 }
