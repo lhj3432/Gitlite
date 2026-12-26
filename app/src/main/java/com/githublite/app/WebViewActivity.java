@@ -38,7 +38,7 @@ public class WebViewActivity extends Activity {
     private String currentUrl;
     private ProgressBar bar;
     private TextView titleView;
-    private TextView urlView;
+    private android.widget.EditText addr;
     private FrameLayout wrap;
     // 视频全屏（同 MainActivity：不接回调，点全屏按钮就没反应）
     private View customView;
@@ -56,6 +56,8 @@ public class WebViewActivity extends Activity {
     private static volatile WebViewActivity CURRENT;
     /** 注入脚本的正文（assets 里读一次，之后复用） */
     private static String injected;
+    /** 配色适配脚本正文（同上） */
+    private static String fit;
     private TextView trBtn;
 
     /* ---------------- 页面基底 ---------------- */
@@ -152,13 +154,37 @@ public class WebViewActivity extends Activity {
         titleView.setEllipsize(TextUtils.TruncateAt.END);
         titles.addView(titleView);
 
-        urlView = new TextView(this);
-        urlView.setTextColor(Theme.urlColor(this));
-        urlView.setTextSize(10);
-        urlView.setSingleLine(true);
-        urlView.setEllipsize(TextUtils.TruncateAt.END);
-        urlView.setText(url);
-        titles.addView(urlView);
+        /* 地址栏：长得像一行灰字，点一下就能改 —— 换域名 / 改路径不用退出去重开。
+           失焦不提交（避免手滑），只有按键盘上的「前往」才导航。 */
+        addr = new android.widget.EditText(this);
+        addr.setTextColor(Theme.urlColor(this));
+        addr.setTextSize(10);
+        addr.setSingleLine(true);
+        addr.setBackground(null);
+        addr.setPadding(0, dp(2), 0, dp(2));
+        addr.setHint("输入网址");
+        addr.setHintTextColor(Theme.urlColor(this));
+        addr.setInputType(android.text.InputType.TYPE_CLASS_TEXT
+                | android.text.InputType.TYPE_TEXT_VARIATION_URI);
+        addr.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_GO
+                | android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI);
+        addr.setText(url);
+        addr.setSelectAllOnFocus(true);
+        addr.setOnFocusChangeListener((v, has) -> {
+            if (!has) {                      // 没按「前往」就走开：还原成当前地址
+                addr.setText(currentUrl == null ? url : currentUrl);
+                hideKeyboard();
+            }
+        });
+        addr.setOnEditorActionListener((v, actionId, ev) -> {
+            if (actionId == android.view.inputmethod.EditorInfo.IME_ACTION_GO
+                    || (ev != null && ev.getKeyCode() == android.view.KeyEvent.KEYCODE_ENTER)) {
+                openTyped();
+                return true;
+            }
+            return false;
+        });
+        titles.addView(addr);
 
         bar1.addView(titles);
 
@@ -401,7 +427,7 @@ public class WebViewActivity extends Activity {
 
             @Override
             public void onPageFinished(WebView view, String u) {
-                if (urlView != null) urlView.setText(u);
+                if (addr != null && !addr.hasFocus()) addr.setText(u);
                 // 记下来：崩溃重建时要回到当时正在看的那一页，而不是最初的地址
                 if (!TextUtils.isEmpty(u)) currentUrl = u;
                 /* 新的一页：注入整页翻译脚本，并把按钮复位成「译」。
@@ -409,6 +435,14 @@ public class WebViewActivity extends Activity {
                 if (trBtn != null) trBtn.setText("译");
                 String js = injectScript();
                 if (!js.isEmpty()) view.evaluateJavascript(js, null);
+                /* 网页底色跟应用主题不一致时补一张覆盖表（页面自带主题且一致就不动） */
+                String fit = fitScript();
+                if (!fit.isEmpty()) {
+                    view.evaluateJavascript(fit, null);
+                    view.evaluateJavascript("(function(){try{window.__glFit("
+                            + (Theme.isDark(WebViewActivity.this) ? "'dark'" : "'light'")
+                            + "," + (backdrop != null) + ");}catch(e){}})()", null);
+                }
             }
         });
 
@@ -472,17 +506,52 @@ public class WebViewActivity extends Activity {
 
     /** assets 里那份注入脚本，只读一次 */
     private String injectScript() {
-        if (injected != null) return injected;
-        try (java.io.InputStream in = getAssets().open("web/js/browser-translate.js")) {
+        if (injected == null) injected = readAsset("web/js/browser-translate.js");
+        return injected;
+    }
+
+    /** assets 里那份配色适配脚本，只读一次 */
+    private String fitScript() {
+        if (fit != null) return fit;
+        fit = readAsset("web/js/browser-fit.js");
+        return fit;
+    }
+
+    private String readAsset(String path) {
+        try (java.io.InputStream in = getAssets().open(path)) {
             java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
             byte[] buf = new byte[8192];
             int n;
             while ((n = in.read(buf)) > 0) bo.write(buf, 0, n);
-            injected = bo.toString("UTF-8");
+            return bo.toString("UTF-8");
         } catch (Throwable t) {
-            injected = "";
+            return "";
         }
-        return injected;
+    }
+
+    /** 地址栏里敲的地址 → 导航；没写协议按 https 走（http 明文现在基本被拒） */
+    private void openTyped() {
+        if (addr == null || webView == null) return;
+        String raw = addr.getText() == null ? "" : addr.getText().toString().trim();
+        if (raw.isEmpty()) return;
+        if (!raw.contains("://")) raw = "https://" + raw;
+        addr.clearFocus();
+        hideKeyboard();
+        resetChain(raw);
+        currentUrl = raw;
+        addr.setText(raw);
+        webView.loadUrl(raw);
+    }
+
+    private void hideKeyboard() {
+        if (addr == null) return;
+        try {
+            android.view.inputmethod.InputMethodManager im =
+                    (android.view.inputmethod.InputMethodManager)
+                            getSystemService(INPUT_METHOD_SERVICE);
+            if (im != null) im.hideSoftInputFromWindow(addr.getWindowToken(), 0);
+        } catch (Throwable ignored) {
+        }
     }
 
     /** 「译 / 原」：一次翻整页，再点一次还原 */
