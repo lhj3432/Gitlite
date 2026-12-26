@@ -7,13 +7,22 @@
       这两个权限一并去掉（少一个高敏感权限，也少一堆商店审核问题）。
     -->
     <uses-permission android:name="android.permission.INTERNET" />
-    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.VIBRATE" />
-    <!-- 旧存储权限（WRITE/READ_EXTERNAL_STORAGE）已随 minSdk 35 删除：
-         分区存储下写入走 MediaStore/DownloadManager，读取走照片选择器与 SAF。 -->
+    <!--
+      旧存储权限（WRITE/READ_EXTERNAL_STORAGE）已随 minSdk 35 删除：
+      分区存储下写入走 MediaStore/DownloadManager，读取走照片选择器与 SAF。
+
+      ACCESS_NETWORK_STATE 也已删除：全工程没有一处 ConnectivityManager /
+      NetworkCapabilities / NetworkInfo，联网失败由 HTTP 层自己的超时与
+      Socket 状态判断，不看系统网络状态位。DownloadManager 与 WebView 都
+      不需要这条权限。
+
+      READ_MEDIA_AUDIO 一并删除：选文件时只对纯 image/ 与 video/ 走系统相册，
+      音频（以及 */*、「任意文件」）一律走 ACTION_OPEN_DOCUMENT 文件浏览器，
+      系统不看调用方有没有读媒体权限，只发一个 URI 授权。
+    -->
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
     <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
-    <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
     <!--
       Android 14+ 的「仅允许选中的照片 / 视频」权限。
       用户选了这一项时，相册里依然能看到内容（只是只有他挑过的那些），

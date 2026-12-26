@@ -1,3 +1,46 @@
+# GitLite v1.3.21（清掉用不到的权限与恒假的摄像头回调）
+
+> 清单从 10 条权限收到 8 条，删掉都是「代码里一处引用都没有」的；
+> 另删了一段恒为 false 的 WebView 摄像头放行逻辑。版本 1.3.21 / 1003021。
+
+## 一、删掉的两条权限
+
+| 权限 | 为什么是死的 |
+| --- | --- |
+| `ACCESS_NETWORK_STATE` | 全工程 `ConnectivityManager` / `NetworkCapabilities` / `NetworkInfo` 命中 **0 处**。联网失败靠 `Http.java` 自己的超时与 `socket.isConnected()` 判断，从不读系统网络状态位；`DownloadManager` 与 WebView 也都不需要调用方持有它 |
+| `READ_MEDIA_AUDIO` | 选文件的判据是 `isMediaAccept()`：只有**纯** `image/…`、`video/…` 才走系统相册并申请媒体权限，音频与 `*/*`、任意文件一律走 `ACTION_OPEN_DOCUMENT`（系统文件浏览器给 URI 授权，调用方不需要任何读媒体权限）。代码里 `READ_MEDIA_AUDIO` 引用 0 处 |
+
+保留的 8 条及其依据：
+
+| 权限 | 用处 |
+| --- | --- |
+| `INTERNET` | 全部 GitHub 请求 |
+| `VIBRATE` | 下拉刷新 / 长按的 `haptic()` |
+| `READ_MEDIA_IMAGES` / `READ_MEDIA_VIDEO` / `READ_MEDIA_VISUAL_USER_SELECTED` | 相册选图选视频（避免「此应用只能访问您选择的照片」空白页） |
+| `REQUEST_INSTALL_PACKAGES` | 下载 APK 后直接拉起安装 |
+| `POST_NOTIFICATIONS` | `NotifWatchReceiver` 发 GitHub 通知前检查 |
+| `RECEIVE_BOOT_COMPLETED` | `BootReceiver` 开机 / 覆盖安装后重排轮询 |
+
+## 二、删掉恒为 false 的摄像头放行
+
+`MainActivity` 里那段 `onPermissionRequest` 是给「扫一扫」`getUserMedia` 用的，判断链条是
+「页面要 `RESOURCE_VIDEO_CAPTURE` **且** 已持有 `CAMERA` 权限 → 放行」。但：
+
+- 页面里 `getUserMedia` / 扫码相关代码命中 **0 处**，入口早删了；
+- 清单里从来没有 `CAMERA`，`checkSelfPermission` 恒返回 `DENIED`。
+
+等于写了几十行、每次都走到 `request.deny()`。`WebChromeClient` 默认实现本来就是拒绝，整段删除后行为完全一致。
+
+## 三、验证
+
+| 项 | 结果 |
+| --- | --- |
+| `aapt dump permissions` | 由 10 条降为 **8 条**，逐条与上表一致 |
+| `assembleRelease` | BUILD SUCCESSFUL |
+| 包内前端 | 核对 30 个文件，0 个问题 |
+| 包信息 | 934 → 933 934 字节；`versionCode 1003021` / `versionName 1.3.21`；`sdkVersion 35` / `targetSdk 37` / `compileSdk 37` |
+| 签名 | 证书 SHA-256 `d824a1d4…1dd88`，可覆盖安装（去掉权限后系统不会要求重新登录） |
+
 # GitLite v1.3.20（targetSdk 37 / Android 17；返回键迁到 dispatcher；去掉大屏适配）
 
 > 三件事：只做手机端（删掉宽屏那一套布局、关掉分屏/自由窗口）、返回键迁到

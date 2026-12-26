@@ -480,34 +480,10 @@ public class MainActivity extends Activity {
                 exitFullscreen();
             }
 
-            /* 扫一扫：页面里 getUserMedia 要开后置摄像头读二维码。
-             * 前提是 App 已持有 CAMERA 权限（js 侧先调 Native.requestCamera 要），
-             * 这里只负责把「页面想用摄像头」批给渲染进程 —— 不接这个回调的话，
-             * getUserMedia 会被直接拒绝，取景框永远黑屏。 */
-            @Override
-            public void onPermissionRequest(final android.webkit.PermissionRequest request) {
-                runOnUiThread(() -> {
-                    boolean wantCam = false;
-                    try {
-                        for (String r : request.getResources()) {
-                            if (android.webkit.PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(r)) {
-                                wantCam = true;
-                                break;
-                            }
-                        }
-                        if (wantCam && checkSelfPermission(android.Manifest.permission.CAMERA)
-                                == android.content.pm.PackageManager.PERMISSION_GRANTED) {
-                            request.grant(new String[]{
-                                    android.webkit.PermissionRequest.RESOURCE_VIDEO_CAPTURE});
-                        } else {
-                            request.deny();
-                        }
-                    } catch (Throwable t) {
-            com.githublite.app.Diag.caught(com.githublite.app.Diag.NATIVE, t);
-                        try { request.deny(); } catch (Throwable ignored) { }
-                    }
-                });
-            }
+            /* 不再重写 onPermissionRequest：原来那段是给「扫一扫」开摄像头用的，
+               而扫码入口早已从页面里删干净，清单里也从来没有 CAMERA 权限 ——
+               那段判断恒为 false，等于写了几十行只为走到 deny()。
+               WebChromeClient 的默认实现本来就是拒绝，删掉行为完全一致。 */
         });
 
         v.setDownloadListener((url, userAgent, contentDisposition, mimeType, contentLength) -> {

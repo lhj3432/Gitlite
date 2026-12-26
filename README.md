@@ -127,6 +127,9 @@
 - **targetSdk 35（Android 15）**：compileSdk/targetSdk 一起抬到 35，AGP 8.1.4→8.6.1、Gradle 8.2→8.7。
   主界面本来就是全屏画 + 前端按 insets 留白，视觉不变；应用内浏览器原本靠窗口默认留白躲系统栏，
   现在自己补 `systemBars | displayCutout` 四边内边距。**不再往上抬 36**：36 起 `onBackPressed()` 不再被调用。
+- **权限只剩 8 条**：删掉 `ACCESS_NETWORK_STATE`（全工程没有一处 `ConnectivityManager` / `NetworkCapabilities`）
+  与 `READ_MEDIA_AUDIO`（音频一律走 `ACTION_OPEN_DOCUMENT` 文件浏览器，不需要媒体权限）；
+  顺带删掉恒为 false 的 `onPermissionRequest`（扫码入口早没了，清单里也从没有 `CAMERA`）。
 - **只做手机端**：删掉 `≥720px` 那一整套宽屏布局、`--ui-scale` 变量与 137 处 `calc(Npx * var(--ui-scale,1))`、
   设备形态识别（`data-device` / `data-form` / `deviceInfo().splitPane`）与设置页「当前形态」行；
   `resizeableActivity` 改 `false`，不参与分屏 / 自由窗口 / 折叠屏双栏。那套双栏本来就是死的：原生侧从没有实现。
