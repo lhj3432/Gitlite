@@ -2534,7 +2534,7 @@
         /* 全局透明度：紧跟在主题下面 —— 它调的就是「整个界面那层纱」，
            和深浅色、背景图是一组东西。右侧显示当前倍率 */
         setItem('stack', window.I18n.t('全局透明度'),
-          Math.round(window.App.surfaceK() * 100) + '%', 'surface') +
+          Math.round(window.App.surfaceT() * 100) + '%', 'surface') +
         /* 背景图紧跟在主题下面：两者决定了「整个界面长什么样」，
            换主题之后顺手想换张图，不用在几个分组之间来回找。 */
         setItem('image', window.I18n.t('设背景图'),

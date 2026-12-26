@@ -164,15 +164,18 @@
          --field         面上的槽：输入框 / 分段滑块 / 内联代码 / 表格头
          --code-surface  正文面：代码与编辑器（要读字，留得最厚）
      想让全应用再透或再实，只改 --surface-a 一条，另两条按它推导。 */
-  /* 一档可调的强度：设置页「全局透明度」写的就是它（倍率，1 = 默认）。
-     深浅两套各有一条基准，乘同一个倍率，所以调一次两边同时变。 */
-  --surface-k: 1;
-  --surface-a: calc(.58 * var(--surface-k));
+  /* 一档可调的浓度：设置页「全局透明度」那根滑块写的就是 --surface-d ——
+     它是「面」的白纱浓度，0 = 完全透明，1 = 完全不透明（面实心）。
+     滑块那一头到另一头，整屏就是从「只剩底图」到「面全部看不见底下」。
+     注意这与「透明度」是个反数：透明度 t 写进根节点时用的是 1 - t。 */
+  --surface-d: .58;
+  --surface-a: var(--surface-d);
   --surface: rgba(255, 255, 255, var(--surface-a));
-  --field-a: calc(var(--surface-a) + .18);
-  --field: rgba(255, 255, 255, var(--field-a));
-  --code-surface-a: calc(var(--surface-a) + .30);
-  --code-surface: rgba(255, 255, 255, var(--code-surface-a));
+  /* 浅色里一种白纱靠**浓度**分层：槽比面厚 .18、正文面厚 .30。
+     这里按基准比例放大（.76/.58 = 1.310、.88/.58 = 1.517），而不是加固定值 ——
+     加固定值的话，浓度拉到 0 时槽还剩一层 .18 的白，就不是「完全透明」了。 */
+  --field: rgba(255, 255, 255, calc(var(--surface-a) * 1.310));
+  --code-surface: rgba(255, 255, 255, calc(var(--surface-a) * 1.517));
 
   /* ---- 背景图案（#view 那层）：画布上下两端 + 三团色晕 ----
      图案本身不写颜色，只引用这几条；明暗各一组，形状与材质不参与。 */
@@ -262,14 +265,15 @@ html[data-theme="dark"] {
   --diff-add-bg: rgba(46,160,67,0.15);
   --diff-del-bg: rgba(248,81,73,0.15);
   --diff-hunk-bg: rgba(56,139,253,0.15);
-  /* 深色同浅色：白纱压在深画布上比「深色面」更自然 —— 面比画布亮一层，
-     层级关系与浅色一致，也仍然透得出底下的色晕。 */
-  --surface-a: calc(.06 * var(--surface-k));
-  --surface: rgba(255, 255, 255, var(--surface-a));
-  --field-a: calc(var(--surface-a) + .05);
-  --field: rgba(255, 255, 255, var(--field-a));
-  --code-surface-a: calc(var(--surface-a) + .03);
-  --code-surface: rgba(255, 255, 255, var(--code-surface-a));
+  /* 深色：白纱压在深画布上比「深色面」更自然，但白纱只到 .06 ——
+     再往上整屏发灰，到 1 就是纯白（深色下白字全废），所以深色这里不能
+     靠「加白」到实心，改成**同一个浓度、三个色阶**：
+     面 rgb(50,50,52) / 正文面 62 / 槽 69，浓度 .58 时合成值与原来的
+     white@.06 / .09 / .11 逐像素一致（26 + (50-26)*.58 = 39.9 等）。
+     浓度推到 1 就是三档实心深色面，拉到 0 三者一起消失。 */
+  --surface: rgba(50, 50, 52, var(--surface-a));
+  --code-surface: rgba(62, 62, 65, var(--surface-a));
+  --field: rgba(69, 69, 72, var(--surface-a));
 }
 
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
@@ -1024,7 +1028,7 @@ html[data-theme="dark"] .breadcrumb {
 .file-ico.dir { color: var(--accent); }
 .breadcrumb { display: flex; align-items: center; gap: 4px; padding: 10px 14px; font-size: calc(13px * var(--ui-scale, 1)); overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain; -webkit-overflow-scrolling: touch; will-change: scroll-position; }
 .breadcrumb::-webkit-scrollbar { display: none; }
-.breadcrumb button { background: none; border: 0; padding: 0; color: var(--accent); font-size: calc(13px * var(--ui-scale, 1)); cursor: pointer; white-space: nowrap; }
+.breadcrumb button:not(.bc-btn) { background: none; border: 0; padding: 0; color: var(--accent); font-size: calc(13px * var(--ui-scale, 1)); cursor: pointer; white-space: nowrap; }
 .breadcrumb .sep { color: var(--fg-muted); }
 /* 路径层的面包屑：图标 + 名字，当前层用普通颜色表示不可点。
    底色与磨砂见「横条材质」那组 —— 原来这里是实色 --canvas，是这一屏里
@@ -1033,14 +1037,18 @@ html[data-theme="dark"] .breadcrumb {
    它们原来在 page-repo.js 里带着内联 `background: var(--bg)`，所以前两轮
    统一透明度时一个都没跟上 —— 深色下就是三块死黑的圆角块。
    现在统一走 .bc-btn，面吃 --field。 */
-.breadcrumb .bc-btn {
+/* 这两处（目录页面包屑 / 文件详情页的 code-meta）都用 .bc-btn，所以样式
+   不能挂在 .breadcrumb 下面 —— 挂在下面时文件页那枚拿不到内边距与 gap，
+   图标就贴着边框挤在左边，和目录页看着是两个位置。 */
+.bc-btn {
   display: inline-flex; align-items: center; gap: 4px;
   padding: 3px 8px; border-radius: 6px;
   background: var(--field); border: 1px solid var(--border-muted);
-  color: var(--fg);
+  color: var(--fg); white-space: nowrap;
+  font-size: calc(13px * var(--ui-scale, 1)); line-height: 1.2;
 }
-.breadcrumb .bc-btn:active { background: var(--chip-bg); }
-.breadcrumb .bc-btn.alt { border-color: var(--accent); color: var(--accent); }
+.bc-btn:active { background: var(--chip-bg); }
+.bc-btn.alt { border-color: var(--accent); color: var(--accent); }
 .breadcrumb .crumb-seg { display: inline-flex; align-items: center; gap: 2px; color: var(--fg-muted); }
 .breadcrumb .crumb-seg span { color: var(--accent); }
 
@@ -2415,7 +2423,7 @@ html[data-glass-support="0"] .btn:not(.primary) {
 .ref-note .ref-note-go { color: var(--accent); font-weight: 600; margin-left: auto; white-space: nowrap; }
 .ref-note:active { opacity: .8; }
 
-/* 非默认分支的强调描边见 .breadcrumb .bc-btn.alt（三个按钮共用一条） */
+/* 非默认分支的强调描边见 .bc-btn.alt（面包屑与文件页共用一条） */
 
 /* 切换弹层顶部的「当前：main · 切完仍停在 src/x.js」 */
 .ref-pick .ref-hint {

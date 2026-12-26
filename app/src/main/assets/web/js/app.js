@@ -679,41 +679,62 @@
      * （只在三页之间来回的人一天也就几十下，整天刷的人几百下）。
      */
     /**
-     * 全局透明度 —— 全应用那一档白纱的倍率（设置页里就叫「全局透明度」）。
+     * 全局透明度 —— 全应用那层白纱有多透（设置页里就叫「全局透明度」）。
      *
-     * 为什么存倍率而不是直接存 alpha：深浅两套的基准差一个数量级
-     * （浅色 .58 / 深色 .06），存绝对值的话，在浅色下调好的数一到深色就会
-     * 把画面糊成一片白或一片黑。倍率乘在各自基准上，调一次两边同时变。
+     * 存的是**透明度** t（0 = 完全不透明，1 = 完全透明），和滑块上的数字同向：
+     * 数字越大越透。写进根节点的是**浓度** 1 - t（CSS 那边的 --surface-d），
+     * 这样一条 --surface-d 就能把三个面（面 / 槽 / 正文面）一起推到
+     * 一头是全实心、另一头是只剩底图。
+     *
+     * 为什么不再用「倍率 × 深浅各自基准」：那套的尽头是无限倍——浅色推到
+     * 1.72 才实心、深色要 16.7 倍（白纱到 1 就是纯白，深色下白字全废）。
+     * 现在深色换成「同一浓度、三个色阶」（见 app.css 那段注释），
+     * 两套就能共用同一个 0–1，滑块的两个端点都是真的端点。
      */
-    surfaceK: function () {
-      var v = parseFloat(window.Store.get('surface_k'));
-      if (!isFinite(v) || v <= 0) return 1;
-      // 0.4 已经薄到几乎看不出面，1.8 再往上是纯实色，两边都没有意义
-      return Math.min(1.8, Math.max(0.4, v));
+    SURFACE_T_DEF: 0.42,
+    surfaceT: function () {
+      var v = parseFloat(window.Store.get('surface_t'));
+      if (isFinite(v)) return Math.min(1, Math.max(0, v));
+      /* 老存档存的是倍率 surface_k（1 = 老默认 = 白纱 .58）。换算一次就落成
+         新键，并把旧键抹掉 —— 两个键同时活着迟早对不上。 */
+      var k = parseFloat(window.Store.get('surface_k'));
+      if (isFinite(k) && k > 0) {
+        var t = Math.min(1, Math.max(0, 1 - 0.58 * k));
+        window.Store.set('surface_t', t);
+        window.Store.set('surface_k', undefined);
+        return t;
+      }
+      return this.SURFACE_T_DEF;
     },
 
-    /** 把倍率写到根节点。CSS 里 --surface-a 就是 calc(基准 * --surface-k)。 */
-    applySurfaceK: function (v) {
-      var k = (typeof v === 'number') ? v : this.surfaceK();
-      document.documentElement.style.setProperty('--surface-k', String(k));
+    /** 把透明度换成浓度写到根节点：--surface-d 就是「面」的白纱浓度。 */
+    applySurfaceT: function (v) {
+      var t = (typeof v === 'number') ? v : this.surfaceT();
+      t = Math.min(1, Math.max(0, t));
+      /* 四舍五入到三位：1 - .42 在浮点里是 .5800000000000001，写进样式表很难看 */
+      document.documentElement.style.setProperty('--surface-d', String(Math.round((1 - t) * 1000) / 1000));
     },
 
     surfaceSheet: function () {
-      var cur = Math.round(this.surfaceK() * 100);
+      var cur = Math.round(this.surfaceT() * 100);
       /* 正文不再写 label：面板标题已经是「全局透明度」，再写一遍就是同一行字出现两次 */
       var body =
         '<div class="field">' +
         '<div style="display:flex;align-items:center;gap:12px">' +
-          '<input class="tk-range" id="sfa" type="range" min="40" max="180" step="1" value="' + cur + '">' +
+          '<input class="tk-range" id="sfa" type="range" min="0" max="100" step="1" value="' + cur + '">' +
           '<span class="mono tiny" id="sfav" style="flex:none;min-width:3.4em;text-align:right">' + cur + '%</span>' +
+        '</div>' +
+        '<div class="muted tiny" style="display:flex;justify-content:space-between;margin-top:2px">' +
+          '<span>' + window.I18n.t('完全不透明') + '</span>' +
+          '<span>' + window.I18n.t('完全透明') + '</span>' +
         '</div>' +
         '<div class="muted tiny" style="margin-top:10px;line-height:1.6">' +
           window.I18n.t('拖动即时预览，保存后全局生效：卡片、列表、目录、输入框、弹层、顶栏底栏一起变。') +
         '</div>' +
         '<div class="muted tiny" style="margin-top:4px;line-height:1.6">' +
-          window.I18n.t('100% 为默认；往左更透，往右更实。明暗两套同时生效。') +
+          window.I18n.t('0% 三个面全部实心，100% 只剩底图；明暗两套同时生效。') +
         '</div></div>';
-      var old = this.surfaceK();
+      var old = this.surfaceT();
       UI.sheet({
         title: window.I18n.t('全局透明度'), body: body,
         foot: UI.sheetFoot({ ok: window.I18n.t('保存') }),
@@ -724,20 +745,20 @@
           var out = root.querySelector('#sfav');
           var no = root.querySelector('[data-no]'), yes = root.querySelector('[data-yes]');
           if (rng) rng.oninput = function () {
-            var k = Number(rng.value) / 100;
+            var t = Number(rng.value) / 100;
             if (out) out.textContent = rng.value + '%';
             /* 拖动就改根节点变量：弹层自己也是「面」，所以拖动时它自己先变，
-               睁开眼就能看出这档浓度是什么样，不用保存一次看一眼。 */
-            window.App.applySurfaceK(k);
+               睁开眼就能看出这一档是什么样，不用保存一次看一眼。 */
+            window.App.applySurfaceT(t);
           };
           if (no) no.onclick = function () {
-            window.App.applySurfaceK(old);   // 取消要把预览退回去
+            window.App.applySurfaceT(old);   // 取消要把预览退回去
             UI.closeSheet();
           };
           if (yes) yes.onclick = function () {
-            var k = rng ? Number(rng.value) / 100 : old;
-            window.Store.set('surface_k', k);
-            window.App.applySurfaceK(k);
+            var t = rng ? Number(rng.value) / 100 : old;
+            window.Store.set('surface_t', t);
+            window.App.applySurfaceT(t);
             UI.closeSheet();
             /* 设置行右侧那个百分比是渲染时算的，不重画会一直停在旧值 */
             window.Router.reload();
@@ -2345,7 +2366,7 @@
     App.applySafeInsets(); // 必须先拿真实状态栏高度：顶栏高度和 #view 的让位量都依赖它
     App.detectGlassSupport(); // 玻璃能力要落在首帧之前，不支持时 CSS 降级规则才来得及生效
     App.applyTheme();
-    App.applySurfaceK();   // 全局透明度：首帧前把倍率钉在根节点，否则会先实一下再变
+    App.applySurfaceT();   // 全局透明度：首帧前把浓度钉在根节点，否则会先实一下再变
     App.applyCodeFont();   // 代码字号：首帧前把变量钉在根节点
     App.applyBackground(); // 自定义背景图：读 IndexedDB 是异步的，先发出去，图到了再铺
     App.applyDeviceClass(); // 平板 / 折叠屏识别：首帧前定下 data-device
