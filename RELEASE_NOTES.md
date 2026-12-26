@@ -45,7 +45,7 @@ DeepL 的 `switchHost`（api-free ↔ api）也挪到「第二次验证真的通
 是「弹层内 `.list`」的共性，非该面板独有。
 
 包信息：`com.githublite.app` 1.3.16 / 1003016，APK 1 259 176 字节，SHA-256 `bb585bd9…4223`，
-源码包 ZIP_SIZE_PLACEHOLDER，SRC_SHA256 `206b1fca…ef78`。
+源码包 7 508 539，SRC_SHA256 `206b1fca…ef78`。
 
 # GitLite v1.3.15（就地编辑保留行号；手动触发工作流的面板并回全局列表）
 
