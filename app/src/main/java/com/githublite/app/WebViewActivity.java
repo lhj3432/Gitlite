@@ -44,6 +44,16 @@ public class WebViewActivity extends Activity {
     private View customView;
     private WebChromeClient.CustomViewCallback customCb;
 
+    /* ---------------- 换道 ----------------
+     * 内置浏览器里没有令牌（页面是匿名的），所以请求跟主界面下载一样，可以
+     * 交给「下载通道」那条链：直连永远第一，直连不通才按通道表轮流换。
+     * originUrl 存的是**没加前缀**的原始地址：换道重载后 currentUrl 会变成
+     * 「前缀 + 地址」，再拿它生成候选就套娃了。 */
+    private String originUrl;
+    /** 候选链：直连 + 各条通道前缀，顺序即「先试谁」 */
+    private java.util.List<String> chain;
+    private int chainAt;
+
     /**
      * 主题在 onCreate 之前就先钉好。
      *
@@ -74,7 +84,11 @@ public class WebViewActivity extends Activity {
 
         String url = getIntent().getStringExtra(EXTRA_URL);
         String title = getIntent().getStringExtra(EXTRA_TITLE);
-        if (TextUtils.isEmpty(title)) title = "浏览器";
+        /* 默认标题跟随「界面语言」：原来写死中文，界面切成英文时这一页
+           还挂着一个中文标题，就是中英混排。 */
+        if (TextUtils.isEmpty(title)) {
+            title = "en".equalsIgnoreCase(Theme.lang(this)) ? "Browser" : "浏览器";
+        }
         if (TextUtils.isEmpty(url)) { finish(); return; }
 
         /* 返回键：targetSdk 36 起系统只走 OnBackInvokedDispatcher，不再调 onBackPressed。 */
@@ -189,7 +203,35 @@ public class WebViewActivity extends Activity {
         });
         root.requestApplyInsets();
 
+        /* 下载交给应用自己的下载器：通道、落盘（Download/GitLite/）、进度通知、
+           卡住换道全在 JsBridge 那一份实现里。这边原来没有任何 DownloadListener，
+           网页里点下载等于什么都没发生。 */
+        webView.setDownloadListener((dlUrl, ua, contentDisposition, mime, len) -> {
+            String name = "download";
+            try {
+                if (contentDisposition != null && contentDisposition.contains("filename=")) {
+                    name = contentDisposition.split("filename=")[1].replace("\"", "").trim();
+                } else {
+                    name = android.net.Uri.parse(dlUrl).getLastPathSegment();
+                }
+            } catch (Throwable ignored) {
+            }
+            JsBridge bridge = JsBridge.live();
+            if (bridge != null) {
+                try { bridge.enqueueWebViewDownload(dlUrl, ua, name); return; } catch (Throwable t) {
+                    Diag.caught(Diag.NATIVE, t);
+                }
+            }
+            /* 主界面没活着（理论上不会）：退回系统浏览器，至少别让点击没反应 */
+            try {
+                startActivity(new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(dlUrl)));
+            } catch (Throwable ignored) {
+                android.widget.Toast.makeText(this, "下载启动失败", android.widget.Toast.LENGTH_SHORT).show();
+            }
+        });
+
         currentUrl = url;
+        originUrl = url;
         webView.loadUrl(url);
     }
 
@@ -276,11 +318,34 @@ public class WebViewActivity extends Activity {
              *  升级后的 https 地址会再走一次本回调并放行，不会递归。 */
             private boolean handle(WebView view, String u) {
                 if (u == null) return true;
+                /* 换到新页面：换道链跟着复位，否则会把上一页的进度算到这一页头上 */
                 if (u.startsWith("http://")) {
+                    resetChain("https://" + u.substring(7));
                     view.loadUrl("https://" + u.substring(7));
                     return true;
                 }
+                if (u.startsWith("https://")) resetChain(u);
                 return !u.startsWith("https://");
+            }
+
+            /**
+             * 主文档打不开时的换道。
+             *
+             * <p>只认主文档：子资源（图片、样式）失败会走各自的兜底，替它换道
+             * 反而会把页面拆成两半 —— 一半来自直连、一半来自代理，Cookie 也
+             * 对不上。ERR_ABORTED 这类是用户自己点走了，不算失败。
+             */
+            @Override
+            public void onReceivedError(WebView view, WebResourceRequest req,
+                                        android.webkit.WebResourceError err) {
+                if (req == null || !req.isForMainFrame()) return;
+                int code = err == null ? -1 : err.getErrorCode();
+                if (code == ERROR_UNSUPPORTED_SCHEME || code == ERROR_BAD_URL
+                        || code == ERROR_FILE_NOT_FOUND || code == ERROR_UNKNOWN
+                        || code == -1) {
+                    return;
+                }
+                failover();
             }
 
             /**
@@ -302,6 +367,42 @@ public class WebViewActivity extends Activity {
         });
 
         return webView;
+    }
+
+    /** 新开一页：换道链复位 */
+    private void resetChain(String original) {
+        originUrl = original;
+        chain = null;
+        chainAt = 0;
+    }
+
+    /**
+     * 直连不通 → 按「下载通道管理」里的清单轮流换道，直到通了或者全试完。
+     *
+     * <p>为什么用下载那套通道：这里没有令牌（页面是匿名的），送进第三方前缀
+     * 也不会泄露任何凭据 —— 和下载 Release 附件是同一个安全模型。顺序也跟
+     * 下载一致：**直连永远第一**，只有它失败了才轮到通道。
+     */
+    private void failover() {
+        try {
+            if (originUrl == null) return;
+            if (chain == null) chain = DownloadChannels.candidates(originUrl, true);
+            if (chain.size() <= 1) return;            // 没配通道：保持原来的失败页
+            if (chainAt + 1 >= chain.size()) {
+                android.widget.Toast.makeText(this, "直连和各条通道都试过了，仍然打不开",
+                        android.widget.Toast.LENGTH_LONG).show();
+                return;
+            }
+            chainAt++;
+            String next = chain.get(chainAt);
+            DownloadChannels.Ch c = DownloadChannels.forUrl(next);
+            android.widget.Toast.makeText(this,
+                    "直连不通，换到「" + (c == null ? "直连" : c.label) + "」重试",
+                    android.widget.Toast.LENGTH_SHORT).show();
+            if (webView != null) webView.loadUrl(next);
+        } catch (Throwable t) {
+            Diag.caught(Diag.NATIVE, t);
+        }
     }
 
     private boolean onRendererGone(WebView dead) {
@@ -351,11 +452,22 @@ public class WebViewActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        /* 关掉就清干净：这一页在 WebView 里留下的 HTTP 缓存、表单数据、
+           前进后退记录都撤掉，别让「只是看了一眼」变成占地方的存量。
+           不动的两样：Cookie（那是 github.com 的登录态，主界面也共用）
+           和下载目录里已经落盘的文件（那是用户的文件，不是缓存）。 */
+        if (isFinishing() && webView != null) {
+            try { webView.clearCache(false); } catch (Throwable ignored) { }
+            try { webView.clearFormData(); } catch (Throwable ignored) { }
+            try { webView.clearHistory(); } catch (Throwable ignored) { }
+        }
         if (webView != null) {
             webView.stopLoading();
             webView.destroy();
             webView = null;
         }
+        chain = null;
+        originUrl = null;
         super.onDestroy();
     }
 }

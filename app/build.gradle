@@ -46,8 +46,8 @@ android {
            targetSdk 37 与 minSdk 35 不冲突：前者是行为契约，后者是安装下限。 */
         minSdk 35
         targetSdk 37
-        versionCode 1003023
-        versionName '1.3.23'
+        versionCode 1003024
+        versionName '1.3.24'
 
         /*
          * 只出 arm64-v8a。

@@ -127,6 +127,10 @@
 - **targetSdk 35（Android 15）**：compileSdk/targetSdk 一起抬到 35，AGP 8.1.4→8.6.1、Gradle 8.2→8.7。
   主界面本来就是全屏画 + 前端按 insets 留白，视觉不变；应用内浏览器原本靠窗口默认留白躲系统栏，
   现在自己补 `systemBars | displayCutout` 四边内边距。**不再往上抬 36**：36 起 `onBackPressed()` 不再被调用。
+- **内置浏览器走通道、能下载、关掉即清**：主文档直连，打不开时按「下载通道管理」的清单
+  `直连 → 各条前缀` 轮流换道（没配通道就保持原来的失败页）；网页里的下载交给 `JsBridge.live()`
+  那条现有的下载器（通道、落盘、进度、续传同一份实现），原来这里没有 `DownloadListener`，
+  点了等于没反应；关闭时清掉 WebView 的 HTTP 缓存 / 表单 / 前进后退记录（Cookie 与已下载文件保留）。
 - **内置浏览器跟随应用主题**：新增 `Theme`（读 `hub_prefs/gh_settings` 里的 `theme`），
   在 `attachBaseContext` 里覆盖 `Configuration.uiMode` —— 页面 `prefers-color-scheme` 直接命中
   深色分支（github.com 用自己的深色皮肤，不做二次反色），`-night` 资源同时生效；

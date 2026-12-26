@@ -294,7 +294,25 @@ public class JsBridge {
     /** 申请通知权限的请求码（结果不需要回传，系统自己会改权限状态）。 */
     static final int REQ_NOTIF_PERM = 4713;
 
+    /**
+     * 当前进程里那个（主界面创建的）bridge。
+     *
+     * <p>内置浏览器是另一个 Activity、也没有自己的 bridge —— 它下载文件时要走
+     * 「下载通道 + 落盘位置 + 进度通知 + 换道续传」那一整套，而这套只有一份实现，
+     * 在 bridge 上。所以让它借这一份，而不是在浏览器里再写一遍。
+     *
+     * <p>只有一个静态引用，不带任何清理：MainActivity 是 singleTask 的入口页，
+     * 只要进程活着它就活着，进程没了引用自然也没了。
+     */
+    private static volatile JsBridge LIVE;
+
+    /** 给内置浏览器用的只读入口；没建过就是 null */
+    static JsBridge live() {
+        return LIVE;
+    }
+
     JsBridge(Activity activity, WebView webView) {
+        LIVE = this;
         this.activity = activity;
         refreshDlRoot();   /* 自定义下载位置：进程启动即读入用户设定，留空=默认 Download/GitLite */
         refreshDlTuning(); /* 换道阈值（下载设置面板可调），进程启动即读入 */

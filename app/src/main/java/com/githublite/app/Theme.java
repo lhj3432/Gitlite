@@ -53,6 +53,28 @@ final class Theme {
         return "auto";
     }
 
+    /**
+     * 界面语言：`zh` / `en`。
+     *
+     * <p>它和主题不在同一个键里 —— 前端 `I18n` 把语言单独存在 `gh_lang`
+     * （空串 = 跟随系统，见 i18n.js 的 STORE_KEY），所以这里单独读一条，
+     * 没读过（或存的是空串）就按系统语言归一，规则与前端 fromSystem() 一致：
+     * 只有 en 归 en，其余一律 zh。
+     */
+    static String lang(Context c) {
+        try {
+            String v = AppStore.prefs(c, PREFS).getString("gh_lang", "");
+            if ("zh".equals(v) || "en".equals(v)) return v;
+        } catch (Throwable ignored) {
+        }
+        try {
+            String l = java.util.Locale.getDefault().getLanguage();
+            if (l != null && l.toLowerCase(java.util.Locale.US).startsWith("en")) return "en";
+        } catch (Throwable ignored) {
+        }
+        return "zh";
+    }
+
     /** 当前是否深色：显式选择优先，auto 才看系统 */
     static boolean isDark(Context c) {
         String m = mode(c);
