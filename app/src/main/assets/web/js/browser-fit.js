@@ -297,7 +297,9 @@
 
   function wrongFg(c, dark) {
     var l = lum(c);
-    var cut = coloredFlip ? 0.5 : (dark ? 0.20 : 0.80);
+    /* 深色这一档从 0.20 放到 0.30：`#333` 的亮度正好 0.2000，
+       用 `< 0.20` 判会把这类「深灰字压深底」整片漏掉（/w/ 详情页就是这样读不出字） */
+    var cut = coloredFlip ? 0.5 : (dark ? 0.30 : 0.80);
     return dark ? l < cut : l > cut;
   }
 
@@ -352,6 +354,12 @@
         var rb = el.getBoundingClientRect();
         if (rb.top > vh * 2 || rb.bottom < -vh) { more = true; continue; }
       }
+      /* 还没渲染出来的（display:none、收起的面板）：**不占预算、不打标**。
+         不打标是因为它显示出来时得再处理；不占预算是因为这类元素很多
+         （下拉菜单、隐藏弹层），占着预算会把真正该处理的元素挤到后面。 */
+      var boxed = 1;
+      try { boxed = el.getClientRects().length ? 1 : 0; } catch (e) { boxed = 1; }
+      if (!boxed) continue;
       if (seen >= budget) { more = true; break; }
       seen++;
       if (recolorOne(el, dark)) got = true;
@@ -366,6 +374,10 @@
   function recolorOne(el, dark) {
     var tag = el.tagName;
     var cs;
+    /* 还没渲染出来的（display:none、收起的面板、还没展开的页头）**不打标**：
+       打了标就等于「处理过了」，等它显示出来时没人会再看它 —— 那块就永远是原色。
+       这正是「首页正常、点进子页/展开页头后顶部一片白」的来路。 */
+    try { if (!el.getClientRects().length) return false; } catch (e) { }
     try { cs = window.getComputedStyle(el); } catch (e) { el.setAttribute(TAG, ''); return false; }
 
     var bg = parse(cs.backgroundColor);
@@ -598,6 +610,29 @@
     return false;
   }
 
+  var probeTimer = null, probeRuns = 0, lastProbeAt = 0;
+
+  /**
+   * 排一次「量一遍再补」。
+   *
+   * 只在加载后跑三趟是不够的：站内路由（`#/w/…`）、点开的弹层、无限滚出来的卡片
+   * 都是**用户后来才让它出现**的，那之后的浅色块没人管。所以这里改成事件驱动：
+   * DOM 变化、hash 变化、点击、滚动停下，各排一次；限频 400ms、整页最多 80 趟，
+   * 免得把主线程占住。
+   */
+  function probeSoon(delay) {
+    if (probeRuns >= 80) return;
+    if (probeTimer) clearTimeout(probeTimer);
+    probeTimer = setTimeout(function () {
+      probeTimer = null;
+      var wait = 400 - (Date.now() - lastProbeAt);
+      if (wait > 0) { probeSoon(wait); return; }
+      lastProbeAt = Date.now();
+      probeRuns++;
+      try { probeFix(mode === 'dark'); } catch (e) { }
+    }, delay == null ? 500 : delay);
+  }
+
   function probeFix(dark) {
     if (!document.body || !document.elementFromPoint) return 0;
     var vw = window.innerWidth || 400, vh = window.innerHeight || 800;
@@ -654,7 +689,7 @@
   var mode = 'dark', through = false, runs = 0, timer = null;
 
   function rerun() {
-    if (runs >= 24) return;                // 无限滚动的页面别一直扫（24 趟 ≈ 十几秒）
+    if (runs >= 60) return;                // 无限滚动的页面别一直扫（60 趟 ≈ 二十秒）
     runs++;
     recolor(mode === 'dark', CHUNK, false);
   }
@@ -685,8 +720,24 @@
       }
       if (timer) clearTimeout(timer);
       timer = setTimeout(rerun, 300);
+      probeSoon(500);
     });
-    mo.observe(document.body, { childList: true, subtree: true });
+    /* `attributes` 这一类是给「display:none → 显示」准备的：页头折叠、面板展开、
+       路由切换都是改 class / style，不是插节点，只盯 childList 会永远等不到 */
+    mo.observe(document.body, {
+      childList: true, subtree: true,
+      attributes: true, attributeFilter: ['class', 'style', 'hidden', 'open']
+    });
+    /* 站内路由 / 打开弹层 / 滚动停下：都再量一遍屏幕 */
+    try {
+      if (!window.__glProbeHooked) {
+        window.__glProbeHooked = 1;
+        window.addEventListener('hashchange', function () { probeSoon(600); }, true);
+        window.addEventListener('popstate', function () { probeSoon(600); }, true);
+        document.addEventListener('click', function () { probeSoon(700); }, true);
+        window.addEventListener('scroll', function () { probeSoon(400); }, true);
+      }
+    } catch (e) { }
   }
 
   window.__glFit = function (m, seeThrough) {
