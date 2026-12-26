@@ -161,7 +161,7 @@
             '<p>1. 页面底部 <b>Note</b> 随便填个名字，例如 <span class="mono">GitLite</span></p>' +
             window.I18n.t("<p>2. <b>Expiration</b> 建议选 90 天或 No expiration</p>") +
             window.I18n.t("<p>3. 勾选权限（本应用需要这些）：</p>") +
-            '<p class="mono tiny" style="background:var(--canvas);padding:10px;border-radius:6px">' +
+            '<p class="mono tiny" style="background:var(--field);padding:10px;border-radius:6px">' +
             window.I18n.t("repo（仓库读写）<br>workflow（Actions）<br>read:org（组织）<br>gist（代码片段）<br>user（资料与关注）<br>notifications（通知）</p>") +
             '<p>4. 点 <b>Generate token</b>，复制生成的 <span class="mono">ghp_...</span></p>' +
             window.I18n.t("<p>5. 返回本页，粘贴到输入框并登录。</p>") +
@@ -185,7 +185,7 @@
           body: '<div style="font-size:14px;line-height:1.75">' +
             window.I18n.t("<p>1. 在浏览器中打开 GitHub → <b>Settings</b> → <b>Developer settings</b> → <b>Personal access tokens</b> → <b>Tokens (classic)</b></p>") +
             window.I18n.t("<p>2. 点击 <b>Generate new token (classic)</b>，勾选以下权限：</p>") +
-            '<p class="mono tiny" style="background:var(--canvas);padding:10px;border-radius:6px">' +
+            '<p class="mono tiny" style="background:var(--field);padding:10px;border-radius:6px">' +
             window.I18n.t("repo（仓库读写）<br>workflow（Actions）<br>read:org（组织）<br>gist（代码片段）<br>user:follow / read:user（资料与关注）<br>notifications（通知）</p>") +
             window.I18n.t("<p>3. 生成后复制令牌，粘贴到上方输入框。</p></div>"),
           foot: '<button class="btn" id="open">用系统浏览器打开</button><button class="btn primary" id="openin">应用内打开</button>',

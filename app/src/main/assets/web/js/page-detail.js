@@ -1842,7 +1842,7 @@
     '.rs-groups .lg2-lines{padding:2px 0 6px}';
 
   var LG_CSS =
-    '.lg2-wrap{display:flex;flex-direction:column;height:100%;background:var(--bg)}' +
+    '.lg2-wrap{display:flex;flex-direction:column;height:100%;background:var(--surface)}' +
     '.lg2-head{flex:none;padding:10px 12px 6px;border-bottom:1px solid var(--border)}' +
     '.lg2-job{font-size:16px;font-weight:600;line-height:1.3}' +
     '.lg2-sub{font-size:12px;color:var(--fg-muted);margin-top:3px}' +

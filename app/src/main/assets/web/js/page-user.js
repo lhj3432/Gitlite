@@ -2531,6 +2531,10 @@
       host.innerHTML =
         '<div class="set-group">' +
         setItem('paintbrush', L('settings.appearance'), themeText, 'theme') +
+        /* 全局透明度：紧跟在主题下面 —— 它调的就是「整个界面那层纱」，
+           和深浅色、背景图是一组东西。右侧显示当前倍率 */
+        setItem('stack', window.I18n.t('全局透明度'),
+          Math.round(window.App.surfaceK() * 100) + '%', 'surface') +
         /* 背景图紧跟在主题下面：两者决定了「整个界面长什么样」，
            换主题之后顺手想换张图，不用在几个分组之间来回找。 */
         setItem('image', window.I18n.t('设背景图'),
@@ -2629,6 +2633,7 @@
             { key: 'profile', label: L('settings.startTab.profile'), icon: 'person' }
           ], s.startTab, function (v) { window.Store.set('startTab', v); window.Router.reload(); });
           if (k === 'notifpoll') return window.App.notifPollSheet();
+          if (k === 'surface') return window.App.surfaceSheet();
           if (k === 'cacheat') return window.App.cacheClearSheet();
           if (k === 'lang') { if (window.I18n && window.I18n.chooseSheet) return window.I18n.chooseSheet(); return UI.toast(window.I18n.t('当前版本不支持')); }
           if (k === 'trmgr') {
@@ -2712,7 +2717,7 @@
       var isCur = builtin ? onBuiltin : (!onBuiltin && a.login === curLogin);
       var av = a.avatar
         ? '<img class="avatar" style="width:36px;height:36px;border-radius:50%;flex:none" src="' + U.esc(a.avatar) + '" alt="">'
-        : '<div style="width:36px;height:36px;border-radius:50%;flex:none;background:var(--canvas);display:flex;align-items:center;justify-content:center">' +
+        : '<div style="width:36px;height:36px;border-radius:50%;flex:none;background:var(--chip-bg);display:flex;align-items:center;justify-content:center">' +
           window.icon(builtin ? 'key' : 'person', 18) + '</div>';
       /* 用序号定位，不用 login 字符串：内置那份 login 是空串，
          按 login 匹配容易认错行。序号直接对应列表里的那一项。 */

@@ -164,7 +164,10 @@
          --field         面上的槽：输入框 / 分段滑块 / 内联代码 / 表格头
          --code-surface  正文面：代码与编辑器（要读字，留得最厚）
      想让全应用再透或再实，只改 --surface-a 一条，另两条按它推导。 */
-  --surface-a: .58;
+  /* 一档可调的强度：设置页「全局透明度」写的就是它（倍率，1 = 默认）。
+     深浅两套各有一条基准，乘同一个倍率，所以调一次两边同时变。 */
+  --surface-k: 1;
+  --surface-a: calc(.58 * var(--surface-k));
   --surface: rgba(255, 255, 255, var(--surface-a));
   --field-a: calc(var(--surface-a) + .18);
   --field: rgba(255, 255, 255, var(--field-a));
@@ -261,7 +264,7 @@ html[data-theme="dark"] {
   --diff-hunk-bg: rgba(56,139,253,0.15);
   /* 深色同浅色：白纱压在深画布上比「深色面」更自然 —— 面比画布亮一层，
      层级关系与浅色一致，也仍然透得出底下的色晕。 */
-  --surface-a: .06;
+  --surface-a: calc(.06 * var(--surface-k));
   --surface: rgba(255, 255, 255, var(--surface-a));
   --field-a: calc(var(--surface-a) + .05);
   --field: rgba(255, 255, 255, var(--field-a));
@@ -1026,6 +1029,18 @@ html[data-theme="dark"] .breadcrumb {
 /* 路径层的面包屑：图标 + 名字，当前层用普通颜色表示不可点。
    底色与磨砂见「横条材质」那组 —— 原来这里是实色 --canvas，是这一屏里
    唯一一块不透明的东西，和上面的页签栏接在一起就是两块拼不上的板。 */
+/* 面包屑右侧的三枚小按钮（新建文件 / 上传文件 / 分支）。
+   它们原来在 page-repo.js 里带着内联 `background: var(--bg)`，所以前两轮
+   统一透明度时一个都没跟上 —— 深色下就是三块死黑的圆角块。
+   现在统一走 .bc-btn，面吃 --field。 */
+.breadcrumb .bc-btn {
+  display: inline-flex; align-items: center; gap: 4px;
+  padding: 3px 8px; border-radius: 6px;
+  background: var(--field); border: 1px solid var(--border-muted);
+  color: var(--fg);
+}
+.breadcrumb .bc-btn:active { background: var(--chip-bg); }
+.breadcrumb .bc-btn.alt { border-color: var(--accent); color: var(--accent); }
 .breadcrumb .crumb-seg { display: inline-flex; align-items: center; gap: 2px; color: var(--fg-muted); }
 .breadcrumb .crumb-seg span { color: var(--accent); }
 
@@ -1827,6 +1842,27 @@ html[data-theme="dark"] .card, html[data-theme="dark"] .set-group, html[data-the
   box-shadow: 0 0 0 3px var(--accent-subtle);
 }
 
+/* 范围滑块：目前只有「全局透明度」用，原生外观在各家 WebView 上差别太大，
+   这里统一成一条 4px 的槽 + 一枚圆形滑块（accent 色），轨道吃 --chip-bg。 */
+.tk-range {
+  -webkit-appearance: none; appearance: none;
+  width: 100%; height: 28px; background: transparent; margin: 0; padding: 0;
+}
+.tk-range::-webkit-slider-runnable-track {
+  height: 4px; border-radius: 2px; background: var(--chip-bg);
+}
+.tk-range::-webkit-slider-thumb {
+  -webkit-appearance: none; appearance: none;
+  width: 22px; height: 22px; margin-top: -9px; border-radius: 50%;
+  background: var(--accent); border: 0;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, .28);
+}
+.tk-range::-moz-range-track { height: 4px; border-radius: 2px; background: var(--chip-bg); }
+.tk-range::-moz-range-thumb {
+  width: 22px; height: 22px; border-radius: 50%; border: 0;
+  background: var(--accent); box-shadow: 0 1px 4px rgba(0, 0, 0, .28);
+}
+
 /* 搜索框：iOS 的搜索栏是「没有边框的圆角灰槽」 */
 .search-bar { background: transparent; border-bottom: 0; padding: 8px 16px; }
 .search-input {
@@ -2379,11 +2415,7 @@ html[data-glass-support="0"] .btn:not(.primary) {
 .ref-note .ref-note-go { color: var(--accent); font-weight: 600; margin-left: auto; white-space: nowrap; }
 .ref-note:active { opacity: .8; }
 
-/* 非默认分支：按钮描边变强调色，一眼看出「你现在不在主分支上」 */
-#refbtn.alt {
-  border-color: var(--accent);
-  color: var(--accent);
-}
+/* 非默认分支的强调描边见 .breadcrumb .bc-btn.alt（三个按钮共用一条） */
 
 /* 切换弹层顶部的「当前：main · 切完仍停在 src/x.js」 */
 .ref-pick .ref-hint {

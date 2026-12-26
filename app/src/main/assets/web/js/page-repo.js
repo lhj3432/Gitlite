@@ -898,9 +898,11 @@
       '<span style="margin-left:auto;display:flex;align-items:center;gap:6px">' +
       /* 上传是把本地文件搬进来，新建是直接在仓库里写一份 —— 官网的 Add file
          下拉里这两项是分开的，这里也给两个口子。 */
-      (canPush(repo) ? '<button id="nfbtn" title="' + window.I18n.t("新建文件") + '" style="display:flex;align-items:center;background:var(--bg);border:1px solid var(--border);border-radius:6px;padding:3px 8px">' +
+      /* 面交给 .bc-btn（--field）：原来这里写着内联 background: var(--bg)，
+         深色下就是三块死黑的圆角块，收面的时候一个都没跟上。 */
+      (canPush(repo) ? '<button id="nfbtn" class="bc-btn" title="' + window.I18n.t("新建文件") + '">' +
         window.icon('plus', 13) + '</button>' : '') +
-      (window.Session.isLogin ? '<button id="upbtn" title="' + window.I18n.t("上传文件") + '" style="display:flex;align-items:center;background:var(--bg);border:1px solid var(--border);border-radius:6px;padding:3px 8px">' +
+      (window.Session.isLogin ? '<button id="upbtn" class="bc-btn" title="' + window.I18n.t("上传文件") + '">' +
         window.icon('upload', 13) + '</button>' : '') +
       refBtnHtml(ref, repo) +
       '</span>';
@@ -1868,7 +1870,7 @@
   /** 面包屑/文件头里那枚「当前 ref」按钮：点开就能换分支、换标签、换版本 */
   function refBtnHtml(ref, repo) {
     var isDef = ref === repo.default_branch;
-    return '<button id="refbtn" class="' + (isDef ? '' : 'alt') + '" style="display:flex;align-items:center;gap:4px;background:var(--bg);border:1px solid var(--border);border-radius:6px;padding:3px 8px">' +
+    return '<button id="refbtn" class="bc-btn' + (isDef ? '' : ' alt') + '">' +
       window.icon('git-branch', 13) + '<span>' + U.esc(ref || repo.default_branch) + '</span>' + window.icon('chevron-down', 12) + '</button>';
   }
 
@@ -4208,7 +4210,7 @@
     ta.style.cssText =
       'display:block;width:100%;box-sizing:border-box;min-height:60vh;max-height:70vh;' +
       'font-family:var(--mono);font-size:var(--code-font, ' + size + 'px);line-height:1.6;' +
-      'color:var(--fg);background:var(--bg);border:0;outline:0;' +
+      'color:var(--fg);background:var(--code-surface);border:0;outline:0;' +
       'padding:10px 12px;resize:vertical;' +
       'white-space:' + (wrap ? 'pre-wrap' : 'pre') + ';' +
       'word-break:' + (wrap ? 'break-word' : 'normal') + ';' +
