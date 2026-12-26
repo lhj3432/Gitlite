@@ -633,6 +633,70 @@
     }, delay == null ? 500 : delay);
   }
 
+  /**
+   * 顶部一带强制复查（不信 `data-gl-fit`、不信「这元素处理过了」）。
+   *
+   * 网格取样只能命中「点」上的元素，粘顶条、固定头、`::before` 画的整条底板
+   * 只要取样点恰好落在它的子元素上、而子元素自己也有底色，就会被判成「正常」；
+   * 而且一旦某个元素早先被打过标，后面它被站内脚本改回浅色也没人再看。
+   * 这里换一种更笨但更稳的做法：把视口顶部这一带的**每一个**元素挨个查一遍，
+   * 自己的底色 / 渐变 / `::before` / `::after` 只要与主题反档就改，不认标签。
+   *
+   * 粘顶与固定定位的条另外加一条：**一律不透明**。半透明底 + `backdrop-filter`
+   * 在浅色底层上会合成出一片灰白，看起来就是「顶部白着」。
+   */
+  function bandFix(dark) {
+    if (!document.body) return 0;
+    var vh = window.innerHeight || 800, vw = window.innerWidth || 400;
+    var limit = Math.min(vh * 0.45, 420);
+    var all = document.body.getElementsByTagName('*');
+    var fixed = 0, checked = 0, i, k;
+    for (i = 0; i < all.length && checked < 280; i++) {
+      var el = all[i], T = el.tagName;
+      if (SKIP.test(T)) continue;
+      var r;
+      try { r = el.getBoundingClientRect(); } catch (e) { continue; }
+      if (!r.width || !r.height) continue;
+      if (r.bottom < 1 || r.top > limit) continue;
+      checked++;
+      var cs;
+      try { cs = window.getComputedStyle(el); } catch (e) { continue; }
+      var sticky = cs.position === 'fixed' || cs.position === 'sticky';
+      /* 「条」才配它：整宽、不高于 220px、贴着顶上。
+         固定定位的整屏遮罩（弹层底下的 .mask）也满足前两条判据，但它比 220px 高，
+         这里必须排除，否则会把整页糊成一块 —— 遮罩是要透出内容的。 */
+      var bandLike = r.width >= vw * 0.6 && r.height <= 220 && r.top <= 8;
+      var c = parse(cs.backgroundColor);
+      if (c && c.a > 0.05) {
+        if (sticky && bandLike && c.a < 0.98) {
+          set(el, 'background-color', (dark ? SNAP.dark : SNAP.light).bg); fixed++;
+        } else {
+          var l = lum(c);
+          if (dark ? l > 0.62 : l < 0.18) {
+            var t = parse(map(c, dark, true));
+            if (t) { set(el, 'background-color', 'rgb(' + t.r + ',' + t.g + ',' + t.b + ')'); fixed++; }
+          }
+        }
+      } else if (sticky && bandLike && el !== document.body) {
+        /* 粘顶条自己是透明的：底下露出来的是谁不确定，直接补实心底 */
+        set(el, 'background-color', (dark ? SNAP.dark : SNAP.light).bg); fixed++;
+      }
+      var bi = cs.backgroundImage;
+      if (bi && bi !== 'none' && /gradient/i.test(bi)) {
+        var g = mapGradient(bi, dark);
+        if (g && g !== bi) { set(el, 'background-image', g); fixed++; }
+      }
+      for (k = 0; k < 2; k++) {
+        var pn = k ? '::after' : '::before';
+        var pc = ownPaint(el, pn);
+        if (!pc || pc.a <= 0.25) continue;
+        var pl = lum(pc);
+        if (dark ? pl > 0.55 : pl < 0.2) { try { if (addPseudoFix(el, pn, dark)) fixed++; } catch (e) { } }
+      }
+    }
+    return fixed;
+  }
+
   function probeFix(dark) {
     if (!document.body || !document.elementFromPoint) return 0;
     var vw = window.innerWidth || 400, vh = window.innerHeight || 800;
@@ -652,6 +716,7 @@
       if (!bad) continue;
       try { if (mendOne(a, dark)) fixed++; } catch (e) { }
     }
+    try { fixed += bandFix(dark); } catch (e) { }
     return fixed;
   }
 
