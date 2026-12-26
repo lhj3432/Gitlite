@@ -2890,20 +2890,12 @@
 
       var who = (r && r.data && r.data.login) || window.I18n.t('内置账号');
 
-      /* 换人了，按**真实**账号的 ID 判定（不能用点的那个 login，
+      /* 换人了：以**真实**返回的账号为准（不能用点的那个 login，
          绑错时它根本不是本人） */
-      var uid = r && r.data ? r.data.id : 0;
       function done() {
         if (fixed) UI.toast(window.I18n.t("这条记录绑错了令牌，已修正为 ") + who + window.I18n.t("（需用 ") + login + window.I18n.t(" 请重新登录）"));
         else UI.toast(window.I18n.t("已切换到 ") + who);
         window.Router.replace('/');
-      }
-      if (window.Blocklist && window.Blocklist.check) {
-        window.Blocklist.check(uid).then(function (v) {
-          if (v >= 2) { window.Router.replace('/'); window.App.lockView(); return; }
-          done();
-        }).catch(function () { done(); });
-        return;
       }
       done();
     }).catch(function () {

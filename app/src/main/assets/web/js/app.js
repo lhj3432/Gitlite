@@ -15,8 +15,8 @@
    * 为什么需要它：链路上的偶发拦截（VPN / 代理 / 网关）会返回
    *   403 {"detail":"No policy rule matched the request"}
    * 这不是 GitHub 的答复，重试一次往往就通了。而以前身份拉取只跑一次，
-   * 失败立刻 gate(0, true) → 铺出「需要联网完成一次验证」——
-   * 用户满格信号却看到这页，以为是 App 坏了。
+   * 失败直接把人送进首页铺「加载失败」，
+   * 用户满格信号却看到「验证」页时，会以为 App 坏了。
    *
    * 所以：拿不到身份时先在后台重试，重试成功用户完全无感。
    * 全部失败才走原来的判定（fail-closed / 401 放行）。
@@ -215,81 +215,6 @@
     },
 
     /**
-     * 访问策略命中后的界面。
-     *
-     * 它顶在首页位置上，底栏点不动 —— 所以「退出登录」必须自己给个出口，
-     * 不然人被困在这里，连换账号都做不到。
-     *
-     * 退出走 forget()（连记住的那份一起清）+ Blocklist.reset()（结论作废），
-     * 然后跳登录页。重新登录时按新账号的 ID 再判一次，不在名单里就能进。
-     */
-    lockView: function () {
-      var host = document.getElementById('view');
-      if (!host) return;
-      /* 每次铺页都以当前这次判定为准，别让上一轮的原因残留 */
-      if (App._lockReason === undefined) App._lockReason = '';
-      /* 3 = 无法确认（多半是断网）。措辞要分开：
-         这种情况下说「账号被限制」是冤枉人，用户会以为自己被封了。 */
-      var unknown = (window.Blocklist && window.Blocklist.state() === 3);
-      /*
-        无法确认也要分原因，否则诊断会把人带偏：
-        令牌作废时说「需要联网」，用户盯着一个满格的 WiFi 不知道
-        该干什么 —— 联网一百次也救不回一张废令牌。
-      */
-      var bad = (App._lockReason === 'token');
-      var title = !unknown ? window.I18n.t('当前账号无法使用本应用')
-        : (bad ? window.I18n.t('令牌无效或已过期') : window.I18n.t('需要联网完成一次验证'));
-      var desc = !unknown
-        ? window.I18n.t("该 GitHub 账号已被开发者限制访问。<br>如有疑问请联系开发者。")
-        : (bad
-          ? window.I18n.t("本机保存的令牌已失效，无法确认账号。<br>请退出后重新登录。")
-          : window.I18n.t("本机无法确认当前账号状态。<br>若开着 VPN 或代理，先关掉再试；<br>联网验证一次之后，断网也能正常使用。"));
-      host.innerHTML =
-        '<div class="page"><div class="card" style="padding:28px 20px;text-align:center;margin-top:48px">' +
-        '<div style="color:var(--danger);margin-bottom:14px">' + window.icon('x-circle-fill', 40) + '</div>' +
-        '<div style="font-size:17px;font-weight:600;margin-bottom:8px">' + title + '</div>' +
-        '<div class="muted" style="line-height:1.6">' + desc + '</div>' +
-        (unknown
-          ? '<div id="lockStatus" class="muted" style="margin-top:10px;font-size:12px">正在自动重试…</div>'
-          : '') +
-        '<div style="margin-top:22px;display:flex;gap:10px;justify-content:center;flex-wrap:wrap">' +
-        (unknown
-          ? '<button class="btn primary" id="lockRetry">重新验证</button>'
-          : '') +
-        '<button class="btn" id="lockLogout">退出登录</button>' +
-        '</div></div></div>';
-
-      var retry = document.getElementById('lockRetry');
-      if (retry) retry.onclick = function () {
-        UI.loading && UI.loading(true);
-        App.reverify().then(function (v) {
-          UI.loading && UI.loading(false);
-          if (v >= 2) App.lockView();
-        }).catch(function () {
-          UI.loading && UI.loading(false);
-          App.lockView();
-        });
-      };
-
-      /*
-        无法确认时自动重试，联网后不用手动点（逻辑见 App.reverify / autoVerify）。
-        令牌作废的情况不开：重试一万次也是 401，白白烧请求配额，
-        屏幕上那句「正在自动重试…」还会让人以为马上就好。
-      */
-      if (unknown && !bad) App.autoVerify(true); else App.autoVerify(false);
-
-      var out = document.getElementById('lockLogout');
-      if (out) out.onclick = function () {
-        App.autoVerify(false);
-        try { window.Session.forget(); } catch (e) {
-    }
-        try { if (window.Blocklist) window.Blocklist.forget(); } catch (e) {
-    }
-        window.Router.replace('/login');
-      };
-    },
-
-    /**
      * 这次失败是不是「网络不通」—— 也就是 fail-closed 该不该生效。
      *
      * ⚠️ 上一版把「所有 4xx」都当成凭据失败放行，这是错的，已回退。
@@ -312,110 +237,6 @@
       return true;                   // 无响应 / 403 / 5xx → 都按网络处理
     },
 
-    /**
-     * 重新验证一次。
-     *
-     * 必须**先重新拉身份**再判定 —— 以前直接 check(0, true)：
-     * uid 传 0 就退回「上次记住的那个」，而断网时压根没记住过，
-     * 于是 uid 恒为 0 → 判定「无法确认」→ 又回到那个页面。
-     * 点了跟没点一样，永远出不去。
-     *
-     * 联网之后 /user 拉得到真实 ID，判定才有东西可比。
-     * 所以第一步是强制拉身份（无缓存、不复用在飞的请求）。
-     */
-    reverify: function () {
-      if (!window.Blocklist) return Promise.resolve(3);
-      window.Blocklist.reset();
-      /* 跟启动时一样先静默重试：点「重新验证」时链路可能正抖，
-         只打一次就把人判成网络不通太冤枉。3 次都失败才算真失败。 */
-      return meRetry(3)
-        .then(function (r) {
-          var uid = (r && r.data && r.data.id) || 0;
-          if (uid) {
-            App._lockReason = '';
-            try { window.Session.user = r.data; } catch (e) {
-    }
-            try { window.Session.register(r.data); } catch (e) {
-    }
-          }
-          /* 拿到身份按真实 ID 判；拿不到传 0 + strict，
-             由 check 决定是「无法确认」还是「全新安装放行」 */
-          return window.Blocklist.check(uid, true);
-        })
-        .catch(function (e) {
-          /*
-            拉身份失败要分原因，一律 fail-closed 会锁死人：
-            401/403 都是「服务器明确拒绝这张凭据」，联网也救不回来 ——
-            再拦着只是把人永远关在验证页外面（自动重试每次还是 401/403）。
-            这种情况放行，让他退回登录页换令牌。
-            网络类失败才 fail-closed，等联网后自动重试跑通。
-          */
-          var offline = App.isOfflineFail(e);
-          App._lockReason = offline ? 'net' : 'token';
-          return window.Blocklist.check(0, offline);
-        })
-        .then(function (v) {
-          if (v >= 2) return v;
-          /* 放行：自动重试该停了，并把拦截页换回正常首页 */
-          App.autoVerify(false);
-          window.Router.replace('/');
-          return v;
-        });
-    },
-
-    /**
-     * 自动重试（on=true 开启 / false 停掉）。
-     *
-     * navigator.onLine 只能说明「有网络连接」，不代表能访问 GitHub
-     * （连上了 WiFi 但没有出口、或 GitHub 不可达都很常见），
-     * 所以真正的判断交给 reverify 自己 —— 跑得通就自动放行。
-     *
-     * 三条触发：进来先排一次、浏览器上报 online、之后定时轮询。
-     * 连续失败会拉长间隔（1.2s → 最长 30s），避免一直打空请求烧配额。
-     */
-    autoVerify: function (on) {
-      var A = App;
-      function stop() {
-        if (A._avTick) { clearTimeout(A._avTick); A._avTick = 0; }
-        if (A._avEvt) { window.removeEventListener('online', A._avEvt); A._avEvt = null; }
-        A._avOn = false;
-        var el = document.getElementById('lockStatus');
-        if (el) el.textContent = '';
-      }
-      stop();
-      if (!on) return;
-
-      A._avOn = true;
-      var gap = 1200;
-      function tick() {
-        if (!A._avOn) return;
-        if (A._avBusy) { schedule(); return; }
-        A._avBusy = true;
-        App.reverify().then(function (v) {
-          A._avBusy = false;
-          if (v >= 2) { stop(); App.lockView(); return; }
-          /* 放行时 reverify 内部已经停了；这里补一次保险 */
-          if (v < 2) { stop(); return; }
-        }).catch(function () {
-          A._avBusy = false;
-          gap = Math.min(30000, Math.round(gap * 2));  // 退避：越失败等越久
-          schedule();
-        });
-      }
-      function schedule() {
-        if (!A._avOn) return;
-        var el = document.getElementById('lockStatus');
-        if (el) {
-          el.textContent = (gap > 5000)
-            ? window.I18n.t('网络不通，') + Math.round(gap / 1000) + window.I18n.t(' 秒后自动重试…')
-            : window.I18n.t('正在自动重试…');
-        }
-        A._avTick = setTimeout(tick, gap);
-      }
-      A._avEvt = function () { gap = 800; schedule(); };
-      window.addEventListener('online', A._avEvt);
-      schedule();
-    },
     invalidate: function (prefix) {
       Object.keys(this.pageCache).forEach(function (k) {
         if (k.indexOf(prefix) === 0) delete App.pageCache[k];
@@ -2069,12 +1890,6 @@
       return routeDepth > 0;
     },
     render: function () {
-      /* 访问策略：命中名单就只画这一页，任何路由都不再进去。
-         放在 render 里而不是某个页面的 render 里 —— 那样只挡一条路，
-         用户换个 hash 照样能进。这里是最外层，跑不掉。 */
-      /* 2=命中名单，3=无法确认（断网且本机有使用痕迹）—— 两种都拦。
-         只拦 2 的话，断网那次判定会被随后的正常渲染盖掉。 */
-      if (window.Blocklist && window.Blocklist.state() >= 2) { App.lockView(); return; }
       /* 换页一律退出编辑态：底部导航要回来，否则从编辑页返回后
          整条底栏还藏着（编辑态是由页面自己挂到 <html> 上的）。 */
       document.documentElement.removeAttribute('data-editing');
@@ -2562,25 +2377,6 @@
          也不会再弹更新提示，装哪个版本就一直是什么版本。 */
     };
 
-    /*
-      访问策略。三条路都要判，一条都不能漏：
-        · 有令牌且 me() 通 → 拿真实 ID 判
-        · 有令牌但 me() 不通（断网 / 令牌失效）→ 用记住的 ID 判
-        · 没令牌（未登录 / 已退出）→ 同样用记住的 ID 判
-
-      以前只在第一条路判，另外两条直接 boot() —— 于是「登录时断网」
-      和「退出登录再断网」都能直接进去，名单形同虚设。
-    */
-    function gate(uid, strict) {
-      if (!window.Blocklist) { boot(); return; }
-      window.Blocklist.check(uid, strict).then(function (v) {
-        boot();
-        /* 放行了就把上次的原因清掉，别让下一轮拦截页沿用旧文案 */
-        if (v < 2) App._lockReason = '';
-        if (v >= 2) App.lockView();
-      }).catch(function () { boot(); });
-    }
-
     if (token) {
       meRetry(3).then(function (r) {
         /* r.data 必须是对象才认。
@@ -2596,37 +2392,24 @@
         } else {
           window.Session.user = null;
         }
-        gate(r && r.data ? r.data.id : 0);
+        boot();
       }).catch(function (e) {
         /*
-          ⚠️ 这里以前无条件 gate(0, true) —— 不管是 401 还是断网都按拦处理。
-
-          401 时 forget() 已经把记住的 ID 清掉了（这是对的，不能记住一张
-          废令牌），于是 check() 里 n=0，只能靠 strict 决定；strict 又是
-          恒 true，结果必定判 3 —— 铺出「需要联网完成一次验证」。
-
-          可失败原因压根不是网络：满格 5G 也救不回一张废令牌，自动重试
-          每次都是 401，永远成功不了，人就卡在那页出不去。
-
-          现在按原因分开：
-            · 401（令牌作废）→ 放行回登录页，让人重新登录。
-              拦着没意义：作废令牌什么都做不了，跟「退出登录」等价，
-              放他出去换令牌才是正解。
-            · 网络类失败 → 才 fail-closed，等联网后自动重试放行。
+          取身份失败按原因分开处理，两种都不拦人：
+            · 401/403（令牌作废）→ 清掉令牌、提示重新登录。拦着没意义：
+              作废令牌什么都做不了，跟「退出登录」等价。
+            · 网络类失败 → 照常进首页，各页自己有「加载失败 + 重试」。
         */
-        var offline = App.isOfflineFail(e);
-        if (!offline) {
-          /* 401/403：令牌已被证明不能用，不能「记住」—— 记住它，
-             下次打开就会回填一个登不进去的令牌，用户只会以为是 App 坏了。 */
+        /* 401/403：令牌已被证明不能用，不能「记住」—— 记住它，
+           下次打开就会回填一个登不进去的令牌，用户只会以为是 App 坏了。 */
+        if (!App.isOfflineFail(e)) {
           window.Session.forget();
-          App._lockReason = 'token';
           UI.toast(window.I18n.t('登录状态已失效，请重新登录'));
-        } else {
-          App._lockReason = 'net';
         }
-        gate(0, offline);
+        /* 网络类失败也照常进首页：各页自己有「加载失败 + 重试」 */
+        boot();
       });
-    } else gate(0);
+    } else boot();
 
     window.addEventListener('hashchange', function () {
       /*
@@ -2797,19 +2580,6 @@
       /* 从系统设置里改完深浅色再切回来时，WebView 的媒体查询往往不触发，
          这里借 resume 重新对一次系统的权威值，保证「跟随系统」不跑偏。 */
       if ((window.Store.get('theme') || 'auto') === 'auto') App.applyTheme();
-      /*
-        切回前台时补一次验证。
-
-        典型场景：断网被拦 → 切出去开数据/WiFi → 切回来。
-        不补这一下的话，只能干等轮询那一轮（最多几十秒），
-        用户会以为卡死了。
-      */
-      try {
-        if (window.Blocklist && window.Blocklist.state() >= 2) {
-          App.reverify().then(function (v) { if (v >= 2) App.lockView(); });
-        }
-      } catch (e) {
-     /* 忽略 */ }
       /* 回前台补一次未读数：定时器在后台不跑（refreshUnread 里判 document.hidden），
          不补的话得干等下一个周期，中间这段时间图标是旧数。 */
       try { if (window.Session && Session.isLogin) App.refreshUnread(); } catch (e) {}

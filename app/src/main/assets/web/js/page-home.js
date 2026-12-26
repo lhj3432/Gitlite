@@ -78,9 +78,6 @@
         if (!t) return UI.toast(window.I18n.t("请输入令牌"));
         UI.loading(true);
         window.Session.setToken(t);
-        /* 换账号了，上一个账号的访问判定不该继承过来 */
-        try { if (window.Blocklist) window.Blocklist.reset(); } catch (e) {
-    }
         window.API.me().then(function (r) {
           UI.loading(false);
           if (!r.data || !r.data.login) throw new Error('bad');
@@ -89,20 +86,6 @@
           /* 登记进账号串，供「切换账号」列出 */
           try { window.Session.register(r.data); } catch (e) {
     }
-          /* 登录也要判一次。
-             启动时那次可能因为断网走了「记住的 ID」，现在身份明确了，
-             按真实 ID 再判一遍 —— 换号登录不该沿用上一个账号的结论。 */
-          if (window.Blocklist) {
-            window.Blocklist.check(r.data.id).then(function (v) {
-              if (v >= 2) { window.Router.replace('/'); App.lockView(); }
-              else {
-                window.App._lockReason = '';
-                UI.toast(window.I18n.t('欢迎回来，') + r.data.login);
-                window.Router.replace(redirect);
-              }
-            }).catch(function () { window.Router.replace(redirect); });
-            return;
-          }
           UI.toast(window.I18n.t('欢迎回来，') + r.data.login);
           window.Router.replace(redirect);
         }).catch(function (e) {
@@ -112,43 +95,6 @@
              记住它等于下次一进来就回填一个登不进去的令牌。 */
           window.Session.forget();
 
-          /*
-            登录时就断网这条路径以前完全没判定 —— me() 失败直接落到
-            这里，令牌清掉、弹个「登录失败」，人就留在登录页随便逛了。
-            这是「登录同时断网」的绕过点。
-
-            现在补一次判定：身份拿不到就用记住的 ID 判，那个命中了照样拦。
-            注意 forget() 已经把令牌清了，本机仍有使用痕迹（缓存名单），
-            所以 strict 传 true —— 查不出来就按拦处理。
-          */
-          if (window.Blocklist) {
-            window.Blocklist.reset();
-            /*
-              strict 只在「失败原因是网络」时才传 true。
-
-              401（令牌无效/过期）不能拦：令牌已经作废、身份也查不出来，
-              这时拦在「需要联网验证」那页没有任何意义 —— 联网也救不回来，
-              只会让人永远出不去。放他回登录页重新粘贴令牌才是对的。
-
-              网络类失败（status 0 / 超时）才 fail-closed：等联网后
-              reverify 跑通就自动放行。
-            */
-            /*
-              跟启动时用同一套判据（App.isOfflineFail）：
-              401 和 403 都是服务器明确拒绝这张凭据，拦着没意义。
-              实测失效令牌返回的是 403，不是 401 —— 只认 401 会把人
-              卡在「需要联网验证」那页。
-            */
-            var offline = (window.App && window.App.isOfflineFail)
-              ? window.App.isOfflineFail(e) : true;
-            window.Blocklist.check(0, offline).then(function (v) {
-              if (v >= 2) { window.Router.replace('/'); window.App.lockView(); return; }
-              UI.toast(App.isOfflineFail(e) ? (window.I18n.t('登录失败：') + (e.message || window.I18n.t('网络不可用'))) : window.I18n.t('令牌无效或已过期'));
-            }).catch(function () {
-              UI.toast(App.isOfflineFail(e) ? (window.I18n.t('登录失败：') + (e.message || window.I18n.t('网络不可用'))) : window.I18n.t('令牌无效或已过期'));
-            });
-            return;
-          }
           UI.toast(e.status === 401 ? window.I18n.t('令牌无效或已过期') : (window.I18n.t('登录失败：') + e.message));
         });
       };
@@ -231,18 +177,9 @@
             .then(function (r) {
               if (!r.access_token) throw new Error(JSON.stringify(r));
               window.Session.setToken(r.access_token);
-              try { if (window.Blocklist) window.Blocklist.reset(); } catch (e) {
-    }
               UI.closeSheet();
               window.API.me().then(function (m) {
                 window.Session.user = m.data; window.Store.set('lastUser', m.data.login);
-                if (window.Blocklist) {
-                  window.Blocklist.check(m.data.id).then(function (v) {
-                    if (v >= 2) { window.Router.replace('/'); App.lockView(); }
-                    else { UI.toast(window.I18n.t('登录成功')); window.Router.replace(redirect); }
-                  }).catch(function () { window.Router.replace(redirect); });
-                  return;
-                }
                 UI.toast(window.I18n.t('登录成功')); window.Router.replace(redirect);
               }).catch(function () { window.Router.replace(redirect); });
             })

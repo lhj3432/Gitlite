@@ -1209,10 +1209,6 @@
       try { window.Store.set('lastUser', ''); } catch (e) {}
       /* Star 收藏夹镜像：按登录名隔离，换人必须重载 */
       try { if (window.StarLists && window.StarLists.reload) window.StarLists.reload(); } catch (e) {}
-      /* 访问判定作废：bl_uid 还留着上个账号的 ID，
-         不清的话新账号会被上个账号的结论误伤。切换时明确知道新 ID，
-         直接重判即可，不需要那份兜底。 */
-      try { if (window.Blocklist && window.Blocklist.forget) window.Blocklist.forget(); } catch (e) {}
       /*
         顶栏那颗铃铛要跟着换人。
 
@@ -1864,7 +1860,7 @@
      * 拿输出的哈希对「设置 → 关于 → 源码指纹」里显示的那串，
      * 一致就说明手上的包确实来自这份源码。
      */
-    SRC_SHA256: '32f331c1114dd5c22c4260d55d2fb7ee41c6d41314d04c2d8e63c7ee1e51dcf9'
+    SRC_SHA256: '7f139cae745e160546df1f3dee427ea62fdb017cfb0b58829b2f2fb2c942e1b2'
   };
 
   window.API = API;

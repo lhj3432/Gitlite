@@ -2672,7 +2672,10 @@ html[data-theme="dark"] .profile-head {
 .sheet.menu .opt {
   position: relative; background: transparent; border-bottom: 0;
   padding: 14px 20px; min-height: 52px; gap: 14px;
-  font-size: 15px;
+  /* 字号与全局行（.set-row / .list-row / 正文）同一档 14px。
+     以前这里是 15px，于是每个菜单的文字都比它覆盖的那些行大一号 ——
+     启动页那种「面板浮在设置页上面」的场景最明显，两块字对不齐。 */
+  font-size: 14px;
 }
 .sheet.menu .opt::after {
   content: ""; position: absolute; left: 20px; right: 20px; bottom: 0; height: 1px;
@@ -2684,7 +2687,6 @@ html[data-theme="dark"] .profile-head {
 .sheet.menu .opt:last-child::after { display: none; }
 .sheet.menu .opt:active { background: var(--btn-bg-hover); }
 .sheet.menu .opt.opt-2line { padding-top: 12px; padding-bottom: 12px; }
-.sheet.menu .opt .opt-label { font-size: 15px; }
 .sheet.menu .sep-line { height: 0; border-top: 8px solid var(--field); }
 /* 不可逆动作（删文件）单独标红：图标与文字都吃 currentColor */
 .sheet.menu .opt.danger, .sheet.menu .opt.danger .opt-ico { color: var(--btn-danger-fg); }

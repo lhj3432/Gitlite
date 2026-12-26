@@ -362,8 +362,10 @@
         /* '-' 是分隔线，和 UI.menu 一致：单选面板里也常要把「办事的入口」
            （比如「翻译引擎管理」）和「选哪一项」分开，不然它看起来像第 0 个选项。 */
         if (it === '-') return '<div class="sep-line"></div>';
+        /* 标签带 .opt-label：与 UI.menu 走同一个类，字号只由 CSS 定义一次
+           （以前这里是个裸 span，靠继承 .opt 的 font-size，两套面板各算一遍） */
         return '<button class="opt' + (it.key === current ? ' on' : '') + '" data-k="' + U.esc(it.key) + '">' +
-          '<span class="opt-ico">' + window.icon(it.icon || 'dot', 18) + '</span><span>' + U.esc(it.label) + '</span>' +
+          '<span class="opt-ico">' + window.icon(it.icon || 'dot', 18) + '</span><span class="opt-label">' + U.esc(it.label) + '</span>' +
           (it.key === current ? '<span class="opt-check">' + window.icon('check', 18) + '</span>' : '') + '</button>';
       }).join('');
       var root = document.getElementById('sheet-root');
