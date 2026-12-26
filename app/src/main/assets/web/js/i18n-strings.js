@@ -1517,6 +1517,7 @@
     "清除缓存条件": "Cache clearing trigger",
     "点击底部导航栏次数（循环累计）": "Bottom bar taps (cumulative)",
     "填 0 表示不自动清理": "Enter 0 to never clear automatically",
+    "进过内置浏览器后，下一次点底栏就清一次": "After the built-in browser, the next tab tap clears",
     "不自动清理": "Manual only",
     "全局透明度": "Global opacity",
     "拖动即时预览，保存后全局生效：卡片、列表、目录、输入框、弹层、顶栏底栏一起变。": "Drag to preview live; saving applies it everywhere: cards, lists, file rows, inputs, sheets, bars.",

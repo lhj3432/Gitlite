@@ -95,6 +95,13 @@ public class WebViewActivity extends Activity {
            AppTheme 的 windowBackground（values-night 里写的是纯白），
            冷启动会先闪一下白。 */
         CURRENT = this;
+        /* 进来过浏览器 = 这一轮「点击底栏累计」直接算满：下一次点底部导航栏
+           就走既有的「清除缓存」（App.bumpTabClick → App.clearAllData），
+           不再为这个页面单独写一套清理逻辑。设成 0（不自动清）时前端忽略。 */
+        try {
+            AppStore.prefs(this, "hub_prefs").edit().putString("browser_visit", "1").apply();
+        } catch (Throwable ignored) {
+        }
         final int pageBg = Theme.pageBg(this);
         try {
             getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(pageBg));
@@ -679,15 +686,10 @@ public class WebViewActivity extends Activity {
 
     @Override
     protected void onDestroy() {
-        /* 关掉就清干净：这一页在 WebView 里留下的 HTTP 缓存、表单数据、
-           前进后退记录都撤掉，别让「只是看了一眼」变成占地方的存量。
-           不动的两样：Cookie（那是 github.com 的登录态，主界面也共用）
-           和下载目录里已经落盘的文件（那是用户的文件，不是缓存）。 */
-        if (isFinishing() && webView != null) {
-            try { webView.clearCache(false); } catch (Throwable ignored) { }
-            try { webView.clearFormData(); } catch (Throwable ignored) { }
-            try { webView.clearHistory(); } catch (Throwable ignored) { }
-        }
+        /* 这里不再单独清缓存：进来时已经把「点击底栏累计」置成满一轮
+           （见 onCreate 的 browser_visit），下一次点底部导航栏就由既有的
+           「清除缓存」把 WebView 缓存、表单、前进后退记录一起清掉 ——
+           一份实现，界面上的「还差几下」也对得上。 */
         if (webView != null) {
             webView.stopLoading();
             webView.destroy();

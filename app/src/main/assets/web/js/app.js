@@ -643,8 +643,21 @@
       return this.tabClicks() + '/' + at;
     },
 
+    /* 进去过内置浏览器（WebViewActivity）就置了这个标记。
+       它代表「这一轮已经算满」：浏览器里看网页留下的缓存不进另一套清理流程，
+       下一次点底栏直接当第 N 下 —— 清的还是上面那一个 clearAllData。 */
+    browserStaged: function () {
+      try { return !!window.Store.getJSON('browser_visit', 0); } catch (e) { return false; }
+    },
+
     /* 当前这一轮已经点了多少下（设置页右侧要显示它） */
     tabClicks: function () {
+      /* 内置浏览器回来后这一轮按「还差 1 下」显示：下一次点底栏就清，
+         右侧要是还写着「3/50」，那个数跟即将发生的事对不上。 */
+      if (this.browserStaged()) {
+        var at = this.cacheClearAt();
+        if (at) return at - 1;
+      }
       var n = +window.Store.getJSON('tab_clicks', 0) || 0;
       return (isFinite(n) && n > 0) ? Math.round(n) : 0;
     },
@@ -655,8 +668,13 @@
        「还差几次」就永远比人想的少一格。） */
     bumpTabClick: function () {
       var rule = this.cacheClearAt();
+      /* 标记只认一次，无论阈值是不是 0 都先收掉：留着它，用户之后哪天
+         把条件从 0 改成 30，下一次点底栏就会莫名其妙立刻清一遍。 */
+      var staged = this.browserStaged();
+      if (staged) { try { window.Store.setJSON('browser_visit', 0); } catch (e) { } }
       if (!rule) return false;
-      var n = this.tabClicks() + 1;
+      /* 内置浏览器回来：这一下就当已累计到阈值 */
+      var n = staged ? rule : this.tabClicks() + 1;
       if (n >= rule) {
         window.Store.setJSON('tab_clicks', 0);
         /* 清的是「删了也能正常用」的缓存与页面缓存，登录与设置一律不动
@@ -773,7 +791,8 @@
           attrs: 'min="0" max="10000" step="1"',
           value: String(cur), placeholder: '0' }) +
         '<div class="muted tiny" style="margin-top:8px;line-height:1.55">' +
-          window.I18n.t('填 0 表示不自动清理') + '</div></div>';
+          window.I18n.t('填 0 表示不自动清理') + '<br>' +
+          window.I18n.t('进过内置浏览器后，下一次点底栏就清一次') + '</div></div>';
       UI.sheet({
         title: window.I18n.t('清除缓存条件'), body: body,
         foot: UI.sheetFoot({ ok: window.I18n.t('保存') }),
