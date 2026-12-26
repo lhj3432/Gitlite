@@ -28,13 +28,117 @@
 
   /* ---------------- 颜色工具 ---------------- */
 
+  function clamp01(x) { return x < 0 ? 0 : (x > 1 ? 1 : x); }
+  function srgbEncode(x) { x = clamp01(x); return x <= 0.0031308 ? 12.92 * x : 1.055 * Math.pow(x, 1 / 2.4) - 0.055; }
+
+  /* oklab → sRGB（Browne 的矩阵）。oklch 只是 oklab 的极坐标写法 */
+  function oklabToRgb(L, a, b) {
+    var l_ = L + 0.3963377774 * a + 0.2158037573 * b;
+    var m_ = L - 0.1055613458 * a - 0.0638541728 * b;
+    var s_ = L - 0.0894841775 * a - 1.2914855480 * b;
+    var l = l_ * l_ * l_, m = m_ * m_ * m_, s = s_ * s_ * s_;
+    return {
+      r: Math.round(srgbEncode(4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s) * 255),
+      g: Math.round(srgbEncode(-1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s) * 255),
+      b: Math.round(srgbEncode(-0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s) * 255)
+    };
+  }
+
+  /** 0–1 的分数：`50%` 与 `0.5` 都读成 0.5 */
+  function frac(x) {
+    if (x == null) return 0;
+    var v = String(x).trim();
+    return v.charAt(v.length - 1) === '%' ? parseFloat(v) / 100 : parseFloat(v);
+  }
+
+  function pct(x, full) {
+    if (x == null) return 0;
+    var v = String(x).trim();
+    return v.charAt(v.length - 1) === '%' ? parseFloat(v) / 100 * full : parseFloat(v);
+  }
+
+  /**
+   * 任意 CSS 颜色 → {r,g,b,a}。认不出来返回 null。
+   *
+   * 为什么不能只认 `rgb()`：新版 WebView 的**计算样式**会把作者写的
+   * `color-mix(...)` 留成 `color(srgb 0.98 0.98 0.99 / 0.88)`、`oklch(...)`
+   * 留成 `oklch(0.98 0.01 275)` —— 这两种都不是 `rgb()`，老的正则一个都读不出来，
+   * 于是「读不到颜色」被当成「这一块没有底色」，页面照旧白着。
+   * zm94.com/lite 顶部那条白就是这么漏掉的。
+   */
   function parse(s) {
     if (!s) return null;
-    var m = /^rgba?\(([^)]+)\)$/i.exec(s.trim());
-    if (!m) return null;
-    var p = m[1].split(',').map(function (x) { return parseFloat(x); });
-    if (p.length < 3 || isNaN(p[0])) return null;
-    return { r: p[0], g: p[1], b: p[2], a: p.length > 3 ? p[3] : 1 };
+    s = String(s).trim();
+    var low = s.toLowerCase();
+    if (low === 'transparent') return { r: 0, g: 0, b: 0, a: 0 };
+
+    /* #rgb / #rrggbb / #rrggbbaa */
+    if (s.charAt(0) === '#') {
+      var h = s.slice(1);
+      if (h.length === 3) h = h.charAt(0) + h.charAt(0) + h.charAt(1) + h.charAt(1) + h.charAt(2) + h.charAt(2);
+      if (h.length !== 6 && h.length !== 8) return null;
+      var n = parseInt(h.slice(0, 6), 16);
+      if (isNaN(n)) return null;
+      return { r: (n >> 16) & 255, g: (n >> 8) & 255, b: n & 255,
+               a: h.length === 8 ? parseInt(h.slice(6, 8), 16) / 255 : 1 };
+    }
+
+    var i = low.indexOf('(');
+    if (i > 0) {
+      var fn = low.slice(0, i);
+      var body = low.slice(i + 1, low.lastIndexOf(')'));
+      var alpha = 1;
+      var sl = body.split('/');
+      if (sl.length > 1) { alpha = pct(sl[1], 1); body = sl[0]; }
+      var p = body.split(/[\s,]+/).filter(function (x) { return x !== ''; });
+      if (fn === 'rgb' || fn === 'rgba') {
+        if (p.length < 3) return null;
+        var cc = { r: pct(p[0], 255), g: pct(p[1], 255), b: pct(p[2], 255),
+                   a: p.length > 3 ? pct(p[3], 1) : alpha };
+        return isNaN(cc.r) ? null : cc;
+      }
+      if (fn === 'hsl' || fn === 'hsla') {
+        var hh = parseFloat(p[0]) || 0, ss = frac(p[1]), ll = frac(p[2]);
+        var rgb = toRgb(((hh % 360) + 360) % 360, ss, ll);
+        rgb.a = p.length > 3 ? pct(p[3], 1) : alpha;
+        return rgb;
+      }
+      if (fn === 'oklch') {
+        var L = pct(p[0], 1), C = parseFloat(p[1]) || 0, H = (parseFloat(p[2]) || 0) * Math.PI / 180;
+        var o = oklabToRgb(L, C * Math.cos(H), C * Math.sin(H));
+        o.a = alpha;
+        return o;
+      }
+      if (fn === 'oklab') {
+        var o2 = oklabToRgb(pct(p[0], 1), parseFloat(p[1]) || 0, parseFloat(p[2]) || 0);
+        o2.a = alpha;
+        return o2;
+      }
+      if (fn === 'color') {
+        /* color(srgb 0.98 0.98 0.99 / 0.88)：分量是 0–1；
+           display-p3 / a98-rgb 等按 sRGB 近似处理（只用来判明暗，够用） */
+        if (p.length < 4) return null;
+        var lin = p[0] === 'srgb-linear';
+        function enc(v) { v = clamp01(v); return Math.round((lin ? srgbEncode(v) : v) * 255); }
+        return { r: enc(parseFloat(p[1])), g: enc(parseFloat(p[2])), b: enc(parseFloat(p[3])), a: alpha };
+      }
+    }
+
+    /* 具名色（white / black / rebeccapurple…）：让 canvas 归一化一次再读 */
+    try {
+      var cv = parse._cv;
+      if (!cv) {
+        cv = parse._cv = document.createElement('canvas');
+        cv.width = cv.height = 1;
+      }
+      var ctx = cv.getContext('2d');
+      ctx.fillStyle = '#010203';
+      ctx.fillStyle = s;
+      var out = ctx.fillStyle;
+      if (!out || out === '#010203') return null;
+      if (String(out).toLowerCase() === low) return null;
+      return parse(out);
+    } catch (e) { return null; }
   }
 
   function lum(c) { return (0.299 * c.r + 0.587 * c.g + 0.114 * c.b) / 255; }
@@ -130,21 +234,55 @@
    *
    * @returns {string|null} 换过的渐变；一个色标都不用换时返回 null（调用方据此跳过）
    */
+  /** 顶层逗号切分（括号里的逗号不算） */
+  function splitTop(str) {
+    var out = [], d = 0, cur = '';
+    for (var i = 0; i < str.length; i++) {
+      var ch = str.charAt(i);
+      if (ch === '(') d++;
+      else if (ch === ')') d--;
+      if (ch === ',' && d === 0) { out.push(cur); cur = ''; continue; }
+      cur += ch;
+    }
+    out.push(cur);
+    return out;
+  }
+
+  /** 一段渐变里的第一个 token（可能是 `rgba(…)`、`color(…)`、`oklch(…)`、`to right`、`45deg`） */
+  function leadingToken(str) {
+    var d = 0, i = 0;
+    for (; i < str.length; i++) {
+      var ch = str.charAt(i);
+      if (ch === '(') d++;
+      else if (ch === ')') d--;
+      else if (d === 0 && (ch === ' ' || ch === '\t')) break;
+    }
+    return { tok: str.slice(0, i), rest: str.slice(i) };
+  }
+
   function mapGradient(str, dark) {
-    var changed = false;
-    var out = str.replace(/rgba?\(([^)]+)\)/gi, function (all, body) {
-      var c = parse('rgb(' + body + ')');
-      if (!c || c.a <= 0.05) return all;
-      if (chromaOf(c) >= 0.08) return all;         // 彩色色标：保留
-      if (!wrongBg(c, dark)) return all;           // 这一档在当前主题里不算「反着来」
-      var m = parse(map(c, dark, true));
-      if (!m) return all;
+    if (!str) return null;
+    var open = str.indexOf('(');
+    if (open < 0) return null;
+    var close = str.lastIndexOf(')');
+    if (close < open) return null;
+    var parts = splitTop(str.slice(open + 1, close));
+    var changed = false, out = [];
+    for (var i = 0; i < parts.length; i++) {
+      var seg = parts[i];
+      var lead = leadingToken(seg.replace(/^\s+/, ''));
+      var c = parse(lead.tok);
+      /* 读不出来 / 透明的 / 彩色的 / 这一档在当前主题里本来就对 —— 一律原样 */
+      if (!c || c.a <= 0.05 || chromaOf(c) >= 0.08 || !wrongBg(c, dark)) { out.push(seg); continue; }
+      var t = parse(map(c, dark, true));
+      if (!t) { out.push(seg); continue; }
       changed = true;
-      return c.a < 0.95
-        ? 'rgba(' + m.r + ',' + m.g + ',' + m.b + ',' + c.a + ')'
-        : 'rgb(' + m.r + ',' + m.g + ',' + m.b + ')';
-    });
-    return changed ? out : null;
+      out.push(' ' + (c.a < 0.95
+        ? 'rgba(' + t.r + ',' + t.g + ',' + t.b + ',' + c.a + ')'
+        : 'rgb(' + t.r + ',' + t.g + ',' + t.b + ')') + lead.rest);
+    }
+    if (!changed) return null;
+    return str.slice(0, open + 1) + out.join(',') + ')';
   }
 
   /* 两套阈值：
@@ -360,6 +498,128 @@
    * 直接按主题重上色：本来就同档的颜色不满足 wrong()，一个都不会被改，
    * 所以「页面自带主题且与主题一致」这种情况依旧是零改动。
    */
+  /* ============================================================
+   * 「量一遍再补」：从屏幕上的点反查是谁在画浅色
+   *
+   * 逐元素上色只能处理「读得出颜色的元素」。剩下的漏点有三类：
+   *   ① 颜色读不出来（`color(srgb …)` / `oklch()` 这类新写法，见 parse 的注释）；
+   *   ② 底色是渐变而色标读不出来（mapGradient 返回 null）；
+   *   ③ 浅色根本不是元素画的，而是它的 `::before` / `::after` 画的。
+   *
+   * 这三类都表现为「一屏浅色，但每个元素的背景色都正常」。所以这里换个方向：
+   * 在视口上打一张稀疏网格，用 `elementFromPoint` 找出「这一块实际是什么颜色」——
+   * 从元素自己往祖先走，取第一层真正上色的（含伪元素），拼出屏幕上的实际底色。
+   * 与主题反档就地把那一层改掉，伪元素的则生成一条针对它的 CSS 规则。
+   *
+   * 只在「放行之后」跑（护栏期间 `body` 是 visibility:hidden，命中测试全空），
+   * 且与放行在同一个任务里完成，所以补出来的颜色跟着这一帧一起画，不会再闪一次。
+   * ============================================================ */
+
+  /** 某一层自己的底色（含渐变第一色标）；伪元素可指定 */
+  function ownPaint(el, pseudo) {
+    var cs;
+    try { cs = window.getComputedStyle(el, pseudo || null); } catch (e) { return null; }
+    if (cs.display === 'none' || cs.visibility === 'hidden' || cs.opacity === '0') return null;
+    var c = parse(cs.backgroundColor);
+    if (c && c.a > 0.05) return c;
+    var img = cs.backgroundImage;
+    if (img && img !== 'none') {
+      var m = /((?:rgba?|oklch|oklab|hsl|color)\([^)]*\))/i.exec(img);
+      if (m) {
+        var g = parse(m[1]);
+        if (g && g.a > 0.05) return g;
+      }
+    }
+    return null;
+  }
+
+  /** 屏幕上这一点的实际底色：自己 → 祖先，第一层真正上色的 */
+  function areaPaint(el) {
+    for (var i = 0; el && i < 16; i++, el = el.parentElement) {
+      var p = ownPaint(el, null);
+      if (p && p.a > 0.25) return { c: p, el: el, pseudo: '' };
+      var ps = ownPaint(el, '::before');
+      if (ps && ps.a > 0.25) return { c: ps, el: el, pseudo: '::before' };
+      ps = ownPaint(el, '::after');
+      if (ps && ps.a > 0.25) return { c: ps, el: el, pseudo: '::after' };
+    }
+    return null;
+  }
+
+  var psSeq = 0;
+  function addPseudoFix(el, pseudo, dark) {
+    if (!el || el.nodeType !== 1) return false;
+    var key = el.getAttribute('data-gl-ps');
+    if (!key) {
+      key = 'p' + (++psSeq);
+      el.setAttribute('data-gl-ps', key);
+    }
+    var st = document.getElementById('gl-fit-ps');
+    if (!st) {
+      st = document.createElement('style');
+      st.id = 'gl-fit-ps';
+      (document.head || document.documentElement).appendChild(st);
+    }
+    var bg = (dark ? SNAP.dark : SNAP.light).bg;
+    var rule = '[data-gl-ps="' + key + '"]' + pseudo +
+      '{background-color:' + bg + ' !important;background-image:none !important}';
+    if (st.textContent.indexOf(rule) < 0) st.textContent += rule;
+    return true;
+  }
+
+  /** 把「这一块浅色」就地改掉；改不了（是图片本身）返回 false */
+  function mendOne(area, dark) {
+    var el = area.el, c = area.c;
+    if (!el || el.nodeType !== 1) return false;
+    if (area.pseudo) return addPseudoFix(el, area.pseudo, dark);
+    if (SKIP.test(el.tagName)) return false;              // 图片 / 画布：内容不是我们的
+    var cs;
+    try { cs = window.getComputedStyle(el); } catch (e) { return false; }
+    var own = parse(cs.backgroundColor);
+    if (own && own.a > 0.05) {
+      /* body 在「有背景图」时是半透明底板，别把它拍成实心，否则壁纸就看不出来了 */
+      if (el === document.body && through) {
+        set(el, 'background-color', dark ? 'rgba(13,17,23,.92)' : 'rgba(255,255,255,.94)');
+        return true;
+      }
+      var t = parse(map(own, dark, true));
+      if (t) { set(el, 'background-color', 'rgb(' + t.r + ',' + t.g + ',' + t.b + ')'); return true; }
+    }
+    var bi = cs.backgroundImage;
+    if (bi && bi !== 'none') {
+      var g = mapGradient(bi, dark);
+      if (g) { set(el, 'background-image', g); return true; }
+      /* 渐变里没有一个色标读得出来：整张压成主题底色，别留着这条白带 */
+      set(el, 'background-image', 'none');
+      set(el, 'background-color', (dark ? SNAP.dark : SNAP.light).bg);
+      return true;
+    }
+    /* 自己没底色、也不是伪元素：说明浅色来自更外面一层，交给下一次循环 */
+    return false;
+  }
+
+  function probeFix(dark) {
+    if (!document.body || !document.elementFromPoint) return 0;
+    var vw = window.innerWidth || 400, vh = window.innerHeight || 800;
+    var list = [], i, j, fixed = 0;
+    for (i = 1; i <= 8; i++) {
+      for (j = 1; j <= 14; j++) {
+        var el = null;
+        try { el = document.elementFromPoint(Math.round(vw * i / 9), Math.round(vh * j / 15)); } catch (e) { }
+        if (el && el.nodeType === 1 && list.indexOf(el) < 0 && list.length < 80) list.push(el);
+      }
+    }
+    for (i = 0; i < list.length; i++) {
+      var a = areaPaint(list[i]);
+      if (!a) continue;
+      var l = lum(a.c);
+      var bad = dark ? l > 0.62 : l < 0.18;
+      if (!bad) continue;
+      try { if (mendOne(a, dark)) fixed++; } catch (e) { }
+    }
+    return fixed;
+  }
+
   function apply(mode, seeThrough) {
     var dark = mode === 'dark';
     if (origLight === null) origLight = measureLight();
@@ -438,12 +698,15 @@
          用户看到的第一帧已经是适配过的配色。护栏不存在时这里是空操作。 */
       window.__glFitDone = true;
       try { if (window.__glReveal) window.__glReveal(); } catch (e) { }
+      /* 放行后再量一遍屏幕：把「读不出颜色的那几块」就地补掉。
+         与放行同一个任务里完成，所以补出来的颜色也跟着这一帧画出来。 */
+      try { probeFix(mode === 'dark'); } catch (e) { }
       /* 懒加载 / 骨架屏 / 站内 JS 建出来的浮层（底部导航、toast、弹出面板都是
          页面跑起来以后才插进 DOM 的）：几个时间点各补一次，别等 MutationObserver
          那 300ms 去抖和「最多 24 趟」的限制轮到自己。 */
-      setTimeout(function () { try { apply(mode, through); } catch (e) { } }, 600);
-      setTimeout(function () { try { apply(mode, through); } catch (e) { } }, 1500);
-      setTimeout(function () { try { apply(mode, through); } catch (e) { } }, 3500);
+      setTimeout(function () { try { apply(mode, through); probeFix(mode === 'dark'); } catch (e) { } }, 600);
+      setTimeout(function () { try { apply(mode, through); probeFix(mode === 'dark'); } catch (e) { } }, 1500);
+      setTimeout(function () { try { apply(mode, through); probeFix(mode === 'dark'); } catch (e) { } }, 3500);
       /* 无条件装观察器：第一趟「一个都没改」不代表以后不用改 ——
          首屏本来就同档的页面，后面流进来的卡片照样是白底。 */
       watch();
