@@ -2410,6 +2410,23 @@
     return first;
   };
 
+  /**
+   * 「启动页」选择面板。
+   *
+   * 入口在「我的」页的「设置」按钮下方那一行。设置页里不再放第二份 ——
+   * 同一个面板两个入口，加一个去向就得两处对齐文案与当前值，迟早不一致。
+   * 需要登录的去向在未登录时只提示、不写存档（存了也跳不动）。
+   */
+  App.startTabSheet = function () {
+    var s = window.Store.settings || window.Store.load();
+    window.UI.choose(window.I18n.t('settings.startTab'), App.startTargets(), s.startTab, function (v) {
+      var t = App.startTarget(v);
+      if (t.needLogin && !window.Session.isLogin) return window.UI.toast(window.I18n.t('请先登录'));
+      window.Store.set('startTab', v);
+      window.Router.reload();
+    });
+  };
+
   /** 当前登录名；没拿到 /user 时是空串 */
   function meLogin() {
     var u = window.Session && window.Session.user;

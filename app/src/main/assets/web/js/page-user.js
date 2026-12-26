@@ -2136,6 +2136,13 @@
              都不用点进去才知道还差几下 */
           (function () { var t = window.App.cacheTally(); return t ? '<span class="v">' + t + '</span>' : ''; })() + '</button>' +
           setRow('gear', L('me.settings'), '/settings') +
+          /* 「启动页」紧跟「设置」按钮下方：它是「每次开 App 先定一下」的偏好，
+             点进设置再滚一屏去找不如在这里直接选。右侧写当前去向，
+             取值仍来自 App.startTargets() 那张表。 */
+          '<button class="set-row" id="starttab"><span class="ico">' + window.icon('home', 16) + '</span>' +
+          '<span class="k">' + L('settings.startTab') + '</span>' +
+          '<span class="v">' + U.esc(window.App.startTarget(window.Store.get('startTab')).label) + '</span>' +
+          window.icon('chevron-right', 16) + '</button>' +
           /* 「API 配额」「关于」从设置页挪到这里（设置按钮下方）：
              这两项都是打开看一眼就关的东西，不是需要来回调的设置项，
              挤在设置页里只是让那一屏更长。 */
@@ -2197,6 +2204,8 @@
         if (mg) mg.onclick = function () { manageGithub(u); };
         var cc = UI.$('#clearcache', host);
         if (cc) cc.onclick = function () { clearCacheNow(cc); };
+        var stb = UI.$('#starttab', host);
+        if (stb) stb.onclick = function () { window.App.startTabSheet(); };
         var qb = UI.$('#myquota', host);
         if (qb) qb.onclick = function () { quota(host); };
         var ab = UI.$('#myabout', host);
@@ -2576,9 +2585,6 @@
           s.bgPhoto ? window.I18n.t('长按恢复默认') : window.I18n.t('默认'), 'bg') +
         setItem('typography', L('settings.codeFont'), (s.codeFont || 13) + 'px', 'font') +
         setItem('download', window.I18n.t('下载保存位置'), dlDirText(), 'dldir') +
-        /* 右侧显示的当前值取 App.startTargets() 那张表 —— 和面板、开机跳转同一份，
-           面板里加了去向这里不用跟着改，也不会出现「选得到、这行还写着首页」。 */
-        setItem('home', L('settings.startTab'), window.App.startTarget(s.startTab).label, 'start') +
         /* 检测通知周期：有未读时顶栏才挂那颗铃铛，问多久问一次由这一项决定 */
         setItem('bell', window.I18n.t('检测通知周期'),
           (function () {
@@ -2654,17 +2660,8 @@
             { key: '17', label: window.I18n.t("特大（17px）"), icon: 'typography' }
           ], String(s.codeFont), function (v) { window.Store.set('codeFont', +v); if (window.App && window.App.applyCodeFont) window.App.applyCodeFont(); UI.toast(window.I18n.t("已调整")); window.Router.reload(); });
           if (k === 'dldir') return dlDirSheet();
-          if (k === 'start') {
-            /* 选项就是 App.startTargets()：底栏四项 / 我的-查看合集八行 / 首页-快捷地址，
-               分隔线（'-'）也在那张表里。需要登录的几项未登录时给一句提示，别存进去
-               —— 存了也跳不动，看起来像「设置没生效」。 */
-            UI.choose(L('settings.startTab'), window.App.startTargets(), s.startTab, function (v) {
-              var t = window.App.startTarget(v);
-              if (t.needLogin && !window.Session.isLogin) return UI.toast(window.I18n.t('请先登录'));
-              window.Store.set('startTab', v);
-              window.Router.reload();
-            });
-          }
+          /* 「启动页」不在这一页了：入口挪到「我的」页「设置」按钮下方
+             （App.startTabSheet）。面板只有一份实现，不再这里另写一遍。 */
           if (k === 'notifpoll') return window.App.notifPollSheet();
           if (k === 'surface') return window.App.surfaceSheet();
           if (k === 'cacheat') return window.App.cacheClearSheet();
