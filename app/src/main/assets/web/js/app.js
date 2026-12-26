@@ -2191,7 +2191,7 @@
     一张表驱动：设置页那张单选面板、设置行右侧的当前值、开机跳转，三处都读它。
 
     以前只有底栏四个标签，值就是 'home' / 'explore' …，跳转靠 boot 里那张小 map；
-    现在多了「我的 → 查看合集」的八行和「首页 → 快捷地址」，再散着写必然出现
+    现在多了「我的 → 查看合集」的八行和首页的「快捷地址」，再散着写必然出现
     「面板里选得到、开机时不认」的错配 —— 所以合成一张表。
 
     path 里的 `me:` 前缀表示「要用登录名才拼得出来」：`me:repos` → `/<login>?tab=repos`。
@@ -2216,7 +2216,7 @@
       { key: 'events', icon: 'pulse', label: t('最近动态'), action: 'events', needLogin: true },
       '-',
       /* 首页顶部那枚可自定义按钮（`home_shortcut`）：开机就按它分流打开 */
-      { key: 'hslink', icon: 'link-external', label: t('首页-快捷地址'), action: 'homeshortcut' }
+      { key: 'hslink', icon: 'link-external', label: t('快捷地址'), action: 'homeshortcut' }
     ];
   };
 

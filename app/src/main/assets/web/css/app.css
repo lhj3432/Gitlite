@@ -2667,7 +2667,10 @@ html[data-theme="dark"] .profile-head {
   position: absolute; right: 12px; top: 50%; margin-top: -18px;
   width: 36px; height: 36px; color: var(--fg-muted);
 }
-.sheet.menu .sheet-body { padding: 0 0 6px; }
+/* 菜单最后一行与卡片底部圆角之间要有呼吸位：以前只留 6px，最后一行被
+   28px 圆角切着，字看着往右下歪，和上面几行不在一条节奏上。
+   这里再叠一层底部安全区 —— 贴着 8px 的卡片底边时，手势条会压到最后一行。 */
+.sheet.menu .sheet-body { padding: 0 0 calc(10px + var(--safe-b)); }
 .menu-list { display: flex; flex-direction: column; }
 .sheet.menu .opt {
   position: relative; background: transparent; border-bottom: 0;
