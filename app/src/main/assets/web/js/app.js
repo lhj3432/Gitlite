@@ -2747,6 +2747,12 @@
       }
       if (!target) return;
 
+      /* 撑满内容的就地编辑区不参与这一套：它比可视区还高，
+         算出来的 delta 一定超出可滚范围，最后会掉进下面那个
+         scrollIntoView(center) 兜底，把光标甩到看不见的地方。
+         它的光标定位由 UI.editReveal 自己管。 */
+      if (target.hasAttribute && target.hasAttribute('data-grow')) return;
+
       var tr = target.getBoundingClientRect();
       /* 余量 16px：贴着键盘线会看不出光标，留出一行更舒服 */
       if (tr.bottom <= visibleBottom - 16) return;

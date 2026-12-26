@@ -4203,18 +4203,33 @@
     ta.setAttribute('autocomplete', 'off');
     ta.setAttribute('autocapitalize', 'off');
     ta.setAttribute('autocorrect', 'off');
+    /* 高度不设上限：以前 min-height:60vh + max-height:70vh 正好把一页占满，
+       页面高度=视口高度，于是 #view 根本滚不动 —— 顶上那几排（标题 / Star 那行 /
+       页签）永远滑不上去，编辑区只剩半屏。现在让 textarea 跟着内容长，滚动交给
+       #view 一个容器；min-height:100vh 保证短文件也能把上面几排顶出屏幕。
+       data-grow 是给 app.js 的键盘感知看的：比可视区还高的控件不参与
+       「整块滚进视口」，否则滚到头也露不全，只会把光标甩出去。 */
     ta.style.cssText =
-      'display:block;width:100%;box-sizing:border-box;min-height:60vh;max-height:70vh;' +
+      'display:block;width:100%;box-sizing:border-box;min-height:100vh;' +
       'font-family:var(--mono);font-size:var(--code-font, ' + size + 'px);line-height:1.6;' +
       'color:var(--fg);background:var(--code-surface);border:0;outline:0;' +
-      'padding:10px 12px;resize:vertical;' +
+      'padding:10px 12px;resize:none;overflow-y:hidden;' +
       'white-space:' + (wrap ? 'pre-wrap' : 'pre') + ';' +
       'word-break:' + (wrap ? 'break-word' : 'normal') + ';' +
       'overflow-x:' + (wrap ? 'hidden' : 'auto') + ';';
+    ta.setAttribute('data-grow', '1');
     ta.value = text;
 
     host.setAttribute('data-quick', '1');
     linesEl.parentNode.replaceChild(ta, linesEl);
+
+    var fit = UI.fitTextarea(ta);
+    /* 连打时一帧一次就够，不必每个字符都让 8 万像素高的盒子重新排版 */
+    var fitRaf = 0;
+    ta.addEventListener('input', function () {
+      if (fitRaf) return;
+      fitRaf = requestAnimationFrame(function () { fitRaf = 0; fit(); });
+    });
 
     var tools = UI.$('.code-tools', host);
     if (!tools) {
@@ -4238,6 +4253,8 @@
       ta.style.whiteSpace = on ? 'pre-wrap' : 'pre';
       ta.style.wordBreak = on ? 'break-word' : 'normal';
       ta.style.overflowX = on ? 'hidden' : 'auto';
+      /* 折行数变了，高度跟着重算：wrap 下长行会多占好几行 */
+      fit();
     });
 
     function restore(newText) {
@@ -4282,6 +4299,11 @@
 
     try { ta.focus(); ta.setSelectionRange(at, at); } catch (err) {
     }
+    /* 进编辑就把页面滚到光标那行：现在页面滚得动了（上面那段注释），
+       顺手把标题 / Star 那行顶出屏幕 —— 这一步以前做了也没效果。
+       260ms 那次是等键盘动画结束（app.js 里那套 --kb 也是按这个节奏量的）。 */
+    UI.editReveal(ta, at);
+    setTimeout(function () { if (ta.parentNode) UI.editReveal(ta, at); }, 260);
   }
 
   function startInlineEdit(repo, ref, path, box) {

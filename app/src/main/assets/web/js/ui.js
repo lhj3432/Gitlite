@@ -127,6 +127,44 @@
       ta.remove();
     },
 
+    /* ---------- 撑满内容的输入区（就地编辑用） ---------- */
+    /** textarea 长到内容那么高，内层不再自己滚 —— 滚动权全部交回 #view，
+     *  手势只有一套（以前封着 60vh/70vh：一页刚好填满视口，页面根本滚不动，
+     *  顶部那几排就再也滑不上去，编辑区永远只剩半屏）。
+     *  CSS 里留了 min-height:100vh —— 短文件也照样能把上面几排顶出屏幕。
+     *  返回 fit，输入 / 换行开关后调一次。 */
+    fitTextarea: function (ta) {
+      var fit = function () {
+        ta.style.height = 'auto';
+        /* +2：高度按 border-box 给，免得差一像素就冒出内层滚动条 */
+        ta.style.height = (ta.scrollHeight + 2) + 'px';
+      };
+      fit();
+      return fit;
+    },
+
+    /** 把就地编辑的光标那行滚到可视区三分之一处。
+     *  .tabs 是 position:sticky 吸在 #view 顶上的，必须让开它的高度，
+     *  否则光标那行正好压在页签底下。 */
+    editReveal: function (ta, at) {
+      var view = document.getElementById('view');
+      if (!view || !ta || !ta.parentNode) return;
+      var tabsEl = view.querySelector('.tabs');
+      var tabsH = tabsEl ? tabsEl.getBoundingClientRect().height : 0;
+      var lh = parseFloat(getComputedStyle(ta).lineHeight) || 20;
+      var txt = ta.value || '';
+      var end = Math.min(at == null ? 0 : at, txt.length);
+      var line = 0;
+      for (var i = 0; i < end; i++) if (txt.charAt(i) === '\n') line++;
+      var viewRect = view.getBoundingClientRect();
+      /* ta 在滚动内容里的纵坐标：视口坐标减容器顶，再补回已经滚过的距离 */
+      var taTop = ta.getBoundingClientRect().top - viewRect.top + view.scrollTop;
+      var usable = view.clientHeight - tabsH;
+      var y = taTop + lh * line + 8;
+      var max = Math.max(0, view.scrollHeight - view.clientHeight);
+      view.scrollTop = Math.max(0, Math.min(max, y - tabsH - usable / 3));
+    },
+
     /* ---------- 底部弹层 ----------
      * 分「层」：面板 → 确认框 → 选择框 可以一层层叠上去，关掉上层就把下层原样还回来。
      *
