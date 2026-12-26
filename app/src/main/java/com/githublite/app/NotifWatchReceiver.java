@@ -97,6 +97,11 @@ public class NotifWatchReceiver extends BroadcastReceiver {
         return INTERVAL_MS;
     }
 
+    /** 用户是否开着通知检测（周期 > 0）。给 JsBridge 决定要不要申请通知权限。 */
+    public static boolean enabled(Context ctx) {
+        return pollBaseMs(ctx) > 0L;
+    }
+
     /**
      * 前端改了「检测通知周期」：存档 + 立刻按新值重排下一次。
      *

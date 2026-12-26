@@ -1,3 +1,44 @@
+# GitLite v1.3.22（补上通知权限申请）
+
+> 上一版清权限时发现的窟窿：`POST_NOTIFICATIONS` 声明了、也检查了，但从来没申请过。
+> Android 13+ 全新安装后它恒为「拒绝」，`NotifWatchReceiver.canNotify()` 直接 false ——
+> 后台轮询照跑，抓到的通知一条也发不出来。版本 1.3.22 / 1003022。
+
+## 一、为什么以前一条通知都没有
+
+全工程 `requestPermissions()` 只有 **一处**，还是选图用的（`REQ_MEDIA_PERM`）。
+`JsBridge.setNotifInterval()` 只写周期、排 alarm；`NotifWatchReceiver` 发通知前老老实实查
+`checkSelfPermission(POST_NOTIFICATIONS)`，于是每次都从 `canNotify()` 返回 false。
+
+系统侧也帮不上：目标 SDK ≥ 33 时，新装的 App 通知权限默认是「未授予」，
+不主动 `requestPermissions` 就只能等用户自己进系统设置里翻。
+
+## 二、改成什么时候问
+
+| 时机 | 条件 | 说明 |
+| --- | --- | --- |
+| 登录成功（`setToken` 非空） | 周期 > 0 | 轮询刚挂上，正要发通知，这时问最不离谱 |
+| 设置页改「检测通知周期」 | 新值 > 0 | 用户明确要通知的动作 |
+
+周期 = 0（关闭检测）两条都不问 —— 不为用不到的东西弹框。
+
+**整个安装只弹一次**：首次申请前置 `notifperm-asked` 标记，拒绝后不再骚扰（系统本身在两次
+拒绝后也不再弹，剩下的入口就是系统设置）。想重走一遍流程，清应用数据即可。
+
+实现上新增 `JsBridge.ensureNotifPermission()` 与 `REQ_NOTIF_PERM = 4713`，
+并在 `NotifWatchReceiver` 加了一个 `enabled(ctx)`（周期 > 0）给调用方判断。
+`setNotifInterval` 由 JS 线程调进来，申请本身 `runOnUiThread` 抛到主线程。
+
+## 三、验证
+
+| 项 | 结果 |
+| --- | --- |
+| `assembleRelease` | BUILD SUCCESSFUL |
+| 权限 | 仍 8 条（没有新增，只是终于会用上 `POST_NOTIFICATIONS`） |
+| 包内前端 | 核对 30 个文件，0 个问题 |
+| 包信息 | 934 402 字节；`versionCode 1003022` / `1.3.22`；`sdkVersion 35` / `targetSdk 37` / `compileSdk 37` |
+| 签名 | 证书 SHA-256 `d824a1d4…1dd88`，可覆盖安装 |
+
 # GitLite v1.3.21（清掉用不到的权限与恒假的摄像头回调）
 
 > 清单从 10 条权限收到 8 条，删掉都是「代码里一处引用都没有」的；

@@ -291,6 +291,8 @@ public class JsBridge {
 
     /** 申请媒体权限的请求码（结果由 MainActivity 转发回来）。 */
     static final int REQ_MEDIA_PERM = 4712;
+    /** 申请通知权限的请求码（结果不需要回传，系统自己会改权限状态）。 */
+    static final int REQ_NOTIF_PERM = 4713;
 
     JsBridge(Activity activity, WebView webView) {
         this.activity = activity;
@@ -1446,6 +1448,9 @@ public class JsBridge {
             SecurePrefs.put(activity, TOKEN_SAVED_KEY, token);
             /* 登录成功：把通知轮询挂上（已挂过不会重复） */
             try { NotifWatchReceiver.scheduleSoonAfterLogin(activity); } catch (Throwable ignored) { }
+            /* 轮询已经开跑，但没权限的话抓到的通知也发不出去 —— 这里补一次申请。
+               周期被设成 0（关闭检测）时不问，别为用不到的东西弹框。 */
+            try { if (NotifWatchReceiver.enabled(activity)) ensureNotifPermission(); } catch (Throwable ignored) { }
         }
     }
 
@@ -1472,6 +1477,35 @@ public class JsBridge {
     @JavascriptInterface
     public void setNotifInterval(int minutes) {
         try { NotifWatchReceiver.setInterval(activity, minutes); } catch (Throwable ignored) { }
+        /* 只有用户在设置页把周期设成 > 0（明确要通知）时才要权限：
+           不申请的话，Android 13+ 全新安装后 POST_NOTIFICATIONS 一直是拒的，
+           canNotify() 恒 false —— 轮询抓到了新通知也发不出去。 */
+        if (minutes > 0) ensureNotifPermission();
+    }
+
+    /**
+     * 申请通知权限（POST_NOTIFICATIONS）。
+     *
+     * <p>只弹一次：拒绝后不再骚扰（系统本身在两回之后也不再弹，剩下的入口就是
+     * 系统设置里手动打开）。用户要重新走这个流程的话，清应用数据即可。
+     */
+    private void ensureNotifPermission() {
+        try {
+            if (activity.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
+                    == android.content.pm.PackageManager.PERMISSION_GRANTED) return;
+            final android.content.SharedPreferences sp = AppStore.prefs(activity, "hub_prefs");
+            if (sp.getBoolean("notifperm-asked", false)) return;
+            sp.edit().putBoolean("notifperm-asked", true).apply();
+            activity.runOnUiThread(() -> {
+                try {
+                    activity.requestPermissions(
+                            new String[]{android.Manifest.permission.POST_NOTIFICATIONS},
+                            REQ_NOTIF_PERM);
+                } catch (Exception e) {
+                    Diag.caught(Diag.NATIVE, e);
+                }
+            });
+        } catch (Throwable ignored) { }
     }
 
     /* ---------------- 系统能力 ---------------- */
