@@ -360,6 +360,14 @@ svg { display: block; }
   padding-bottom: calc(var(--tabbar-h) + var(--nav-lift) + var(--nav-bottom) + 8px);
 }
 #view.no-tabbar { padding-bottom: 24px; }
+/* 编辑态（就地双击编辑 / 文件「编辑」页）：底部那枚应用导航让位 ——
+   编辑时要的是整屏高度和键盘，底栏只会挡在光标和软键盘之间。
+   谁在编辑谁把 <html data-editing="1"> 挂上，换页由 Router.render 统一摘掉。
+   #view 也不必再为悬浮胶囊留那一截，改成普通页面的 24px。 */
+html[data-editing="1"] #tabbar { display: none; }
+/* 悬浮的「新建」和底栏是同一层东西，一起收走 —— 不然它会浮在代码上 */
+html[data-editing="1"] #fab { display: none; }
+html[data-editing="1"] #view { padding-bottom: 24px; }
 
 /* 悬浮胶囊底栏
    形态对齐 violet_Box：外层 64px 胶囊（4px 内衬 + 56px 内容），内部等分 5 格，

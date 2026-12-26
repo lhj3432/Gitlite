@@ -2057,6 +2057,9 @@
       /* 2=命中名单，3=无法确认（断网且本机有使用痕迹）—— 两种都拦。
          只拦 2 的话，断网那次判定会被随后的正常渲染盖掉。 */
       if (window.Blocklist && window.Blocklist.state() >= 2) { App.lockView(); return; }
+      /* 换页一律退出编辑态：底部导航要回来，否则从编辑页返回后
+         整条底栏还藏着（编辑态是由页面自己挂到 <html> 上的）。 */
+      document.documentElement.removeAttribute('data-editing');
       var hash = location.hash || '#/';
       /*
         渲染纪元（viewEpoch）：每进一次 render 就换一把新令牌。

@@ -4221,6 +4221,8 @@
     ta.value = text;
 
     host.setAttribute('data-quick', '1');
+    /* 编辑态：底部应用导航让位（见 app.css 里 html[data-editing] 那两条） */
+    document.documentElement.setAttribute('data-editing', '1');
     linesEl.parentNode.replaceChild(ta, linesEl);
 
     var fit = UI.fitTextarea(ta);
@@ -4242,7 +4244,9 @@
     cancel.textContent = window.I18n.t('取消');
     var save = document.createElement('button');
     save.className = 'btn sm primary';
-    save.textContent = window.I18n.t('提交更改');
+    /* 就地编辑只负责改字：真正要提交信息、换分支、看差异的是「编辑」那一页，
+       两处各写一遍提交逻辑迟早不一致（一处补了 sha、另一处忘了）。 */
+    save.textContent = window.I18n.t('下一步');
     tools.appendChild(cancel);
     tools.appendChild(save);
 
@@ -4263,6 +4267,7 @@
       if (cancel.parentNode) cancel.parentNode.removeChild(cancel);
       if (save.parentNode) save.parentNode.removeChild(save);
       host.removeAttribute('data-quick');
+      if (!host.getAttribute('data-inline')) document.documentElement.removeAttribute('data-editing');
     }
     cancel.onclick = function () { restore(null); };
 
@@ -4274,26 +4279,25 @@
 
     save.onclick = function () {
       var content = ta.value;
-      if (content === text) { restore(null); return; }
-      UI.loading(true);
-      var payload = { message: 'Update ' + name, content: b64(content), branch: ref };
-      var getSha = sha
-        ? Promise.resolve(sha)
-        : readFileText(repo, ref, path).then(function (r) { return r ? r.sha : null; });
-      getSha.then(function (s) {
-        if (!s) throw new Error(window.I18n.t('拿不到文件版本，请改用「编辑」按钮或网页端处理'));
-        payload.sha = s;
-        return window.API.put('/repos/' + repo.full_name + '/contents/' + encodePath(path), payload);
-      }).then(function () {
-        UI.loading(false);
-        UI.toast(window.I18n.t('已提交更改'));
-        try { window.App.cacheDel('repo_' + repo.full_name); } catch (err) {
+      if (content === text) return UI.toast(window.I18n.t('内容没有变化'));
+      /* 光标先收回来：下一步之后这一块 DOM 整个换成编辑页 */
+      try { ta.blur(); } catch (err) {
     }
-        restore(content);          /* 原地重画代码，不刷页、不换界面 */
+      var open = function (s) {
+        host.removeAttribute('data-quick');
+        startInlineEdit(repo, ref, path, box, { text: content, sha: s });
+      };
+      /* sha 正常早就跟着第一次读取回来了；没回来就再取一趟 ——
+         编辑页的 PUT 少它就是「新建文件」，撞上 422。 */
+      if (sha) return open(sha);
+      UI.loading(true);
+      readFileText(repo, ref, path).then(function (r) {
+        UI.loading(false);
+        if (!r) return UI.toast(window.I18n.t('拿不到文件版本，请改用「编辑」按钮或网页端处理'));
+        open(r.sha);
       }).catch(function (err) {
         UI.loading(false);
-        UI.toast(window.I18n.t('提交失败：') +
-          (err && err.status === 422 ? window.I18n.t('无写入权限或内容与分支不匹配') : (err && err.message || err)));
+        UI.toast(window.I18n.t('读取文件失败：') + (err && err.message ? err.message : err));
       });
     };
 
@@ -4306,13 +4310,22 @@
     setTimeout(function () { if (ta.parentNode) UI.editReveal(ta, at); }, 260);
   }
 
-  function startInlineEdit(repo, ref, path, box) {
+  /** 文件「编辑」页。preset 是就地编辑那边「下一步」带过来的当前内容：
+   *  有它就不再读一遍原文（用户手上的版本才是要提交的），只剩 sha 要落地。
+   *  @param {{text:string, sha?:string}} [preset] */
+  function startInlineEdit(repo, ref, path, box, preset) {
     if (!window.Session.isLogin) return UI.toast(window.I18n.t('请先登录'));
     if (!canPush(repo)) return UI.toast(window.I18n.t('没有该仓库的写入权限'));
     var host = UI.$('#fbody', box);
     if (!host || host.getAttribute('data-inline') === '1') return;
     UI.loading(true);
-    Promise.all([readFileText(repo, ref, path), loadBranchNames(repo, ref)])
+    var reading = preset
+      ? (preset.sha ? Promise.resolve({ text: preset.text, sha: preset.sha })
+                    : readFileText(repo, ref, path).then(function (r) {
+                        return { text: preset.text, sha: r ? r.sha : null };
+                      }))
+      : readFileText(repo, ref, path);
+    Promise.all([reading, loadBranchNames(repo, ref)])
       .then(function (rs) {
         UI.loading(false);
         var f = rs[0];
@@ -4331,6 +4344,8 @@
     var name = path.split('/').pop();
     var text = f.text;
     host.setAttribute('data-inline', '1');
+    /* 编辑页同样算编辑态：底栏让位，整屏留给编辑器和键盘 */
+    document.documentElement.setAttribute('data-editing', '1');
     host.innerHTML =
       '<div class="inline-edit" style="padding:10px 12px">' +
         '<div class="field"><label>' + window.I18n.t('提交到分支') + '</label>' +
