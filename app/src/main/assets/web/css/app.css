@@ -30,7 +30,6 @@
   --neutral-emphasis: rgba(0, 0, 0, .45);
   --overlay-shadow: 0 10px 32px rgba(0, 0, 0, .16);
   --header-bg: rgba(255, 255, 255, .86);
-  --tabbar-bg: #ffffff;
   /* ⚠️ 这一版是照真机样板重做的，之前的思路错了两次，记在这免得再走回去：
        错误一：纠结「面该多白」。把 alpha 压到 .30 → 白上加白，一片纯白。
        错误二：纠结「面该多暗」。深色压到近黑 → 看不出是玻璃，像块黑板。
@@ -106,8 +105,7 @@
      原来把重紫铺在指示器上当底色，被误读成「深色模式」。
      挪到字形上之后，底栏整体保持轻的，颜色反而更跳。 */
   --nav-accent: #6a5cae;
-  --skeleton: #e5e5ea;
-  --code-bg: #f6f8fa;
+  --skeleton: rgba(0, 0, 0, .07);
   --diff-add-bg: #e6ffec;
   --diff-del-bg: #ffebe9;
   --diff-hunk-bg: #ddf4ff;
@@ -237,7 +235,6 @@ html[data-theme="dark"] {
   --neutral-emphasis: rgba(255, 255, 255, .45);
   --overlay-shadow: 0 10px 32px rgba(0, 0, 0, .55);
   --header-bg: rgba(0, 0, 0, .82);
-  --tabbar-bg: #000000;
   /* 深色同样照样板重做。之前压到近黑是错的：深色下玻璃面本身没有亮度差，
      唯一能交代「这是一块玻璃」的就是边缘折射高光和背景透出。
      所以面取带蓝紫的深色（色相提供材质感），把重点放在高光层。 */
@@ -258,8 +255,7 @@ html[data-theme="dark"] {
       inset 0 -2px 3px -1px rgba(255,255,255,.08),
       inset 0 0 0 1px rgba(255,255,255,.14),
       0 2px 6px rgba(0,0,0,.45);
-  --skeleton: #2c2c2e;
-  --code-bg: #161b22;
+  --skeleton: rgba(255, 255, 255, .09);
   --diff-add-bg: rgba(46,160,67,0.15);
   --diff-del-bg: rgba(248,81,73,0.15);
   --diff-hunk-bg: rgba(56,139,253,0.15);
@@ -584,7 +580,7 @@ svg { display: block; }
   color: var(--fg-muted); cursor: pointer;
 }
 .tk-eye.on { color: var(--accent); }
-.tk-eye:active { background: var(--btn-bg); }
+.tk-eye:active { background: var(--chip-bg); }
 
 /* ============ 头像 ============ */
 .avatar { border-radius: 50%; flex: none; background: var(--skeleton); display: block; }
@@ -683,7 +679,8 @@ svg { display: block; }
 }
 @keyframes up { from { transform: translateY(100%) } to { transform: none } }
 .sheet-head {
-  flex: none; display: flex; align-items: center; gap: 8px; background: var(--canvas); border-radius: 14px 14px 0 0;
+  /* 面由 .sheet 提供，标题条自己不再铺一层（铺了就把弹层的纱盖掉） */
+  flex: none; display: flex; align-items: center; gap: 8px; border-radius: 14px 14px 0 0;
 }
 .sheet-head h3 { margin: 0; flex: 1; }
 /* flex-basis 用 auto（不是 flex:1 那个 0）：弹层高度现在是内容决定的，
@@ -828,7 +825,7 @@ svg { display: block; }
   padding: .2em .4em; border-radius: 6px;
 }
 .md pre {
-  background: var(--code-bg); padding: 12px; border-radius: 10px; overflow-x: auto;
+  background: var(--code-surface); padding: 12px; border-radius: 10px; overflow-x: auto;
   margin: 0 0 12px; border: 1px solid var(--border-muted);
 }
 .md pre code { background: none; padding: 0; font-size: var(--code-font, 12.5px); line-height: 1.5; }
@@ -965,12 +962,12 @@ html[data-theme="dark"] .breadcrumb {
    左右留白不写在组件里：调用点各有各的容器（页面、弹层），由它们给。 */
 .tabs.pair {
   position: static;
-  /* 分段控件是一块实心浅槽，不需要磨砂：关掉省一层合成 */
+  /* 分段控件也是「面上的槽」，不再是一块实心浅槽 */
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
   gap: 3px;
   padding: 3px;
-  background: var(--btn-bg);
+  background: var(--field);
   border: 1px solid var(--btn-border);
   border-bottom: 1px solid var(--btn-border);
   border-radius: var(--radius);
@@ -1048,15 +1045,16 @@ html[data-theme="dark"] .breadcrumb {
 .clone-head .t { font-size: calc(13px * var(--ui-scale, 1)); font-weight: 600; }
 .clone-seg { display: flex; border: 1px solid var(--btn-border); border-radius: 9px; overflow: hidden; margin-bottom: 8px; }
 .clone-seg button {
-  flex: 1; padding: 5px 8px; background: var(--btn-bg); border: 0; border-right: 1px solid var(--btn-border);
+  flex: 1; padding: 5px 8px; background: transparent; border: 0; border-right: 1px solid var(--btn-border);
   font-size: calc(12px * var(--ui-scale, 1)); color: var(--fg-muted); cursor: pointer; min-height: 30px; white-space: nowrap;
 }
 .clone-seg button:last-child { border-right: 0; }
 .clone-seg button.active { background: var(--field); color: var(--fg); font-weight: 600; box-shadow: inset 0 -2px 0 var(--accent); }
 .clone-row { display: flex; align-items: stretch; gap: 6px; }
 .clone-row .input {
+  /* 面交给 .input 的 --field：这里再写一层实色就把输入框变回塑料片 */
   flex: 1; min-width: 0; font-family: var(--mono); font-size: calc(12px * var(--ui-scale, 1));
-  text-overflow: ellipsis; background: var(--btn-bg); color: var(--fg);
+  text-overflow: ellipsis; color: var(--fg);
 }
 .clone-row .btn { flex: none; }
 .clone-tip { font-size: calc(11px * var(--ui-scale, 1)); color: var(--fg-muted); margin-top: 6px; }
@@ -1066,7 +1064,7 @@ html[data-theme="dark"] .breadcrumb {
 .upload-list { margin-top: 10px; }
 .upload-item {
   display: flex; align-items: center; gap: 10px; padding: 8px 10px;
-  background: var(--btn-bg); border: 1px solid var(--border-muted); border-radius: 10px; margin-bottom: 6px;
+  background: var(--field); border: 1px solid var(--border-muted); border-radius: 10px; margin-bottom: 6px;
 }
 .upload-item:last-child { margin-bottom: 0; }
 .upload-item .fi { flex: none; color: var(--fg-muted); display: flex; }
@@ -1077,7 +1075,7 @@ html[data-theme="dark"] .breadcrumb {
 /* 新建仓库表单 */
 .newrepo-radio { display: flex; align-items: flex-start; gap: 10px; padding: 12px; border: 1px solid var(--border); border-radius: 10px; margin-bottom: 8px; cursor: pointer; }
 .newrepo-radio.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
-.newrepo-radio .dot { flex: none; width: 16px; height: 16px; border-radius: 50%; border: 4px solid transparent; background: var(--btn-bg); box-shadow: inset 0 0 0 1px var(--border); margin-top: 2px; }
+.newrepo-radio .dot { flex: none; width: 16px; height: 16px; border-radius: 50%; border: 4px solid transparent; background: var(--chip-bg); box-shadow: inset 0 0 0 1px var(--border); margin-top: 2px; }
 .newrepo-radio.on .dot { background: var(--accent); box-shadow: none; }
 .newrepo-radio .rt { font-weight: 600; font-size: calc(14px * var(--ui-scale, 1)); display: block; }
 
@@ -1088,7 +1086,7 @@ html[data-theme="dark"] .breadcrumb {
 .ms-top b { font-size: calc(14px * var(--ui-scale, 1)); flex: 1; min-width: 0; word-break: break-word; }
 .ms-desc { font-size: calc(13px * var(--ui-scale, 1)); color: var(--fg-muted); line-height: 1.6; margin-bottom: 8px; word-break: break-word; }
 .ms-bar {
-  display: block; height: 6px; border-radius: 3px; background: var(--btn-bg);
+  display: block; height: 6px; border-radius: 3px; background: var(--chip-bg);
   border: 1px solid var(--border-muted); overflow: hidden; margin-bottom: 8px;
 }
 .ms-bar > i { display: block; height: 100%; background: var(--success); border-radius: 3px; transition: width .2s; }
@@ -1569,14 +1567,15 @@ html[data-theme="dark"] .breadcrumb {
   position: fixed; left: 0; right: 0;
   bottom: calc(var(--tabbar-h) + var(--nav-lift) + var(--nav-bottom)); z-index: 60;
   display: flex; align-items: center; gap: 6px;
-  padding: 8px 10px; background: var(--tabbar-bg);
+  /* 原来是 --tabbar-bg（深色下是纯黑 #000），和整套白纱不是一回事 —— 改吃面 */
+  padding: 8px 10px; background: var(--surface);
   border-top: 1px solid var(--border); box-shadow: 0 -2px 10px rgba(0,0,0,.08);
 }
 .sel-bar[hidden] { display: none; }
 .sel-btn {
   display: inline-flex; align-items: center; gap: 4px;
   padding: 7px 11px; font-size: calc(13px * var(--ui-scale, 1)); line-height: 1;
-  color: var(--fg); background: var(--btn-bg);
+  color: var(--fg); background: var(--field);
   border: 1px solid var(--btn-border); border-radius: 6px; cursor: pointer;
 }
 .sel-btn:active { background: var(--btn-bg-hover); }
@@ -2735,7 +2734,7 @@ html[data-theme="dark"] .profile-head {
   color: var(--fg); margin-bottom: 8px;
 }
 .sheet.dialog .sheet-foot { padding: 18px 20px 20px; gap: 12px; }
-.sheet.dialog .sheet-foot .btn { min-height: 44px; border-radius: 22px; background: var(--btn-bg); border-color: transparent; }
+.sheet.dialog .sheet-foot .btn { min-height: 44px; border-radius: 22px; background: var(--glass-btn); border-color: transparent; }
 .sheet.dialog .sheet-foot .btn.primary { background: var(--accent); color: var(--on-accent); }
 .sheet.dialog .sheet-foot .btn.danger { background: var(--danger-subtle); color: var(--btn-danger-fg); }
 
