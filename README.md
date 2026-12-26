@@ -2,7 +2,6 @@
 
 一个**轻量美观实用的 GitHub 安卓客户端**：能读代码、能改文件、能管议题和合并请求、能触发和查看 Actions、能下载 Release...
 
-- **[v1.30](https://github.com/lhj3432/Gitlite/releases/tag/v1.3.0)** 是界面材质收官与最后一个内置加速通道的版本：顶栏、底栏、页签栏、卡片、按钮、浮层全部走同一套，玻璃与浮层规范，深浅两色共用一份令牌。**后续版本将不再内置加速通道**
 - **[点此查看最新发布版本](https://github.com/lhj3432/Gitlite/releases/latest)**
 
 ---
