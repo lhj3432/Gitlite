@@ -1283,7 +1283,9 @@
       var body =
         UI.field({
           label: window.I18n.t('通道地址'), req: 1,
-          control: UI.input({ id: 'ce-prefix', mono: 1, value: isNew ? 'https://' : (ch.prefix || ''),
+          /* 新增时输入框留空（以前预填「https://」，光标还得先跳过去再删）：
+             占位符已经把正确写法摆在眼前，保存时缺协议头会自动补 https:// */
+          control: UI.input({ id: 'ce-prefix', mono: 1, value: isNew ? '' : (ch.prefix || ''),
             placeholder: 'https://ghproxy.example.com/', autocomplete: 'off', attrs: 'spellcheck="false"' }),
           hint: window.I18n.t("拼法是「这个前缀 + 原始下载地址」，所以要能代理文件，并保留下载路径。以斜杠结尾，例如 https://gh.example.com/。")
         }) +
@@ -1330,6 +1332,8 @@
           q('[data-yes]').onclick = function () {
             var prefix = String(pEl.value || '').trim();
             var label = String(lEl.value || '').trim();
+            /* 输入框不再预填协议：没写协议头的按 https 补上，写错了（ftp:// 之类）照旧拦 */
+            if (prefix && !/:\/\//.test(prefix)) prefix = 'https://' + prefix;
             if (!/^https?:\/\//i.test(prefix)) {
               return UI.toast(window.I18n.t("地址要以 http:// 或 https:// 开头"));
             }

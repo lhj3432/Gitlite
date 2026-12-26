@@ -3063,17 +3063,29 @@
       }).then(function (v2) {
         if (v2 === null || v2 === undefined) return;
         var key = String(v2).trim();
-        prefSet(KEY_BAIDU_APPID, appid);
-        prefSet(KEY_BAIDU_KEY, key);
-        resetPool();
-        if (!key) { toast(window.I18n.t("已保存 APP ID，还没填密钥")); try { renderEngList(); } catch (e) { } return; }
-        toast(window.I18n.t("已保存，正在验证密钥…"));
-        /* 验一发最小的请求：APP ID / 密钥不对、服务没开通、余额不足都会当场说清楚 */
-        ENGINES.baidu.translate(['hello']).then(function (arr) {
-          toast(window.I18n.t("百度翻译可用：") + (arr && arr[0] ? arr[0] : 'OK'));
+        /* 只填了 APP ID、密钥留空：这是一步半成品，没有密钥可验，照旧先存 APP ID */
+        if (!key) {
+          prefSet(KEY_BAIDU_APPID, appid);
+          prefSet(KEY_BAIDU_KEY, '');
+          resetPool();
+          toast(window.I18n.t("已保存 APP ID，还没填密钥"));
+          try { renderEngList(); } catch (e) { }
+          return;
+        }
+        /* 先验后存：以前是先写进存档再验，密钥打错了照样落盘 ——
+           之后每次翻译都拿一把坏钥匙去撞墙，界面还显示「已填」。
+           现在把候选 APP ID / 密钥直接交给 baiduPost（它本来收参数），
+           验过了才 prefSet；验不过存档一个字段都不动。 */
+        toast(window.I18n.t("正在验证 APP ID 与密钥，通过后才保存…"));
+        baiduPost(appid, key, 'hello').then(function (list) {
+          prefSet(KEY_BAIDU_APPID, appid);
+          prefSet(KEY_BAIDU_KEY, key);
+          resetPool();
+          var one = list && list[0] && list[0].dst ? String(list[0].dst) : 'OK';
+          toast(window.I18n.t("百度翻译可用：") + one);
           try { renderEngList(); } catch (e) { }
         }, function (err) {
-          toast(window.I18n.t("百度翻译验证失败：") + String((err && err.message) || err));
+          toast(window.I18n.t("百度翻译验证失败，未保存：") + String((err && err.message) || err));
           try { renderEngList(); } catch (e) { }
         });
       });
@@ -3090,25 +3102,41 @@
     }).then(function (v) {
       if (v === null || v === undefined) return;
       var key = String(v).trim();
-      prefSet(KEY_DEEPL, key);
-      resetPool();
-      if (!key) { toast(window.I18n.t("已清空 DeepL Key")); try { renderEngList(); } catch (e) { } return; }
-      /* 存完立刻用一句话试一次：Key 错、没开 API、额度用完都能当场看见，
-       * 而不是等下一次翻页面时悄悄失败。test 只花几个字符额度。 */
-      toast(window.I18n.t("已保存，正在验证 Key…"));
-      deeplApiPost(deeplHost(), key, 'text=hello&target_lang=' + encodeURIComponent(deeplLang(TO) || 'ZH-HANS'))
+      if (!key) {
+        prefSet(KEY_DEEPL, '');
+        resetPool();
+        toast(window.I18n.t("已清空 DeepL Key"));
+        try { renderEngList(); } catch (e) { }
+        return;
+      }
+      /* 先验后存。以前是先 prefSet 再拿一句话试，Key 打错了也留在存档里 ——
+         之后每次翻页都悄悄失败，用户却看到「已填 Key」。现在候选 Key 直接
+         交给 deeplApiPost（它本来就收 key 参数），验过了才落盘；验不过存档不动。
+         域名只在验证真的通过后才记，避免把「换域名」这个猜测也写进去。 */
+      toast(window.I18n.t("正在验证 Key，通过后才保存…"));
+      var probeBody = 'text=hello&target_lang=' + encodeURIComponent(deeplLang(TO) || 'ZH-HANS');
+      deeplApiPost(deeplHost(), key, probeBody)
         .then(function (arr) {
+          prefSet(KEY_DEEPL, key);
+          resetPool();
           toast(window.I18n.t("DeepL Key 可用：") + (arr && arr[0] ? arr[0] : 'OK'));
           try { renderEngList(); } catch (e) { }
         }, function (err) {
           var m = String((err && err.message) || err);
           if (err && err.switchHost) {
-            prefSet(KEY_DEEPL_HOST, err.switchHost);
-            return deeplApiPost(err.switchHost, key, 'text=hello&target_lang=' + encodeURIComponent(deeplLang(TO) || 'ZH-HANS'))
-              .then(function () { toast(window.I18n.t("DeepL Key 可用（已自动切换到正确域名）")); try { renderEngList(); } catch (e) { } },
-                    function (e2) { toast(window.I18n.t("DeepL Key 验证失败：") + String((e2 && e2.message) || e2)); });
+            return deeplApiPost(err.switchHost, key, probeBody).then(function (arr) {
+              prefSet(KEY_DEEPL, key);
+              prefSet(KEY_DEEPL_HOST, err.switchHost);
+              resetPool();
+              toast(window.I18n.t("DeepL Key 可用（已自动切换到正确域名）：") + (arr && arr[0] ? arr[0] : 'OK'));
+              try { renderEngList(); } catch (e) { }
+            }, function (e2) {
+              toast(window.I18n.t("DeepL Key 验证失败，未保存：") + String((e2 && e2.message) || e2));
+              try { renderEngList(); } catch (e) { }
+            });
           }
-          toast(window.I18n.t("DeepL Key 验证失败：") + m);
+          toast(window.I18n.t("DeepL Key 验证失败，未保存：") + m);
+          try { renderEngList(); } catch (e) { }
         });
     });
   }
