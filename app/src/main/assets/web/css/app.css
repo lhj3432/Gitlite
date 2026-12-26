@@ -1154,7 +1154,15 @@ html[data-theme="dark"] .breadcrumb {
 /* 按行渲染：一行一个 .crow，左边行号右边代码 —— 换行时行号仍钉在逻辑行首，不会错位 */
 .crow { display: flex; align-items: flex-start; min-height: 1.6em; }
 /* 行号栏宽由 JS 按总行数位数写进 --ln-w（一万行以上是 5 位，写死 4em 会裁掉一位） */
-.crow .ln { flex: none; box-sizing: border-box; width: var(--ln-w, 4em); text-align: right; padding: 0 10px 0 8px; color: var(--fg-subtle); user-select: none; position: sticky; left: 0; background: var(--bg); }
+/* 行号列：吸左，横向滚动时代码从它下面过，所以它得自己有一层底色把字挡住。
+   这层底色以前只写 --bg（实色画布）—— 代码面是玻璃，行号列却是一块更黑的贴死板，
+   深色下一屏里就多出一列近乎全黑的方块（截图里就是这么出现的）。
+   现在按代码面的**合成配方**铺：先 --bg，再压一层 --code-surface，得到的正是
+   「代码面压在画布上」那个颜色 —— 和旁边严丝合缝，又不透明（字透不上来）；
+   浓度跟着设置里的全局透明度走，不用另写死色值。 */
+.crow .ln { flex: none; box-sizing: border-box; width: var(--ln-w, 4em); text-align: right; padding: 0 10px 0 8px; color: var(--fg-subtle); user-select: none; position: sticky; left: 0; z-index: 1;
+  background-color: var(--bg);
+  background-image: linear-gradient(var(--code-surface), var(--code-surface)); }
 .crow .lc { flex: 1; min-width: 0; padding: 0 14px; background: transparent; white-space: pre; }
 /* 不换行模式：把每行撑到内容宽度，横向滚动条才滚得动、行号也才粘得住。
    只靠 flex:1 + min-width:0 的话，长行是在自己的盒子里溢出，
@@ -1180,7 +1188,9 @@ html[data-theme="dark"] .breadcrumb {
 .md-code { margin: 10px 0; padding: 0; background: var(--code-surface); border: 1px solid var(--border-muted); border-radius: 10px; overflow: hidden; }
 .md-code .code-lines { overflow-x: auto; tab-size: 4; -moz-tab-size: 4; }
 /* 行号列：粘性吸左，横向滚动时不会跟着代码跑掉 */
-.md-rows .crow .ln { flex: none; box-sizing: border-box; width: 3.6em; text-align: right; padding: 0 10px 0 8px; color: var(--fg-subtle); user-select: none; position: sticky; left: 0; background: var(--bg); }
+.md-rows .crow .ln { flex: none; box-sizing: border-box; width: 3.6em; text-align: right; padding: 0 10px 0 8px; color: var(--fg-subtle); user-select: none; position: sticky; left: 0; z-index: 1;
+  background-color: var(--bg);
+  background-image: linear-gradient(var(--code-surface), var(--code-surface)); }
 .md-rows .crow .lc { flex: 1; min-width: 0; padding: 0 14px 0 0; background: transparent; white-space: pre-wrap; word-break: break-word; }
 /* 没有行号的整块态（单行代码 / 超长代码块）：保留横向滚动，不强行折断 */
 .md-code .md-noln { display: block; padding: 10px 14px; white-space: pre; overflow-x: auto; tab-size: 4; -moz-tab-size: 4; }
