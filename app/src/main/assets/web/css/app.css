@@ -57,7 +57,6 @@
          暗环是「玻璃厚度」造成的折射压暗，不是阴影。
          我原来那圈 `inset 0 0 0 1px rgba(255,255,255,.8)` 四边一样亮，
          既没有暗环、也没有方向感 —— 这就是「长条没有玻璃质感」的根因。 */
-  --nav-surface: rgba(250, 250, 252, .62);
   /* 内部两层：一层向下渐弱的白色亮线（玻璃厚度），
      一层很淡的深色罩（背景颜色很艳时给文字兜底，否则彩底上字发飘）。 */
   --nav-inner: linear-gradient(180deg, rgba(255, 255, 255, .5) 0%, rgba(255, 255, 255, .06) 46%, rgba(255, 255, 255, 0) 100%);
@@ -159,9 +158,20 @@
   --material-blur: 24px;
   --material-blur-liquid: 3px;
   --material-sat: 140%;
-  /* 横条那层白纱的浓度。.28 → .20：同一屏里顶栏/底栏（.30）很透，
-     横条却白得发实，一块块的色差就出在这里。 */
-  --material-veil: .20;
+  /* === 统一透明度：全应用共用一档白纱 ===
+     以前只有顶栏/底栏/横条是玻璃，卡片、列表、设置组、目录行、输入框、弹层
+     还都是实色 --bg —— 一屏里两种材质并存，所以「只有部分地方透」。
+     现在所有面都从这三条令牌取色，位置不同只差「压在第几层」：
+         --surface       面：卡片 / 列表 / 设置组 / 目录行 / 详情头 / 弹层 / 横条 / 顶栏
+         --field         面上的槽：输入框 / 分段滑块 / 内联代码 / 表格头
+         --code-surface  正文面：代码与编辑器（要读字，留得最厚）
+     想让全应用再透或再实，只改 --surface-a 一条，另两条按它推导。 */
+  --surface-a: .58;
+  --surface: rgba(255, 255, 255, var(--surface-a));
+  --field-a: calc(var(--surface-a) + .18);
+  --field: rgba(255, 255, 255, var(--field-a));
+  --code-surface-a: calc(var(--surface-a) + .30);
+  --code-surface: rgba(255, 255, 255, var(--code-surface-a));
 
   /* ---- 背景图案（#view 那层）：画布上下两端 + 三团色晕 ----
      图案本身不写颜色，只引用这几条；明暗各一组，形状与材质不参与。 */
@@ -231,7 +241,6 @@ html[data-theme="dark"] {
   /* 深色同样照样板重做。之前压到近黑是错的：深色下玻璃面本身没有亮度差，
      唯一能交代「这是一块玻璃」的就是边缘折射高光和背景透出。
      所以面取带蓝紫的深色（色相提供材质感），把重点放在高光层。 */
-  --nav-surface: rgba(32, 32, 34, .64);
   --nav-inner: linear-gradient(180deg, rgba(255, 255, 255, .10) 0%, rgba(255, 255, 255, .03) 48%, rgba(255, 255, 255, 0) 100%);
   /* 深色下高光要更亮 —— 面暗，高光是唯一的轮廓来源 */
   --nav-liquid:
@@ -254,7 +263,14 @@ html[data-theme="dark"] {
   --diff-add-bg: rgba(46,160,67,0.15);
   --diff-del-bg: rgba(248,81,73,0.15);
   --diff-hunk-bg: rgba(56,139,253,0.15);
-  --material-veil: .24;
+  /* 深色同浅色：白纱压在深画布上比「深色面」更自然 —— 面比画布亮一层，
+     层级关系与浅色一致，也仍然透得出底下的色晕。 */
+  --surface-a: .06;
+  --surface: rgba(255, 255, 255, var(--surface-a));
+  --field-a: calc(var(--surface-a) + .05);
+  --field: rgba(255, 255, 255, var(--field-a));
+  --code-surface-a: calc(var(--surface-a) + .03);
+  --code-surface: rgba(255, 255, 255, var(--code-surface-a));
 }
 
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
@@ -537,7 +553,8 @@ svg { display: block; }
 
 .input, .textarea, .select {
   width: 100%;
-  background: var(--bg); color: var(--fg); outline: none;
+  /* 输入框是「面上的槽」：比面厚一档，否则和卡片同色，只剩一条描边看得出是框 */
+  background: var(--field); color: var(--fg); outline: none;
 }
 .textarea { min-height: 120px; resize: vertical; font-family: var(--mono); font-size: calc(13px * var(--ui-scale, 1)); line-height: 1.6; }
 /* 新建议题的正文框（议题 #36 后续反馈：「内容这个框太小了」）。
@@ -686,7 +703,8 @@ svg { display: block; }
 .sheet-body .input:focus, .sheet-body .textarea:focus { scroll-margin-bottom: 96px; }
 .opt {
   display: flex; align-items: center; gap: 10px; width: 100%; padding: 13px 16px;
-  background: var(--bg); border: 0; border-bottom: 1px solid var(--border-muted);
+  /* 行一律透明：玻璃面在 .sheet 那一层，行再铺一层就把面盖掉了 */
+  background: transparent; border: 0; border-bottom: 1px solid var(--border-muted);
   text-align: left; font-size: calc(14px * var(--ui-scale, 1)); cursor: pointer;
   /* 选项行支持长按手势（见 ui.js bindLongPress）：先把系统的长按选字压掉，
    * 不然选中文本的高亮会和长按动作叠在一起。 */
@@ -778,7 +796,7 @@ svg { display: block; }
 #viewer-root .viewer-save svg { display: block; }
 
 /* ============ 详情页 ============ */
-.detail-head { background: var(--bg); border-bottom: 1px solid var(--border); padding: 14px 16px 12px; }
+.detail-head { background: var(--surface); border-bottom: 1px solid var(--border); padding: 14px 16px 12px; }
 .detail-title { font-size: calc(20px * var(--ui-scale, 1)); font-weight: 600; line-height: 1.3; word-break: break-word; }
 .detail-number { color: var(--fg-muted); font-weight: 400; }
 .detail-sub { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 10px; color: var(--fg-muted); font-size: calc(13px * var(--ui-scale, 1)); }
@@ -786,7 +804,7 @@ svg { display: block; }
 .comment { display: flex; gap: 10px; padding: 12px 14px; border-top: 1px solid var(--border-muted); background: transparent; }
 .comment .bubble { flex: 1; min-width: 0; border: 1px solid var(--border); border-radius: var(--radius); }
 .comment .bubble-head {
-  display: flex; align-items: center; gap: 6px; padding: 8px 12px; background: var(--canvas);
+  display: flex; align-items: center; gap: 6px; padding: 8px 12px; background: var(--field);
   border-bottom: 1px solid var(--border); border-radius: var(--radius) var(--radius) 0 0; font-size: calc(13px * var(--ui-scale, 1));
 }
 .comment .bubble-body { padding: 12px; }
@@ -826,11 +844,11 @@ svg { display: block; }
 .md a.md-attach-link {
   display: inline-block; margin: 10px 0; padding: 8px 14px;
   border: 1px solid var(--border); border-radius: var(--radius);
-  color: var(--fg-muted); background: var(--canvas);
+  color: var(--fg-muted); background: var(--field);
 }
 .md table { border-collapse: collapse; margin: 0 0 12px; display: block; overflow-x: auto; max-width: 100%; }
 .md th, .md td { border: 1px solid var(--border); padding: 6px 12px; }
-.md th { background: var(--canvas); }
+.md th { background: var(--field); }
 /* 发布说明里常放指纹表：长哈希要能整段选中复制，不能被压成省略号，
    也不能从中间断开（断了就没法跟官方公布值比对）。 */
 .md td { vertical-align: top; }
@@ -907,7 +925,7 @@ svg { display: block; }
 .code-meta,
 .repo-head,
 .breadcrumb {
-  background: rgba(255, 255, 255, var(--material-veil));
+  background: var(--surface);
   backdrop-filter: saturate(var(--material-sat)) blur(var(--material-blur));
   -webkit-backdrop-filter: saturate(var(--material-sat)) blur(var(--material-blur));
   backdrop-filter: url(#lens) saturate(var(--material-sat)) blur(var(--material-blur-liquid));
@@ -919,14 +937,8 @@ html[data-theme="dark"] .file-bar,
 html[data-theme="dark"] .code-meta,
 html[data-theme="dark"] .repo-head,
 html[data-theme="dark"] .breadcrumb {
-  background: rgba(28, 28, 30, calc(var(--material-veil) + .10));
+  background: var(--surface);
 }
-/* 页签栏是这一组里唯一**吸顶**的一条：列表真的从它下面滚过去。
-   面罩只给基础浓度的话，滚动的行会从字底下透出来，读标签时眼睛被抢。
-   所以只给它多补一点点（+.06，仍在改造前的 .28 附近），其余几条留在
-   基础浓度上 —— 透明要透明在「底下没东西可透」的地方，而不是这条。 */
-.tabs { background: rgba(255, 255, 255, calc(var(--material-veil) + .06)); }
-html[data-theme="dark"] .tabs { background: rgba(28, 28, 30, calc(var(--material-veil) + .16)); }
 
 .tabs {
   display: flex;
@@ -970,7 +982,7 @@ html[data-theme="dark"] .tabs { background: rgba(28, 28, 30, calc(var(--material
   border-radius: calc(var(--radius) - 3px);
 }
 .tabs.pair button.active {
-  background: var(--bg);
+  background: var(--field);
   border-bottom: 0;
   box-shadow: 0 1px 2px rgba(31, 35, 40, .12);
 }
@@ -1002,7 +1014,7 @@ html[data-theme="dark"] .tabs { background: rgba(28, 28, 30, calc(var(--material
 
 /* 文件树 */
 .file-row {
-  display: flex; align-items: center; gap: 10px; width: 100%; padding: 11px 14px; background: var(--bg);
+  display: flex; align-items: center; gap: 10px; width: 100%; padding: 11px 14px; background: var(--surface);
   border: 0; border-bottom: 1px solid var(--border-muted); text-align: left; font-size: calc(14px * var(--ui-scale, 1)); cursor: pointer;
 }
 .file-row:active { background: var(--btn-bg-hover); }
@@ -1040,7 +1052,7 @@ html[data-theme="dark"] .tabs { background: rgba(28, 28, 30, calc(var(--material
   font-size: calc(12px * var(--ui-scale, 1)); color: var(--fg-muted); cursor: pointer; min-height: 30px; white-space: nowrap;
 }
 .clone-seg button:last-child { border-right: 0; }
-.clone-seg button.active { background: var(--bg); color: var(--fg); font-weight: 600; box-shadow: inset 0 -2px 0 var(--accent); }
+.clone-seg button.active { background: var(--field); color: var(--fg); font-weight: 600; box-shadow: inset 0 -2px 0 var(--accent); }
 .clone-row { display: flex; align-items: stretch; gap: 6px; }
 .clone-row .input {
   flex: 1; min-width: 0; font-family: var(--mono); font-size: calc(12px * var(--ui-scale, 1));
@@ -1104,12 +1116,12 @@ html[data-theme="dark"] .tabs { background: rgba(28, 28, 30, calc(var(--material
   background: var(--success); color: var(--on-accent);
 }
 
-.code-wrap { background: var(--bg); overflow-x: auto; }
+.code-wrap { background: var(--code-surface); overflow-x: auto; }
 .code-wrap pre { margin: 0; padding: 12px 14px; font-family: var(--mono); font-size: var(--code-font, 12.5px); line-height: 1.55; }
 /* tab-size 必须显式给：默认 8，而代码里绝大多数是 4 —— 缩进看起来会比作者
    写的深一倍，YAML / Python 尤其明显（缩进层级一眼看错）。 */
-.code-lines { font-family: var(--mono); font-size: var(--code-font, 12.5px); line-height: 1.6; background: var(--bg); overflow-x: auto; tab-size: 4; -moz-tab-size: 4; }
-.code-view { background: var(--bg); }
+.code-lines { font-family: var(--mono); font-size: var(--code-font, 12.5px); line-height: 1.6; background: var(--code-surface); overflow-x: auto; tab-size: 4; -moz-tab-size: 4; }
+.code-view { background: var(--code-surface); }
 .code-tools { display: flex; justify-content: flex-end; padding: 6px 10px; }
 /* 文件页顶部那一条（Markdown 的「渲染 / 源码」）：换行开关与就地编辑的
    「取消 / 提交更改」都挂在它的右端，所以自己不再画底色和分隔线 ——
@@ -1144,7 +1156,7 @@ html[data-theme="dark"] .tabs { background: rgba(28, 28, 30, calc(var(--material
  * 现在和代码预览（page-repo.js）统一成 .crow：一行一个 div，
  * 行号 .ln 就在这一行里，换行时仍钉在逻辑行首，不会错位。
  */
-.md-code { margin: 10px 0; padding: 0; background: var(--bg); border: 1px solid var(--border-muted); border-radius: 10px; overflow: hidden; }
+.md-code { margin: 10px 0; padding: 0; background: var(--code-surface); border: 1px solid var(--border-muted); border-radius: 10px; overflow: hidden; }
 .md-code .code-lines { overflow-x: auto; tab-size: 4; -moz-tab-size: 4; }
 /* 行号列：粘性吸左，横向滚动时不会跟着代码跑掉 */
 .md-rows .crow .ln { flex: none; box-sizing: border-box; width: 3.6em; text-align: right; padding: 0 10px 0 8px; color: var(--fg-subtle); user-select: none; position: sticky; left: 0; background: var(--bg); }
@@ -1156,7 +1168,7 @@ html[data-theme="dark"] .tabs { background: rgba(28, 28, 30, calc(var(--material
 
 /* 编辑器：透明的 textarea 叠在高亮层上；两者字体 / 内边距 / 行高必须完全一致，
    否则输入的文字和高亮底纹会对不齐。行号在高亮层里，跟着一起滚。 */
-.editor { position: relative; border: 1px solid var(--border); border-radius: 10px; background: var(--bg); font-family: var(--mono); font-size: var(--code-font, 13px); line-height: 1.6; tab-size: 4; -moz-tab-size: 4; }
+.editor { position: relative; border: 1px solid var(--border); border-radius: 10px; background: var(--code-surface); font-family: var(--mono); font-size: var(--code-font, 13px); line-height: 1.6; tab-size: 4; -moz-tab-size: 4; }
 .editor .ed-hl { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
 .editor .ed-inner { padding: 10px 12px 10px 0; will-change: transform; }
 .editor .crow .ln { position: static; }
@@ -1187,9 +1199,9 @@ html[data-theme="dark"] .tabs { background: rgba(28, 28, 30, calc(var(--material
 .code-meta > .rowflex { flex-shrink: 0; }
 
 /* diff */
-.diff-file { background: var(--bg); border-bottom: 1px solid var(--border); }
+.diff-file { background: var(--surface); border-bottom: 1px solid var(--border); }
 .diff-file-head {
-  display: flex; align-items: center; gap: 8px; padding: 9px 12px; background: var(--canvas);
+  display: flex; align-items: center; gap: 8px; padding: 9px 12px; background: var(--field);
   border-bottom: 1px solid var(--border-muted); font-size: calc(12px * var(--ui-scale, 1)); word-break: break-all;
 }
 .diff-stat { font-family: var(--mono); font-size: calc(11px * var(--ui-scale, 1)); flex: none; }
@@ -1422,7 +1434,7 @@ html[data-theme="dark"] .tabs { background: rgba(28, 28, 30, calc(var(--material
 .qgrid > button:active { background: var(--btn-bg-hover); }
 
 /* ============ 设置 ============ */
-.set-group { background: var(--bg); border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); }
+.set-group { background: var(--surface); border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); }
 .set-row {
   display: flex; align-items: center; gap: 10px; width: 100%; padding: 13px 14px; background: transparent;
   border: 0; border-bottom: 1px solid var(--border-muted); text-align: left; font-size: calc(14px * var(--ui-scale, 1)); cursor: pointer;
@@ -1454,7 +1466,7 @@ html[data-theme="dark"] .tabs { background: rgba(28, 28, 30, calc(var(--material
 .login-logo { display: flex; justify-content: center; margin-bottom: 14px; color: var(--fg); }
 .login-title { text-align: center; font-size: calc(22px * var(--ui-scale, 1)); font-weight: 600; }
 .login-sub { text-align: center; color: var(--fg-muted); font-size: calc(13px * var(--ui-scale, 1)); margin: 6px 0 26px; }
-.login-card { background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px; }
+.login-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px; }
 .login-alt { text-align: center; margin-top: 16px; }
 .login-alt button { background: none; border: 0; color: var(--accent); font-size: calc(13px * var(--ui-scale, 1)); cursor: pointer; padding: 6px; }
 
@@ -1516,12 +1528,12 @@ html[data-theme="dark"] .tabs { background: rgba(28, 28, 30, calc(var(--material
 /* 明确展示「要删的是谁」，避免用户不知道要输入什么 */
 .del-target {
   display: flex; align-items: center; gap: 8px; padding: 10px 12px;
-  background: var(--canvas-inset); border: 1px solid var(--border);
+  background: var(--field); border: 1px solid var(--border);
   border-radius: 6px; color: var(--fg-muted); font-size: calc(13px * var(--ui-scale, 1));
 }
 .del-target .mono { color: var(--fg); font-weight: 600; word-break: break-all; }
 .field > label .mono {
-  font-family: var(--mono); background: var(--canvas-inset);
+  font-family: var(--mono); background: var(--field);
   padding: 1px 5px; border-radius: 4px; font-size: calc(12px * var(--ui-scale, 1));
 }
 /* 校验通过：输入框转绿，给用户明确的正向反馈 */
@@ -1689,7 +1701,7 @@ html[data-theme="dark"] .tabs { background: rgba(28, 28, 30, calc(var(--material
      读起来像隔着一层水印 —— 卡片毕竟是要读的，不是装饰面。 */
   /* 面罩厚度、模糊、饱和度全部引用 --material-* —— 和顶栏、底栏、弹层同一组参数，
      想整体调玻璃只改那三个令牌，不用挨个改面。 */
-  background: rgba(255, 255, 255, calc(var(--material-veil) + .26));
+  background: var(--surface);
   /* 双色边框：上缘受光、下缘背光。玻璃几乎不再有「自己的质感」之后，
      撑住它厚度的就剩这两道 —— 少了它们，水面就退化成一块半透明色块。 */
   box-shadow:
@@ -1704,7 +1716,7 @@ html[data-theme="dark"] .tabs { background: rgba(28, 28, 30, calc(var(--material
 html[data-theme="dark"] .card, html[data-theme="dark"] .set-group, html[data-theme="dark"] .list, html[data-theme="dark"] .profile-head {
   /* 深色下的纱必须更厚：薄纱等于让背景决定玻璃的颜色 ——
      背后暗就死黑、背后亮就发飘。厚一点，玻璃才有自己的底色。 */
-  background: rgba(28, 28, 30, calc(var(--material-veil) + .34));
+  background: var(--surface);
   box-shadow:
     inset 0 1.5px 1px -0.5px var(--sheen-hi),
     inset 0 -1.5px 1px -0.5px var(--sheen-lo),
@@ -1800,7 +1812,7 @@ html[data-theme="dark"] .card, html[data-theme="dark"] .set-group, html[data-the
   min-height: 28px;
 }
 .seg button.active {
-  background: var(--bg);
+  background: var(--field);
   font-weight: 600;
   box-shadow: 0 3px 8px rgba(0, 0, 0, .12), 0 1px 1px rgba(0, 0, 0, .04);
 }
@@ -1990,7 +2002,7 @@ html[data-theme="dark"] .toast {
   height: calc(var(--appbar-h) + var(--safe-t));
   box-sizing: border-box;
   padding-top: var(--safe-t);
-  background: rgba(255, 255, 255, var(--material-veil));
+  background: var(--surface);
   /*
      ⚠️ 这里是整个液态改造里最容易写错的地方，四行都有各自的来历：
 
@@ -2016,7 +2028,7 @@ html[data-theme="dark"] .toast {
 }
 /* 深色下换个面罩颜色，alpha 跟浅色一致 */
 html[data-theme="dark"] #appbar {
-  background: rgba(28, 28, 30, calc(var(--material-veil) + .10));
+  background: var(--surface);
 }
 /* 噪点：铺在毛玻璃之上、文字之下。黑噪 + 白噪两层，才是「磨砂」而不是「提亮」 */
 #appbar::before {
@@ -2098,7 +2110,7 @@ html[data-theme="dark"] #appbar {
    iOS 的做法是：面罩用**中性白 + 较低 alpha**，饱和度交给 vibrancy 去补。
    这里把面罩换成 rgba(255,255,255,.30)，并补一层 saturate 拔饱和度。 */
 #tabbar {
-  --nav-surface: rgba(255, 255, 255, .30);
+  --nav-surface: var(--surface);
   /*
      ⚠️ 折射用 url(#lens) 字面写在这条规则里，不经过任何变量：
         含 url() 的值一旦包进 var()，被判无效时会把整个 backdrop-filter
@@ -2118,7 +2130,7 @@ html[data-theme="dark"] #appbar {
               var(--nav-liquid);
 }
 html[data-theme="dark"] #tabbar {
-  --nav-surface: rgba(30, 30, 34, .46);
+  --nav-surface: var(--surface);
   box-shadow: inset 0 0 0 .5px rgba(255, 255, 255, .14), var(--nav-shadow),
               var(--nav-liquid);
 }
@@ -2141,16 +2153,21 @@ html[data-theme="dark"] #tabbar {
      ③ 补一层 brightness(1.18) —— 抵消 .sheet-mask 那层 50% 压暗，
         不补的话折射进来的全是暗色，水面看着是脏的而不是透的。 */
 .sheet {
-  background: rgba(255, 255, 255, calc(var(--material-veil) + .28));
+  background: var(--surface);
   backdrop-filter: saturate(var(--material-sat)) blur(var(--material-blur));
   -webkit-backdrop-filter: saturate(var(--material-sat)) blur(var(--material-blur));
+  /* ⚠️ 模糊给到 12px，不吃 --material-blur-liquid（3px）。
+     3px 那档是给横条用的：横条底下过的是列表行，模糊只在边缘可见。
+     弹层底下是**另一整页可读的文字**，3px 只能把字糊成鬼影，
+     背景那几句话仍然读得出来 —— 半透明度越高，这个问题越露。
+     12px 之后背景只剩一片色雾，弹层里的字才干净。 */
   backdrop-filter: url(#lens-soft) saturate(var(--material-sat))
-                   brightness(1.18) blur(var(--material-blur-liquid));
+                   brightness(1.18) blur(12px);
   -webkit-backdrop-filter: url(#lens-soft) saturate(var(--material-sat))
-                           brightness(1.18) blur(var(--material-blur-liquid));
+                           brightness(1.18) blur(12px);
 }
 html[data-theme="dark"] .sheet {
-  background: rgba(28, 28, 30, calc(var(--material-veil) + .40));
+  background: var(--surface);
 }
 .sheet::before {
   content: "";
@@ -2581,10 +2598,11 @@ html[data-bg="photo"][data-theme="dark"] { --bg-photo-veil: rgba(10, 10, 11, .76
 .set-group,
 .list,
 .profile-head {
-  background: var(--bg);
+  /* 面从 --surface 取，模糊仍关掉：这一层是**滚动**的列表，
+     每帧为每张卡片重算位移贴图就是纯掉帧；画布本身是软渐变，
+     少了模糊也看不出差别，透明度由白纱自己交代。 */
+  background: var(--surface);
   box-shadow: var(--shadow-card);
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
 }
 html[data-theme="dark"] .card,
 html[data-theme="dark"] .set-group,
@@ -2640,7 +2658,7 @@ html[data-theme="dark"] .profile-head {
 
 /* ---------- 三档共用的面 ---------- */
 .sheet {
-  background: var(--canvas);
+  background: var(--surface);
   box-shadow: var(--overlay-shadow);
   border-radius: 28px;
 }
@@ -2693,7 +2711,7 @@ html[data-theme="dark"] .profile-head {
 .sheet.menu .opt:active { background: var(--btn-bg-hover); }
 .sheet.menu .opt.opt-2line { padding-top: 12px; padding-bottom: 12px; }
 .sheet.menu .opt .opt-label { font-size: calc(15px * var(--ui-scale, 1)); }
-.sheet.menu .sep-line { height: 0; border-top: 8px solid var(--canvas-inset); }
+.sheet.menu .sep-line { height: 0; border-top: 8px solid var(--field); }
 /* 不可逆动作（删文件）单独标红：图标与文字都吃 currentColor */
 .sheet.menu .opt.danger, .sheet.menu .opt.danger .opt-ico { color: var(--btn-danger-fg); }
 

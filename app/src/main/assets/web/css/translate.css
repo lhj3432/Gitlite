@@ -27,7 +27,7 @@
   width: 52px; height: 52px;
   border-radius: 26px;
   border: 1px solid var(--border);
-  background: var(--bg);
+  background: var(--field);
   color: var(--fg);
   font-size: calc(15px * var(--ui-scale, 1)); font-weight: 600;
   display: flex; align-items: center; justify-content: center;
