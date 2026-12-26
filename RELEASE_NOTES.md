@@ -41,7 +41,7 @@ html[data-theme="dark"] { --accent-ink: #6aa8ff; }
 `ERRS[0]`（节点 37），包内前端 31 文件 0 问题。
 
 包信息：`com.githublite.app` 1.3.12 / 1003012，APK 1 255 048 字节，SHA-256 `66ed8686…54bb`，
-源码包 ZIP_SIZE_PLACEHOLDER，SRC_SHA256 `10db754d…96e4`，签名证书未换可直接覆盖安装。
+源码包 7 498 497，SRC_SHA256 `10db754d…96e4`，签名证书未换可直接覆盖安装。
 
 ---
 
