@@ -1,3 +1,76 @@
+# GitLite v1.3.20（targetSdk 37 / Android 17；返回键迁到 dispatcher；去掉大屏适配）
+
+> 三件事：只做手机端（删掉宽屏那一套布局、关掉分屏/自由窗口）、返回键迁到
+> `OnBackInvokedDispatcher`（36 起系统不再调 `onBackPressed`）、工具链升到
+> AGP 9.4.1 + Gradle 9.9.2 并把 compileSdk/targetSdk 抬到 37。
+> 版本号 1.3.20 / versionCode 1003020。
+
+## 一、先砍掉大屏那一套
+
+| 位置 | 删掉的东西 |
+| --- | --- |
+| `app.css` | `@media (min-width: 720px)` 整个块（内容列限宽 900、`#tabbar` 560、`.sheet` 640、`.toast` 560、`.fab` 跟随内容列）＋ `@media (orientation: landscape) and (min-width: 720px)` 的刘海补齐；`--ui-scale` 变量与 **137 处** `calc(Npx * var(--ui-scale, 1))` 全部还原成 `Npx` |
+| `app.js` | `App.applyDeviceClass()`（写 `data-device` / `data-sw` / `data-form` / `--ui-scale`，读 `deviceInfo().splitPane` 与 `__GitLiteSplitPane`）＋ 它在启动、`resize`、`orientationchange`、`onResume`、`pageshow`、快照恢复里的 8 处调用；`App.deviceSummary()`（「普通形态 / 展开形态 · 左右双栏」） |
+| `page-user.js` | 设置页「当前形态」整行＋点击后那句「设备识别：…（宽×高 dp）」提示 |
+| `AndroidManifest` | `android:resizeableActivity="true"` → **`false`**：不参与分屏 / 自由窗口 / 折叠屏左右双栏 |
+
+「左右双栏」这一档本来就是死的：原生侧从没有 `FoldableSplit`，`deviceInfo()` 里也没有
+`splitPane` 字段，`data-form` 没有任何 CSS 规则读它 —— 等于每次启动白算一遍属性，设置页
+还永远显示「普通形态」。
+
+顺带说明：那 137 处 `calc(Npx * var(--ui-scale, 1))` 的值一直恒等于 `Npx`（`--ui-scale` 早被
+固定成 1），替换后像素级不变；`#tabbar` 的基础 `max-width: 520px` 保留，所以手机横屏下
+底栏依然居中不拉满，实测 900×420 视口 `tabW=520`、内容宽 868。
+
+## 二、返回键：targetSdk 36 起必须走 dispatcher
+
+36 起预测性返回强制开启，`onBackPressed()` 不再被系统调用，`android:enableOnBackInvokedCallback`
+这个豁免也一并取消。两个页面因此改成注册回调：
+
+| 页面 | 改前 | 改后 |
+| --- | --- | --- |
+| `MainActivity` | `@Override onBackPressed()`：全屏视频先退全屏 → 前端 `App.handleBack()` 异步判层 → 两层都没消费则 `confirmExit()`（2 秒内再按才退出） | 同一套逻辑搬进 `handleBack()`，`onCreate` 里 `getOnBackInvokedDispatcher().registerOnBackInvokedCallback(PRIORITY_DEFAULT, this::handleBack)` |
+| `WebViewActivity` | `@Override onBackPressed()`：全屏先退、`canGoBack()` 则 `goBack()`、否则 `super` | 同上，末了 `finish()` |
+
+两处 `super.onBackPressed()` 都换成 `finish()`（默认实现本来也是 finish）。
+`onBackPressed` 的 `@Override` 一并删掉 —— 在 36+ 上它永远不会被调用，留着就是死代码。
+
+## 三、工具链抬到 AGP 9
+
+| 项 | 1.3.19 | 1.3.20 |
+| --- | --- | --- |
+| AGP | 8.6.1 | **9.4.1** |
+| Gradle | 8.7 | **9.9.2** |
+| compileSdk / targetSdk | 35 / 35 | **37 / 37**（Android 17） |
+| build-tools | 34.0.0 | **37.0.0** |
+| JDK | 17 | 17（AGP 9 的最低要求仍是 17） |
+
+AGP 9 删掉了四个老开关，留着会在 apply 阶段直接失败（第一次试就是卡在
+`android.defaults.buildfeatures.buildconfig`），已从 `gradle.properties` 一并删掉：
+
+```
+android.useAndroidX / android.enableJetifier /
+android.defaults.buildfeatures.buildconfig / android.nonFinalResIds
+```
+
+`BuildConfig` 仍由 `app/build.gradle` 里显式的 `buildFeatures { buildConfig true }` 打开，
+`JsBridge` 里 `BuildConfig.VERSION_NAME` 那处不用改。
+
+## 四、验证
+
+| 项 | 结果 |
+| --- | --- |
+| `assembleRelease` | BUILD SUCCESSFUL（AGP 9.4.1 / Gradle 9.9.2） |
+| `aapt dump badging` | `sdkVersion:'35'` / `targetSdkVersion:'37'` / `compileSdkVersion='37'`，`platformBuildVersionName='17'` |
+| 清单 | `resizeableActivity=0x0`（false） |
+| 权限 | 与 1.3.19 逐条 diff **无差异** |
+| 包内前端 | 核对 30 个文件，0 个有问题 |
+| 14 路由冒烟 | `ERRS[0]`、`NODES 37` |
+| 设置页 | 「当前形态」行已消失，其余行距与顺序不变 |
+| 签名 | 证书 SHA-256 `d824a1d4…1dd88`，可直接覆盖安装 |
+
+包体 926 608 → 934 806 字节（+8 KB：AGP 9 的 R8 与资源优化策略差异）。
+
 # GitLite v1.3.19（代码高亮终于生效；大文件不再卡；包体 −31%）
 
 > 这一版有三件事：语法高亮其实一直是坏的（vendor 打包方式导致 API 挂在 `.default` 上），

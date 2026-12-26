@@ -28,23 +28,26 @@ ext.LOCK_CODE = lockProps['versionCode'] ?: ''
 
 android {
     namespace 'com.githublite.app'
-    /* 35 = Android 15。targetSdk 决定「系统按哪一档行为规则对待本应用」：
-       35 起非浮窗窗口强制 edge-to-edge（状态栏/导航栏透明、内容铺到栏下），
-       本应用本来就是全屏画 + 前端按 insets 留白，所以视觉不变；
-       应用内浏览器那条原生页面原本靠窗口默认留白，改成自己补 insets（见
-       WebViewActivity）。暂不抬 36：36 起 onBackPressed 不再被调用。 */
-    compileSdk 35
-    buildToolsVersion '34.0.0'
+    /* 37 = Android 17。targetSdk 决定「系统按哪一档行为规则对待本应用」。
+       35 那档带来的变化已经处理过：非浮窗窗口强制 edge-to-edge（状态栏/导航栏
+       透明、内容铺到栏下），主界面本来就是全屏画 + 前端按 insets 留白，
+       应用内浏览器自己补 insets（见 WebViewActivity）。
+       36 那档只有一条硬变化：预测性返回强制开启，onBackPressed() 不再被调用 ——
+       两个 Activity 已改成 OnBackInvokedDispatcher 注册回调（见 handleBack()）。
+       37 这一档没有动到本应用用到的能力（纯 WebView 壳、无 .so、无前台服务）。 */
+    compileSdk 37
+    buildToolsVersion '37.0.0'
 
     defaultConfig {
         applicationId 'com.githublite.app'
         /* 35 = Android 15。真机已是 Android 17，不再照顾 15 以下机型 ——
            于是「所有运行设备都强制 edge-to-edge」成立，30 以下那批
-           兼容分支（insets 实测、旧存储、旧权限、旧通知渠道）全部不可达，一并删掉。 */
+           兼容分支（insets 实测、旧存储、旧权限、旧通知渠道）全部不可达，一并删掉。
+           targetSdk 37 与 minSdk 35 不冲突：前者是行为契约，后者是安装下限。 */
         minSdk 35
-        targetSdk 35
-        versionCode 1003019
-        versionName '1.3.19'
+        targetSdk 37
+        versionCode 1003020
+        versionName '1.3.20'
 
         /*
          * 只出 arm64-v8a。

@@ -8,6 +8,7 @@ import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.window.OnBackInvokedDispatcher;
 import android.util.Log;
 import android.view.View;
 import android.view.ViewGroup;
@@ -73,6 +74,14 @@ public class MainActivity extends Activity {
             contentRoot.setLayoutParams(new ViewGroup.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
             setContentView(contentRoot);
+        } catch (Throwable ignored) { }
+
+        /* 返回键：targetSdk 36 起预测性返回强制开启，系统不再调用 onBackPressed()，
+           必须走 OnBackInvokedDispatcher，否则应用内返回（关弹层 / 退 WebView 历史）
+           整个失效。minSdk 35，这个 API 一定在。 */
+        try {
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                    OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::handleBack);
         } catch (Throwable ignored) { }
 
         try {
@@ -742,8 +751,12 @@ public class MainActivity extends Activity {
                 "(function(){try{window.__paused=true;}catch(e){}})()", null);
     }
 
-    @Override
-    public void onBackPressed() {
+    /**
+     * 返回键的处理体。由 onCreate 里注册的 OnBackInvokedCallback 调用 ——
+     * 不是 onBackPressed：targetSdk 36 起系统只走 dispatcher，重写 onBackPressed
+     * 在那档系统上永远不会被调到。
+     */
+    private void handleBack() {
         /*
           统一交给前端处理：关弹层 -> 关图片查看器 -> 路由回退。
           前端返回 handled=true 表示这一层已被消费，不需要再走原生的回退；
@@ -754,7 +767,7 @@ public class MainActivity extends Activity {
           拿不到即时的布尔结果。
         */
         if (webView == null) {
-            super.onBackPressed();
+            finish();
             return;
         }
         // 视频全屏中：返回键先退出全屏，而不是把整个页面退掉
@@ -776,7 +789,7 @@ public class MainActivity extends Activity {
     private void confirmExit() {
         long now = System.currentTimeMillis();
         if (now - lastBackPressed < 2000) {
-            super.onBackPressed();
+            finish();
             return;
         }
         lastBackPressed = now;
@@ -789,9 +802,9 @@ public class MainActivity extends Activity {
     }
 
     /*
-      不再重写 onKeyDown 去转发 KEYCODE_BACK。
-      系统在按下返回键时本来就会调用 onBackPressed()，如果 onKeyDown 里
-      再手动调一次，返回逻辑会被触发两遍（弹层关掉的同时又回退了一层路由）。
-      统一交给 onBackPressed 处理即可。
+      不重写 onKeyDown 去转发 KEYCODE_BACK，也不再重写 onBackPressed：
+      前者会让返回逻辑触发两遍（弹层关掉的同时又回退一层路由）；
+      后者在 targetSdk 36+ 上根本不会被调用（预测性返回只走 dispatcher）。
+      唯一入口就是 onCreate 里注册的 OnBackInvokedCallback → handleBack()。
     */
 }

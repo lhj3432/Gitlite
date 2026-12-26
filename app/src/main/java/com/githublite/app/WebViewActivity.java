@@ -5,6 +5,7 @@ import android.content.Intent;
 import android.graphics.Color;
 import android.os.Build;
 import android.os.Bundle;
+import android.window.OnBackInvokedDispatcher;
 import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
@@ -51,6 +52,12 @@ public class WebViewActivity extends Activity {
         String title = getIntent().getStringExtra(EXTRA_TITLE);
         if (TextUtils.isEmpty(title)) title = "浏览器";
         if (TextUtils.isEmpty(url)) { finish(); return; }
+
+        /* 返回键：targetSdk 36 起系统只走 OnBackInvokedDispatcher，不再调 onBackPressed。 */
+        try {
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                    OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::handleBack);
+        } catch (Throwable ignored) { }
 
         // ---- 顶部工具条 ----
         LinearLayout root = new LinearLayout(this);
@@ -281,8 +288,8 @@ public class WebViewActivity extends Activity {
         return (int) (v * getResources().getDisplayMetrics().density + 0.5f);
     }
 
-    @Override
-    public void onBackPressed() {
+    /** 返回键的处理体（由 onCreate 里注册的 OnBackInvokedCallback 调用） */
+    private void handleBack() {
         if (customView != null) {           // 视频全屏中：先退出全屏
             exitFullscreen();
             return;
@@ -290,7 +297,7 @@ public class WebViewActivity extends Activity {
         if (webView != null && webView.canGoBack()) {
             webView.goBack();
         } else {
-            super.onBackPressed();
+            finish();
         }
     }
 

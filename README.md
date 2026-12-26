@@ -127,6 +127,12 @@
 - **targetSdk 35（Android 15）**：compileSdk/targetSdk 一起抬到 35，AGP 8.1.4→8.6.1、Gradle 8.2→8.7。
   主界面本来就是全屏画 + 前端按 insets 留白，视觉不变；应用内浏览器原本靠窗口默认留白躲系统栏，
   现在自己补 `systemBars | displayCutout` 四边内边距。**不再往上抬 36**：36 起 `onBackPressed()` 不再被调用。
+- **只做手机端**：删掉 `≥720px` 那一整套宽屏布局、`--ui-scale` 变量与 137 处 `calc(Npx * var(--ui-scale,1))`、
+  设备形态识别（`data-device` / `data-form` / `deviceInfo().splitPane`）与设置页「当前形态」行；
+  `resizeableActivity` 改 `false`，不参与分屏 / 自由窗口 / 折叠屏双栏。那套双栏本来就是死的：原生侧从没有实现。
+- **targetSdk 37（Android 17）+ AGP 9.4.1 + Gradle 9.9.2**：36 起系统不再调 `onBackPressed()`，
+  两个 Activity 的返回逻辑（关弹层 → 退 WebView 历史 → 两次返回退出）已迁到
+  `OnBackInvokedDispatcher.registerOnBackInvokedCallback`。AGP 9 删掉的四个 gradle.properties 开关一并清掉。
 - **代码高亮修好了**：`vendor/highlight.min.js` 是打包器产物，API 全挂在 `.default` 上，
   三处调用用的都是 `hljs.getLanguage(...)`，一直抛异常被冲成纯文本 —— 引入后补一行解包，代码页才真的上色。
   同时不再用 `highlightAuto()` 猜语言（实测 4000 行 17.6 秒），认不出就当纯文本；
@@ -286,8 +292,8 @@
 
 ## 四、构建
 
-需要 JDK 17、Android SDK（build-tools 34.0.0、platform android-35）、Gradle 8.7、AGP 8.6.1。
-包体 `minSdk 35` / `targetSdk 35` / `compileSdk 35`，只出 arm64-v8a。
+需要 JDK 17、Android SDK（build-tools 37.0.0、platform android-37）、Gradle 9.9.2、AGP 9.4.1。
+包体 `minSdk 35` / `targetSdk 37` / `compileSdk 37`，只出 arm64-v8a。
 
 ```bash
 # 1) 重算包内源码指纹（会写回 app/src/main/assets/web/js/api.js 的 SRC_SHA256）

@@ -184,46 +184,6 @@
         .catch(function () { });
     },
 
-    /* v1.2.20 —— 设备类型。优先用原生 Configuration.smallestScreenWidthDp
-    /* 阶段 AJ17 —— 形态只有两种，不再给设备贴「平板 / 折叠屏」标签。
-       用户口径：普通手机（含折叠屏合上）与普通手机逐像素一致，
-       只有物理展开、原生层进入左右分栏时，才切换成另一种形态。
-
-       以前按 smallestScreenWidthDp >= 600 判成 tablet，写
-       data-device="tablet" + data-sw=md/lg/xl + --ui-scale=1.10~1.22，
-       设置页还会显示「平板 / 大屏 · sw600dp · UI ×1.10」——
-       等于凭空多出第三套设计。现在统一收敛：
-         · data-device 恒为 phone（CSS 那组 html[data-device="tablet"] 永不命中）
-         · --ui-scale 恒为 1（所有 calc(Npx * var(--ui-scale)) 回到原值）
-         · 只额外标 data-form = normal | split，供需要按形态微调的样式读取
-       split 来自原生 FoldableSplit，合上自动回落 normal，不需要用户开关。 */
-    applyDeviceClass: function () {
-      var split = false;
-      try {
-        if (window.NativeBridge && typeof window.NativeBridge.deviceInfo === 'function') {
-          var info = JSON.parse(window.NativeBridge.deviceInfo() || '{}') || {};
-          split = !!info.splitPane;
-        }
-      } catch (e) {
-    }
-      if (window.__GitLiteSplitPane) split = true;
-      var root = document.documentElement;
-      root.setAttribute('data-device', 'phone');
-      root.setAttribute('data-sw', 'phone');
-      root.setAttribute('data-form', split ? 'split' : 'normal');
-      root.style.setProperty('--ui-scale', '1');
-      return split ? 'split' : 'normal';
-    },
-
-    /* 设置页用的设备描述：能拿到原生最小宽度就一并显示，便于确认识别结果。
-    /* 阶段 AJ17：设置页「设备类型」行仍保留（长按 700ms 可重开权限向导，
-       那项功能不能少），但文案只描述**当前形态**，不再把设备分类成
-       平板 / 大屏，也不再暴露 sw??dp 与 UI 倍率。 */
-    deviceSummary: function () {
-      var split = document.documentElement.getAttribute('data-form') === 'split';
-      return window.I18n.t(split ? '展开形态 · 左右双栏' : '普通形态');
-    },
-
     /**
      * 访问策略命中后的界面。
      *
@@ -2387,10 +2347,9 @@
     App.applySurfaceT();   // 全局透明度：首帧前把浓度钉在根节点，否则会先实一下再变
     App.applyCodeFont();   // 代码字号：首帧前把变量钉在根节点
     App.applyBackground(); // 自定义背景图：读 IndexedDB 是异步的，先发出去，图到了再铺
-    App.applyDeviceClass(); // 平板 / 折叠屏识别：首帧前定下 data-device
-    // 旋转屏幕 / 分屏 / 手势导航切换都会改变安全区，跟着重算
-    window.addEventListener('resize', function () { App.applySafeInsets(); App.applyDeviceClass(); });
-    window.addEventListener('orientationchange', function () { App.applySafeInsets(); App.applyDeviceClass(); });
+    // 旋转屏幕 / 手势导航切换都会改变安全区，跟着重算
+    window.addEventListener('resize', function () { App.applySafeInsets(); });
+    window.addEventListener('orientationchange', function () { App.applySafeInsets(); });
     /* 系统主题变化的监听。媒体查询这条只在浏览器/支持的 WebView 上有效，
        所以另外挂在 AppOnResume 上（见下）—— 从系统设置改完主题切回 App 时，
        Activity 会 resume，那时再对一次系统的权威值，保证跟随系统不跑偏。 */
@@ -2642,14 +2601,12 @@
            挂后台重进就会「某些图标错位」。纯幂等，不重载、不丢滚动位置。 */
         try { if (window.iconFill) window.iconFill(document); } catch (e) {}
         try { if (window.App && App.paintTabIndicator) App.paintTabIndicator(); } catch (e) {}
-        try { if (window.App && App.applyDeviceClass) App.applyDeviceClass(); } catch (e) {}
         try { if (window.App && App.applySafeInsets) App.applySafeInsets(); } catch (e) {}
         /* 部分 ROM 回前台时视口尚未稳定，延迟一帧再补一次 */
         setTimeout(function () {
           try { if (window.iconFill) window.iconFill(document); } catch (e) {}
           try { if (window.App && App.paintTabIndicator) App.paintTabIndicator(); } catch (e) {}
-          try { if (window.App && App.applyDeviceClass) App.applyDeviceClass(); } catch (e) {}
-          try { if (window.App && App.applySafeInsets) App.applySafeInsets(); } catch (e) {}
+            try { if (window.App && App.applySafeInsets) App.applySafeInsets(); } catch (e) {}
         }, 140);
       /* 安全区可能变了（横竖屏、导航方式切换、部分机型状态栏高度随设置变化），
          每次回前台都对一次。 */
@@ -2679,12 +2636,10 @@
   window.addEventListener('pageshow', function () {
     try { if (window.iconFill) window.iconFill(document); } catch (e) {}
     try { if (window.App && App.paintTabIndicator) App.paintTabIndicator(); } catch (e) {}
-    try { if (window.App && App.applyDeviceClass) App.applyDeviceClass(); } catch (e) {}
     try { if (window.App && App.applySafeInsets) App.applySafeInsets(); } catch (e) {}
     setTimeout(function () {
       try { if (window.App && App.paintTabIndicator) App.paintTabIndicator(); } catch (e) {}
-      try { if (window.App && App.applyDeviceClass) App.applyDeviceClass(); } catch (e) {}
-    }, 140);
+      }, 140);
   });
 
 

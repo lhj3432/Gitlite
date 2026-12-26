@@ -1386,24 +1386,6 @@ public class JsBridge {
         }
     }
 
-    /** v1.2.20 —— 设备尺寸明细，供设置页显示 / 排查适配问题。 */
-    @JavascriptInterface
-    public String deviceInfo() {
-        try {
-            android.content.res.Configuration c = activity.getResources().getConfiguration();
-            JSONObject o = new JSONObject();
-            o.put("smallestWidthDp", c.smallestScreenWidthDp);
-            o.put("screenWidthDp", c.screenWidthDp);
-            o.put("screenHeightDp", c.screenHeightDp);
-            o.put("densityDpi", activity.getResources().getDisplayMetrics().densityDpi);
-            o.put("tablet", c.smallestScreenWidthDp >= 600);
-            return o.toString();
-        } catch (Throwable t) {
-            Diag.caught(Diag.NATIVE, t);
-            return "{}";
-        }
-    }
-
     /* ---------------- 错误日志 ---------------- */
 
     /* ---------------- GitHub 通知的后台轮询 ---------------- */

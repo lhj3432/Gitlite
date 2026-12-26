@@ -2576,7 +2576,6 @@
           s.bgPhoto ? window.I18n.t('长按恢复默认') : window.I18n.t('默认'), 'bg') +
         setItem('typography', L('settings.codeFont'), (s.codeFont || 13) + 'px', 'font') +
         setItem('download', window.I18n.t('下载保存位置'), dlDirText(), 'dldir') +
-        setItem('device-desktop', window.I18n.t('当前形态'), window.App.deviceSummary(), 'device') +
         setItem('home', L('settings.startTab'), { home: L('settings.startTab.home'), explore: L('settings.startTab.explore'), search: L('settings.startTab.search'), profile: L('settings.startTab.profile') }[s.startTab], 'start') +
         /* 检测通知周期：有未读时顶栏才挂那颗铃铛，问多久问一次由这一项决定 */
         setItem('bell', window.I18n.t('检测通知周期'),
@@ -2653,13 +2652,6 @@
             { key: '17', label: window.I18n.t("特大（17px）"), icon: 'typography' }
           ], String(s.codeFont), function (v) { window.Store.set('codeFont', +v); if (window.App && window.App.applyCodeFont) window.App.applyCodeFont(); UI.toast(window.I18n.t("已调整")); window.Router.reload(); });
           if (k === 'dldir') return dlDirSheet();
-          if (k === 'device') {
-            var info = {};
-            try { if (window.NativeBridge && window.NativeBridge.deviceInfo) info = JSON.parse(window.NativeBridge.deviceInfo() || '{}') || {}; } catch (e) {
-    }
-            return UI.toast(window.I18n.t('设备识别：') + window.App.deviceSummary() +
-              (info.screenWidthDp ? '（' + info.screenWidthDp + '×' + info.screenHeightDp + 'dp）' : ''));
-          }
           if (k === 'start') UI.choose(L('settings.startTab'), [
             { key: 'home', label: L('settings.startTab.home'), icon: 'home' },
             { key: 'explore', label: L('settings.startTab.explore'), icon: 'telescope' },

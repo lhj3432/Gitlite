@@ -45,16 +45,18 @@
         <activity
             android:name=".MainActivity"
             android:exported="true"
-            android:resizeableActivity="true"
+            android:resizeableActivity="false"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard|navigation|uiMode|density|fontScale"
             android:launchMode="singleTask"
             android:windowSoftInputMode="adjustPan|stateHidden"
             android:screenOrientation="unspecified">
             <!--
-              方向 unspecified（原来是锁死 portrait）：平板横持 / 分屏 / 折叠屏展开时
-              跟随系统旋转。configChanges 已声明全部尺寸相关变化，转屏不会重建
-              Activity，WebView 状态（登录态、翻译开关、滚动位置）零丢失。
-              resizeableActivity 让系统在平板/折叠屏上允许自由窗口与分屏。
+              只做手机端：resizeableActivity=false 明确不参与分屏 / 自由窗口 /
+              折叠屏左右双栏，界面不再为宽屏留第二套布局（横屏仍跟随旋转）。
+              Android 16 起系统对「大屏」会忽略这条，但那套设备本来就不支持。
+
+              configChanges 已声明全部尺寸相关变化，转屏不重建 Activity，
+              WebView 状态（登录态、翻译开关、滚动位置）零丢失。
               windowSoftInputMode 保持 adjustPan：前端弹层用 visualViewport 变量
               （CSS 里的 vvh）自己扣键盘高度，页面本身不 resize，
               改 adjustResize 会双重扣减。

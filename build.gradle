@@ -1,9 +1,9 @@
 // 顶层构建脚本
 plugins {
-    /* AGP 8.6.1：compileSdk/targetSdk 35 的最低要求是 AGP 8.6.0，
-   8.1.x 编 35 只会给个警告然后按 34 的规则处理。Gradle 跟着抬到 8.7
-   （AGP 8.6 的最低 Gradle 版本），JDK 仍是 17。 */
-    id 'com.android.application' version '8.6.1' apply false
+    /* AGP 9.4.1：compileSdk/targetSdk 37（Android 17）要求 AGP 9.x，
+       Gradle 跟着抬到 9.9.2（AGP 9 的最低 Gradle 版本），JDK 仍是 17。
+       注意 AGP 9 删掉了 gradle.properties 里那四个老开关，见该文件注释。 */
+    id 'com.android.application' version '9.4.1' apply false
 }
 
 tasks.register('clean', Delete) {
