@@ -2360,6 +2360,100 @@
     });
   }
 
+  /* ---------------- 启动页可选去向 ---------------- */
+  /*
+    一张表驱动：设置页那张单选面板、设置行右侧的当前值、开机跳转，三处都读它。
+
+    以前只有底栏四个标签，值就是 'home' / 'explore' …，跳转靠 boot 里那张小 map；
+    现在多了「我的 → 查看合集」的八行和「首页 → 快捷地址」，再散着写必然出现
+    「面板里选得到、开机时不认」的错配 —— 所以合成一张表。
+
+    path 里的 `me:` 前缀表示「要用登录名才拼得出来」：`me:repos` → `/<login>?tab=repos`。
+    action 表示「不是一条路由，而是一个动作」：最近动态是面板，快捷地址是首页那枚按钮。
+  */
+  App.startTargets = function () {
+    var t = window.I18n.t;
+    return [
+      { key: 'home', icon: 'home', label: t('settings.startTab.home'), path: '/' },
+      { key: 'explore', icon: 'telescope', label: t('settings.startTab.explore'), path: '/explore' },
+      { key: 'search', icon: 'search', label: t('settings.startTab.search'), path: '/search' },
+      { key: 'profile', icon: 'person', label: t('settings.startTab.profile'), path: '/profile' },
+      '-',
+      /* 「我的 → 查看合集」面板里的每一行，顺序与那张面板一致 */
+      { key: 'repos', icon: 'repo', label: t('me.repos'), path: 'me:repos', needLogin: true },
+      { key: 'stars', icon: 'star', label: t('me.stars'), path: 'me:stars', needLogin: true },
+      { key: 'issues', icon: 'issue-opened', label: t('me.issues'), path: '/issues/mine', needLogin: true },
+      { key: 'prs', icon: 'git-pull-request', label: t('me.prs'), path: '/pulls/mine', needLogin: true },
+      { key: 'gists', icon: 'code-square', label: t('me.gists'), path: '/gists', needLogin: true },
+      { key: 'orgs', icon: 'organization', label: t('me.orgs'), path: 'me:orgs', needLogin: true },
+      { key: 'notifs', icon: 'bell', label: t('me.notifications'), path: '/notifications', needLogin: true },
+      { key: 'events', icon: 'pulse', label: t('最近动态'), action: 'events', needLogin: true },
+      '-',
+      /* 首页顶部那枚可自定义按钮（`home_shortcut`）：开机就按它分流打开 */
+      { key: 'hslink', icon: 'link-external', label: t('首页-快捷地址'), action: 'homeshortcut' }
+    ];
+  };
+
+  /* 老存档里的键 → 现在的键。'notifications' 是「通知」还挂在底栏那年的写法：
+     它对应的是同一个页面，直接把人的选择接过去，比一律回落首页更讲道理。 */
+  var START_ALIAS = { notifications: 'notifs' };
+
+  /** 按 key 取一项；不认识的值回落到首页 */
+  App.startTarget = function (key) {
+    key = START_ALIAS[key] || key;
+    var list = App.startTargets(), first = null;
+    for (var i = 0; i < list.length; i++) {
+      if (list[i] === '-') continue;
+      if (!first) first = list[i];
+      if (list[i].key === key) return list[i];
+    }
+    return first;
+  };
+
+  /** 当前登录名；没拿到 /user 时是空串 */
+  function meLogin() {
+    var u = window.Session && window.Session.user;
+    return (u && u.login) || '';
+  }
+
+  /** `me:repos` → `/<login>?tab=repos`；登录名还没到手时返回 null */
+  function startPath(t) {
+    if (!t || !t.path) return null;
+    if (t.path.indexOf('me:') !== 0) return t.path;
+    var login = meLogin();
+    return login ? '/' + login + '?tab=' + t.path.slice(3) : null;
+  }
+
+  /**
+   * 开机补跳。
+   *
+   * 两类去向不能在第一帧就判：
+   *   · `me:` 开头的那几条要用登录名拼路由，/user 有时还没回来；
+   *   · 「最近动态」是面板、要先落在「我的」页，「快捷地址」要等首页建好。
+   * 所以放到 render 之后再补，最多等 3 秒 —— 还是拿不到登录名就停在首页，
+   * 不做「跳到 #undefined」那种事。
+   */
+  function startDeferred(t) {
+    var tries = 0;
+    (function step() {
+      if (tries++ > 25) return;
+      if (t.action === 'events') {
+        var lg = meLogin();
+        if (!lg) { setTimeout(step, 120); return; }
+        if (String(location.hash).indexOf('#/profile') !== 0) window.Router.replace('/profile');
+        setTimeout(function () { try { if (window.RepoTools) window.RepoTools.events(lg); } catch (e) { } }, 420);
+        return;
+      }
+      if (t.action === 'homeshortcut') {
+        setTimeout(function () { try { if (window.HomeShortcut) window.HomeShortcut.open(); } catch (e) { } }, 420);
+        return;
+      }
+      var p = startPath(t);
+      if (!p) { setTimeout(step, 120); return; }
+      if (p !== '/') window.Router.replace(p);
+    })();
+  }
+
   /* ---------------- 启动 ---------------- */
   /**
    * 清掉历史版本遗留在 localStorage 里的明文令牌。
@@ -2408,15 +2502,26 @@
       document.getElementById('splash').remove();
       document.getElementById('app').hidden = false;
       var hash = location.hash;
+      var pendingStart = null;
       if (!hash || hash === '#' || hash === '#/') {
-        var startTab = window.Store.get('startTab') || 'home';
-        var map = { home: '/', explore: '/explore', search: '/search', profile: '/profile' };
-        /* map[startTab] 必须判一下：底栏删掉「通知」之后，老用户存着的
-           startTab='notifications' 已经不在表里，不判就会 replace 成 '#undefined'。 */
-        if (startTab !== 'home' && map[startTab] && window.Session.isLogin) location.replace('#' + map[startTab]);
-        else if (startTab !== 'home') location.replace('#/');
+        /* 启动页：App.startTargets() 那张表是唯一的一份，这里只做分流。
+           不认识的老值（比如底栏撤掉「通知」那年留下的 'notifications'）
+           由 startTarget() 回落成首页，不会拼出 '#undefined'。 */
+        var st = App.startTarget(window.Store.get('startTab') || 'home');
+        var sp = startPath(st);
+        if (window.Session.isLogin) {
+          if (st.action) {
+            pendingStart = st;                       // 面板 / 按钮类：render 之后再动
+            if (st.action === 'events') location.replace('#/profile');
+          } else if (sp && sp !== '/') {
+            location.replace('#' + sp);
+          } else if (st.path && st.path.indexOf('me:') === 0) {
+            pendingStart = st;                       // 登录名还没到手，补跳
+          }
+        }
       }
       Router.render();
+      if (pendingStart) startDeferred(pendingStart);
       /* 未读通知检测：按设置里的周期（默认 5 分钟）轮询一次未读数，
          有未读才在顶栏挂那颗铃铛。条目的读取仍在通知页自己做，
          这里只问「有几条」。 */

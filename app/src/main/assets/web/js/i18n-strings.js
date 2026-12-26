@@ -1198,6 +1198,7 @@
     "首页显示哪些项目": "Items on your home",
     "勾选要放在首页的项目，可多选": "Check the items you want on the home page.",
     "首页已更新": "Home updated",
+    "首页-快捷地址": "Home shortcut link",
     "首页项目已清空": "Home shortcuts cleared",
     "快捷列表": "Shortcuts",
     "正在读取 Star 列表…": "Loading your starred repos…",

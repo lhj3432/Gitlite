@@ -3573,6 +3573,15 @@
   }
   window.needLogin = needLogin;
 
+  /*
+    启动页可以直接指向这枚按钮（设置 → 启动页 → 「首页-快捷地址」）：
+    开机跳完首页就按它分流打开 —— 站内路由走 Router，附件走下载器，其余给内置浏览器。
+    分流规则只在 openShortcut() 里有一份，这里不复制。
+    挂 `window.HomeShortcut` 而不是 `App.xxx`：这个文件在 app.js **之前**加载，
+    那时 window.App 还不存在（挂在它身上会直接抛错，等于没挂）。
+  */
+  window.HomeShortcut = { open: function () { openShortcut(homeShortcut()); } };
+
   UI.errorBox = function (e) {
     /* 限流时给倒计时（UI.rateSpan 里那个 [data-rate] 由全局 ticker 每秒刷新），
        其余按 401 / 网络两类给话术。 */
