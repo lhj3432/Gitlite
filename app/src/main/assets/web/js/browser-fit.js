@@ -290,6 +290,10 @@
       mode = m === 'light' ? 'light' : 'dark';
       through = !!seeThrough;
       window.__glFitForced = apply(mode, through);
+      /* 首帧护栏（browser-firstpaint.js）把 body 藏起来了：这一趟上色完就放行，
+         用户看到的第一帧已经是适配过的配色。护栏不存在时这里是空操作。 */
+      window.__glFitDone = true;
+      try { if (window.__glReveal) window.__glReveal(); } catch (e) { }
       /* 懒加载 / 骨架屏：首屏之后才铺的内容再补一次 */
       setTimeout(function () { try { apply(mode, through); } catch (e) { } }, 600);
       if (window.__glFitForced) watch();

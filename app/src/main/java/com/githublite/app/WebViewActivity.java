@@ -60,6 +60,7 @@ public class WebViewActivity extends Activity {
     private static String fit;
     /** 新窗口链接脚本正文（同上） */
     private static String links;
+    private static String fpjs;      // 首帧护栏（browser-firstpaint.js）
     private TextView trBtn;
 
     /* ---------------- 页面基底 ---------------- */
@@ -322,30 +323,22 @@ public class WebViewActivity extends Activity {
         s.setMediaPlaybackRequiresUserGesture(false);
         CookieManager.getInstance().setAcceptThirdPartyCookies(webView, true);
         CookieManager.getInstance().setAcceptCookie(true);
-        /* 算法深色化跟着主题走，而不是恒关。
-           本页打开的是**别人的**页面：github.com 自己有深色皮肤（靠
-           prefers-color-scheme，见 attachBaseContext 里的 uiMode 覆盖），
-           对这类页面算法深色化不会重复反色 —— Chromium 只在页面没有深色
-           支持时才动它；而 raw 文件、纯文本、第三方说明页这类没写深色的，
-           就靠它强制反转成深色，不至于在深色主题下突然白一块。 */
+        /* 算法深色化关闭：配色已经由 browser-fit.js 逐元素接管。
+           两套一起开着是两份实现在抢同一个东西 —— 系统那套在绘制阶段整页反色
+           （品牌色、图片都会跟着变），而 fit 那套是逐元素贴主题色、保留品牌色；
+           两套叠在一起，谁后生效都说不清。实测它也压不住白底站点（页面自己写死的
+           白面照样是白的），所以这里只留 fit 一套。 */
         try {
-            s.setAlgorithmicDarkeningAllowed(Theme.isDark(this));
+            s.setAlgorithmicDarkeningAllowed(false);
         } catch (Throwable ignored) {
         }
 
-        /* 深色下这一层最容易闪：WebView 自己的默认底色是白的，页面第一帧还没
-           画上来时露的就是它。铺成页面底色后，加载过程是「深色 → 深色」。 */
-        final boolean dark = Theme.isDark(this);
-        /* 有背景图时两层都透明，否则壁纸被这两块不透明底色挡住、等于没设 */
-        if (backdrop != null) {
-            webView.setBackgroundColor(Color.TRANSPARENT);
-            if (wrap != null) wrap.setBackgroundColor(Color.TRANSPARENT);
-        } else {
-            webView.setBackgroundColor(dark ? Theme.PAGE_DARK : Theme.PAGE_LIGHT);
-            if (wrap != null) {
-                wrap.setBackgroundColor(dark ? Theme.PAGE_DARK : Theme.PAGE_LIGHT);
-            }
-        }
+        /* 闪白的第一个来源就是这一层：WebView 自己的默认底色是白的，页面第一帧
+           还没画上来时露的就是它。现在两层一律透明 —— 底下那层永远是根布局的
+           页面底色（设了背景图时是壁纸 + 蒙版），所以「加载中」看到的就是
+           「页面该有的底色」，不用再按有没有壁纸分两种画法。 */
+        webView.setBackgroundColor(Color.TRANSPARENT);
+        if (wrap != null) wrap.setBackgroundColor(Color.TRANSPARENT);
 
         webView.setWebChromeClient(new WebChromeClient() {
             @Override
@@ -432,6 +425,26 @@ public class WebViewActivity extends Activity {
             @Override
             public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
                 return onRendererGone(view);
+            }
+
+            /**
+             * 页面开始加载：把「首帧护栏」先塞进去（见 browser-firstpaint.js）。
+             *
+             * <p>必须在这一步 —— onPageFinished 太晚了，那时页面自己的白色第一帧
+             * 早就画出来、用户已经看见了。这里做两件事：html 底色钉成主题色并把
+             * body 藏起来；顺手把配色脚本也注入进去，让它在 DOMContentLoaded
+             * 就上色（而不是等到整页 load 完），上色完再放行 body。
+             */
+            @Override
+            public void onPageStarted(WebView view, String u, android.graphics.Bitmap favicon) {
+                guardFirstPaint(view);
+            }
+
+            /** 第一帧可以显示了：万一 onPageStarted 那次注入没赶上（重定向换了
+                文档），这里补一次；样式节点 id 固定，重复注入不叠加。 */
+            @Override
+            public void onPageCommitVisible(WebView view, String u) {
+                guardFirstPaint(view);
             }
 
             @Override
@@ -534,6 +547,43 @@ public class WebViewActivity extends Activity {
     private String linksScript() {
         if (links == null) links = readAsset("web/js/browser-links.js");
         return links;
+    }
+
+    /**
+     * 首帧护栏 + 提前上色。两段脚本一次注入：
+     *
+     *   ① browser-firstpaint.js：html 底色钉成主题色、body 藏起来、挂 3 秒兜底；
+     *   ② browser-fit.js + 一段引导：DOMContentLoaded 就调 __glFit（上色完由
+     *      fit 自己调 __glReveal 放行）—— 不等 onPageFinished 的整页 load。
+     *
+     * 引导里同时挂 load：DOMContentLoaded 被阻塞脚本卡住时，整份加载完照样上色。
+     * 两个脚本各自带哨兵（__glFpOn / __glFitV / __glBootFit），重复注入不叠加。
+     */
+    private void guardFirstPaint(WebView view) {
+        if (view == null) return;
+        final String mode = Theme.isDark(this) ? "dark" : "light";
+        final boolean seeThrough = backdrop != null;
+        String fp = firstPaintScript();
+        if (!fp.isEmpty()) {
+            view.evaluateJavascript(fp + ";try{window.__glFirstPaint('" + mode + "',"
+                    + seeThrough + ");}catch(e){}", null);
+        }
+        String fit = fitScript();
+        if (fit.isEmpty()) return;
+        String run = "try{window.__glFit('" + mode + "'," + seeThrough + ");}catch(e){}";
+        String boot = ";try{if(!window.__glBootFit){window.__glBootFit=1;"
+                + "var __glGo=function(){" + run + "};"
+                + "if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',__glGo);"
+                + "else __glGo();"
+                + "window.addEventListener('load',__glGo);}}catch(e){}";
+        view.evaluateJavascript(fit + boot, null);
+    }
+
+    /** assets 里那份首帧护栏脚本，只读一次 */
+    private String firstPaintScript() {
+        if (fpjs != null) return fpjs;
+        fpjs = readAsset("web/js/browser-firstpaint.js");
+        return fpjs;
     }
 
     /** assets 里那份配色适配脚本，只读一次 */
