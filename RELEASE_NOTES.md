@@ -25,7 +25,7 @@
 14 条路由冒烟 `ERRS=[]`，包内前端 31 文件 0 问题。
 
 包信息：`com.githublite.app` 1.3.4 / 1003004，APK 1 250 500 字节，SHA-256 `c3e90837…bcbd0`，
-源码包 ZIP_SIZE_PLACEHOLDER，SRC_SHA256 `4cce7bdc…772883`，签名证书未换可直接覆盖安装。
+源码包 7 484 949，SRC_SHA256 `4cce7bdc…772883`，签名证书未换可直接覆盖安装。
 
 ---
 
