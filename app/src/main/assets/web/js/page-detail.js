@@ -1273,7 +1273,7 @@
           (rel.author ? UI.avatar(rel.author.login, rel.author.avatar_url, 20, false, true) + '<span>' + U.esc(rel.author.login) + '</span>' : '') +
           window.I18n.t("<span>发布于 ") + U.date(rel.published_at) + '</span>' +
           '<span class="chip mono">' + window.icon('tag', 12) + U.esc(rel.tag_name) + '</span>' +
-          (rel.prerelease ? '<span class="chip">预览版</span>' : '') + '</div></div>' +
+          (rel.prerelease ? '<span class="chip">' + window.I18n.t('预览版') + '</span>' : '') + '</div></div>' +
           '<div class="card"><div class="md" style="padding:14px" id="rbody"></div></div>' +
           (rel.assets && rel.assets.length ? '<div class="section-title">' + window.icon('package', 14) + ' 附件（' + rel.assets.length + '）</div><div class="list">' +
             rel.assets.map(function (a) {

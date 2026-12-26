@@ -2492,7 +2492,7 @@
     return '<button class="list-row" data-go="/' + U.esc(r.full_name) + '">' +
       '<span class="row-main">' +
       '<span class="row-title">' + U.esc(r.full_name) +
-      (r.private ? ' <span class="chip" style="padding:0 6px">私有</span>' : '') +
+      (r.private ? ' <span class="chip" style="padding:0 6px">' + window.I18n.t('私有') + '</span>' : '') +
       /* fork 来的仓库标一下，否则跟自己建的混在一起分不清 */
       (r.fork ? ' <span class="chip" style="padding:0 6px">Fork</span>' : '') +
       '</span>' +

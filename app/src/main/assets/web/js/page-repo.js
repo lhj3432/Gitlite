@@ -160,7 +160,7 @@
       '<div class="repo-name">' + window.icon(repo.fork ? 'repo-forked' : 'repo', 16) +
       '<a class="owner" href="#/' + U.esc(parts[0]) + '">' + U.esc(parts[0]) + '</a>' +
       '<span class="slash">/</span><span class="name">' + U.esc(parts[1]) + '</span>' +
-      (repo.private ? '<span class="chip" style="padding:0 6px">私有</span>' : '') +
+      (repo.private ? '<span class="chip" style="padding:0 6px">' + window.I18n.t('私有') + '</span>' : '') +
       (repo.archived ? '<span class="chip" style="padding:0 6px">已归档</span>' : '') + '</div>' +
       (up ? '<div class="repo-forkline">' + window.icon('repo-forked', 13) +
         '<span>' + window.I18n.t('fork 自') + '</span>' +
@@ -3812,8 +3812,8 @@
         return '<button class="list-row" data-go="/' + U.esc(repo.full_name) + '/releases/' + U.esc(rel.tag_name) + '" data-i="' + i + '">' +
           '<span style="color:' + (rel.prerelease ? 'var(--attention)' : 'var(--success)') + ';margin-top:3px">' + window.icon('tag', 16) + '</span>' +
           '<span class="row-main"><span class="row-title">' + U.esc(rel.name || rel.tag_name) +
-          (rel.draft ? ' <span class="chip" style="padding:0 5px">草稿</span>' : '') + '</span>' +
-          '<span class="row-desc mono">' + U.esc(rel.tag_name) + (rel.prerelease ? ' · 预览版' : '') + '</span>' +
+          (rel.draft ? ' <span class="chip" style="padding:0 5px">' + window.I18n.t('草稿') + '</span>' : '') + '</span>' +
+          '<span class="row-desc mono">' + U.esc(rel.tag_name) + (rel.prerelease ? ' · ' + window.I18n.t('预览版') : '') + '</span>' +
           '<span class="row-meta"><span>' + U.esc((rel.author && rel.author.login) || '') + '</span><span>' + U.date(rel.published_at) + '</span>' +
           (assets.length ? '<span>' + window.icon('package', 12) + assets.length + window.I18n.t(" 个附件 · ") +
             U.num(assets.reduce(function (s, a) { return s + (a.download_count || 0); }, 0)) + window.I18n.t(" 次下载</span>") : '') +
@@ -6755,9 +6755,9 @@
       UI.input({ id: 'rd', placeholder: window.I18n.t("一句话描述这个仓库（可选）") }) + '</div>' +
       '<div class="field"><label>可见性</label>' +
       '<div class="newrepo-radio on" data-vis="public"><span class="dot"></span><span class="grow">' +
-      '<span class="rt">公开</span><span class="rd">任何人都可以看到这个仓库</span></span></div>' +
+      '<span class="rt">' + window.I18n.t('公开') + '</span><span class="rd">' + window.I18n.t('任何人都可以看到这个仓库') + '</span></span></div>' +
       '<div class="newrepo-radio" data-vis="private"><span class="dot"></span><span class="grow">' +
-      '<span class="rt">私有</span><span class="rd">只有你和你选择的人可以看到</span></span></div>' +
+      '<span class="rt">' + window.I18n.t('私有') + '</span><span class="rd">' + window.I18n.t('只有你和你选择的人可以看到') + '</span></span></div>' +
       '</div>' +
       '<div class="field"><label>初始化选项</label>' +
       '<label class="rowflex" style="gap:8px;padding:8px 0"><input type="checkbox" id="rreadme" checked style="width:16px;height:16px">' +
@@ -6792,9 +6792,9 @@
           attrs: 'spellcheck="false"' }) + '</div>' +
       '<div class="field"><label>可见性</label>' +
       '<div class="newrepo-radio on" data-vis="public"><span class="dot"></span><span class="grow">' +
-      '<span class="rt">公开</span><span class="rd">任何人都可以看到这个仓库</span></span></div>' +
+      '<span class="rt">' + window.I18n.t('公开') + '</span><span class="rd">' + window.I18n.t('任何人都可以看到这个仓库') + '</span></span></div>' +
       '<div class="newrepo-radio" data-vis="private"><span class="dot"></span><span class="grow">' +
-      '<span class="rt">私有</span><span class="rd">只有你和你选择的人可以看到</span></span></div>' +
+      '<span class="rt">' + window.I18n.t('私有') + '</span><span class="rd">' + window.I18n.t('只有你和你选择的人可以看到') + '</span></span></div>' +
       '</div>' +
       '<div class="card" style="padding:12px;margin-bottom:12px">' +
       '<div class="muted tiny">导入说明</div>' +

@@ -41,6 +41,10 @@
     pageCache: Object.create(null),
     cacheGet: function (k) { return this.pageCache[k]; },
     cacheSet: function (k, v) { this.pageCache[k] = v; },
+    /* 单独删一条：仓库页那套「先拿缓存铺骨架」的键是 'repo_<full>'，
+       改完名字 / 描述 / 归档状态后由 page-repo 调这里作废，
+       否则再进这一页先看到的还是旧标题。 */
+    cacheDel: function (k) { delete this.pageCache[k]; },
     clearPageCache: function () { this.pageCache = Object.create(null); },
 
     /* ------------------------------------------------------------------
@@ -1184,7 +1188,12 @@
 
     openChannelManager: function () {
       var NB = window.NativeBridge;
-      if (!NB || typeof NB.channelsJson !== 'function') return;
+      if (!NB || typeof NB.channelsJson !== 'function') {
+        /* 以前这里直接 return：点了没反应，看起来像按钮坏了。
+           缺这套桥（旧原生 / 网页预览）时明说一句。 */
+        UI.toast(window.I18n.t('当前版本不支持'));
+        return;
+      }
       var rows = [];
       try { rows = JSON.parse(NB.channelsJson() || '[]') || []; } catch (e) {
      }
@@ -2222,8 +2231,10 @@
       var map = { home: '/', explore: '/explore', search: '/search', profile: '/profile' };
       // 先落指示器再跳路由：否则要等页面渲染完才动，手感像是「点了没反应」
       App.setTab(name);
-      /* 「清除缓存条件」：这一下算一次；攒过阈值就地清一遍再走，清完归零 */
-      App.bumpTabClick();
+      /* 「清除缓存条件」：这一下算一次；攒过阈值就地清一遍再走，清完归零。
+         清的那一下要出声 —— 否则「清除缓存」右侧的数字忽然归零，人不知道
+         是清了还是没算上。 */
+      if (App.bumpTabClick()) UI.toast(window.I18n.t('已自动清理缓存'));
       Router.go(map[name]);
     };
   });
