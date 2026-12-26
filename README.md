@@ -3,21 +3,9 @@
 一个**轻量的 GitHub 安卓客户端**：能读代码、能改文件、能管议题和合并请求、能触发和查看 Actions、能下载 Release，
 界面干净、不装更新器、不做遥测、不塞应用商店那套东西。
 
-- **1.3.0** 是界面材质收官的版本：顶栏、底栏、页签栏、卡片、按钮、浮层全部走同一套
+- **[v1.31](https://github.com/lhj3432/Gitlite/releases/v1.3.1)** 是界面材质收官的版本：顶栏、底栏、页签栏、卡片、按钮、浮层全部走同一套
 玻璃与浮层规范，深浅两色共用一份令牌。
 - **[点此查看最新发布版本](https://github.com/lhj3432/Gitlite/releases/latest)**
-
----
-
-- 包名：`com.githublite.app`　应用名：**GitLite**
-- 版本：`1.3.1`（versionCode `1003001`）
-- 最低支持：Android 7.0（API 24）　编译/目标：API 34
-- 安装包：arm64-v8a（App 内无任何 `.so`，与架构无关，arm64 设备直接可装）
-- 界面：一套观感（Miuix / HyperOS），明暗跟随系统或手选
-
-
-> 本项目是 [Buwrt/githup](https://github.com/Buwrt/githup) v1.2.21 的定制分支。
-> 上游原始说明保留在 [`README-upstream.md`](README-upstream.md)，这里写的是**这一版实际能做什么**。
 
 ---
 
