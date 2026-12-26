@@ -22,7 +22,7 @@
   var STYLE_ID = 'gl-fit-style';
   var DARK = { bg: '#0D1117', fg: '#E6EDF3', link: '#58A6FF' };
   var LIGHT = { bg: '#FFFFFF', fg: '#1F2328', link: '#0969DA' };
-  var MAX_EL = 3000;          // 一页最多处理几个元素（更多交给 MutationObserver 补扫）
+  var CHUNK = 900;            // 一趟最多检查多少个元素：够快，剩下的分批在后台扫完
   var TAG = 'data-gl-fit';    // 改过的元素打标记：第二趟不再动它，免得越翻越偏
   var origLight = null;       // 页面**本来**是浅色还是深色（第一次上色前量，之后不再重算）
 
@@ -115,6 +115,38 @@
   /** 这个底色上该写什么颜色的字 */
   function textOn(bgLum) { return bgLum > 0.5 ? '#1F2328' : '#E6EDF3'; }
 
+  /**
+   * 渐变也算「底色」。
+   *
+   * `background-color:transparent` + `background-image:linear-gradient(#fafafe,#f0f0fc)`
+   * 是白底站页头最常见的写法（zm94.com/lite 顶部那条就是），只改背景色根本压不住 ——
+   * 渐变画在颜色**上面**。所以这里把渐变里的**中性色标**逐个换成主题档位，
+   * 保持渐变的方向与层次，只是把颜色换掉。
+   *
+   * 三条保护：
+   *   · 彩色色标一律不动（绿色按钮的渐变、品牌蓝的背景条，对比是页面自己配的）；
+   *   · alpha ≤ 0.05 的色标跳过（`transparent` 那头要保持透明，否则渐变会变成硬边）；
+   *   · 半透明色标保留 alpha（白纱压图片的情况不会被拍成实心色块）。
+   *
+   * @returns {string|null} 换过的渐变；一个色标都不用换时返回 null（调用方据此跳过）
+   */
+  function mapGradient(str, dark) {
+    var changed = false;
+    var out = str.replace(/rgba?\(([^)]+)\)/gi, function (all, body) {
+      var c = parse('rgb(' + body + ')');
+      if (!c || c.a <= 0.05) return all;
+      if (chromaOf(c) >= 0.08) return all;         // 彩色色标：保留
+      if (!wrongBg(c, dark)) return all;           // 这一档在当前主题里不算「反着来」
+      var m = parse(map(c, dark, true));
+      if (!m) return all;
+      changed = true;
+      return c.a < 0.95
+        ? 'rgba(' + m.r + ',' + m.g + ',' + m.b + ',' + c.a + ')'
+        : 'rgb(' + m.r + ',' + m.g + ',' + m.b + ')';
+    });
+    return changed ? out : null;
+  }
+
   /* 两套阈值：
      · 整页与主题反档 → 0.5，凡是反着来的都翻；
      · 整页与主题同档 → 只收拾「明显出格」的局部（深色页里一块纯白卡片、
@@ -150,15 +182,40 @@
    */
   var coloredFlip = true;
 
-  function recolor(dark) {
+  /**
+   * 逐元素重上色（一趟只扫 `budget` 个，剩下的交给 drain 分批扫完）。
+   *
+   * 为什么要分批：一页 5000+ 元素很常见（zm94.com/lite 有 5540 个），一次性
+   * 全扫要 100ms 以上，正好压在「第一帧该出现」的时候，用户看到的就是卡。
+   * 现在先扫**屏幕附近**的一批（首屏立刻正确），其余元素在后台一小段一小段补，
+   * 每段之间让出主线程。
+   *
+   * 看过的元素一律打 TAG（改没改都打）：不打的话下一趟又会重新算它，
+   * 预算就永远花在同一批「本来就对」的元素上，后面的永远轮不到。
+   *
+   * @param {number} budget  这一趟最多检查多少个元素
+   * @param {boolean} onScreenOnly  只处理视口附近的（首屏优先）
+   * @returns {{got:boolean, more:boolean}} 有没有真的改过、还有没有没扫到的
+   */
+  function recolor(dark, budget, onScreenOnly) {
     var els = document.querySelectorAll('body, body *');
-    var n = Math.min(els.length, MAX_EL);
-    var got = false;
+    var n = els.length;
+    var got = false, more = false, seen = 0;
+    var vh = window.innerHeight || 800;
     for (var i = 0; i < n; i++) {
       var el = els[i];
       var tag = el.tagName;
-      if (tag === 'BODY' || tag === 'HTML') continue;
-      if (SKIP.test(tag) || el.hasAttribute(TAG)) continue;
+      if (el.hasAttribute(TAG)) continue;
+      if (tag === 'BODY' || tag === 'HTML' || SKIP.test(tag)) {
+        el.setAttribute(TAG, '');          // 这些永远不用改，打标省掉以后的重复判断
+        continue;
+      }
+      if (onScreenOnly) {
+        var rb = el.getBoundingClientRect();
+        if (rb.top > vh * 2 || rb.bottom < -vh) { more = true; continue; }
+      }
+      if (seen >= budget) { more = true; break; }
+      seen++;
 
       var cs;
       try { cs = window.getComputedStyle(el); } catch (e) { continue; }
@@ -176,11 +233,11 @@
         set(el, 'background-color', newBg);
         touched = true;
       }
-      /* 浅色渐变铺满整块时只换背景色看不出来 —— 它压在底色上面。
-         只在「这块底色本来就要被翻」时才撤，避免把彩色 banner 拍平 */
-      if (newBg && dark && cs.backgroundImage && cs.backgroundImage !== 'none'
-              && /gradient/i.test(cs.backgroundImage)) {
-        set(el, 'background-image', 'none');
+      /* 渐变铺满整块时只换背景色看不出来 —— 它压在底色上面（见 mapGradient） */
+      var bi = cs.backgroundImage;
+      if (bi && bi !== 'none' && /gradient/i.test(bi)) {
+        var g = mapGradient(bi, dark);
+        if (g) { set(el, 'background-image', g); touched = true; }
       }
 
       var fg = parse(cs.color);
@@ -193,7 +250,8 @@
           set(el, 'color', themeLink);
           touched = true;
         }
-        if (touched) { el.setAttribute(TAG, ''); got = true; }
+        el.setAttribute(TAG, '');
+        if (touched) got = true;
         continue;
       }
       if (fg && !ownColoredBg) {
@@ -217,12 +275,29 @@
           touched = true;
         }
       }
-      if (touched) {
-        el.setAttribute(TAG, '');
-        got = true;
-      }
+      el.setAttribute(TAG, '');
+      if (touched) got = true;
     }
-    return got;
+    return { got: got, more: more };
+  }
+
+  /**
+   * 把没扫到的元素在后台补完：每 16ms 一段、一段 CHUNK 个，最多再花 4 秒。
+   *
+   * 4 秒是给自己上的闸 —— 无限滚动的页面（每滚一段就长出新 DOM）不能一直扫，
+   * 后续增量由 MutationObserver 接手。
+   */
+  var draining = 0;
+  function drain(dark) {
+    var token = ++draining;
+    var t0 = Date.now();
+    (function step() {
+      if (token !== draining) return;
+      if (Date.now() - t0 > 4000) return;
+      var r;
+      try { r = recolor(dark, CHUNK, false); } catch (e) { return; }
+      if (r.more) setTimeout(step, 16);
+    })();
   }
 
   /** 页面本来偏浅还是偏深：只看原生描过的底色（第一次调用时记录） */
@@ -265,22 +340,39 @@
       (document.head || document.documentElement).appendChild(st);
     }
     st.textContent = baseCss(dark, !!seeThrough);
-    return recolor(dark);
+    /* body 不在 recolor 的遍历范围里（它的底色由上面那张基础覆盖表管），
+       但它也可能用渐变当底色 —— 单独按同一套规则换一次 */
+    try {
+      var bEl = document.body;
+      if (bEl) {
+        var bbi = window.getComputedStyle(bEl).backgroundImage;
+        if (bbi && bbi !== 'none' && /gradient/i.test(bbi)) {
+          var bg2 = mapGradient(bbi, dark);
+          if (bg2) set(bEl, 'background-image', bg2);
+        }
+      }
+    } catch (e) { }
+    /* 首屏优先：屏幕附近的一批先处理（这一趟决定「放行」时长），
+       其余元素 drain 在后台补完 */
+    var first;
+    try { first = recolor(dark, CHUNK, true); } catch (e) { first = { got: false, more: true }; }
+    drain(dark);
+    return first.got;
   }
 
   var mode = 'dark', through = false, runs = 0, timer = null;
 
   function rerun() {
-    if (runs >= 6) return;                 // 无限滚动的页面别一直扫
+    if (runs >= 24) return;                // 无限滚动的页面别一直扫（24 趟 ≈ 十几秒）
     runs++;
-    recolor(mode === 'dark');
+    recolor(mode === 'dark', CHUNK, false);
   }
 
   function watch() {
     if (!window.MutationObserver || !document.body) return;
     var mo = new MutationObserver(function () {
       if (timer) clearTimeout(timer);
-      timer = setTimeout(rerun, 700);
+      timer = setTimeout(rerun, 300);
     });
     mo.observe(document.body, { childList: true, subtree: true });
   }
@@ -294,8 +386,12 @@
          用户看到的第一帧已经是适配过的配色。护栏不存在时这里是空操作。 */
       window.__glFitDone = true;
       try { if (window.__glReveal) window.__glReveal(); } catch (e) { }
-      /* 懒加载 / 骨架屏：首屏之后才铺的内容再补一次 */
+      /* 懒加载 / 骨架屏 / 站内 JS 建出来的浮层（底部导航、toast、弹出面板都是
+         页面跑起来以后才插进 DOM 的）：几个时间点各补一次，别等 MutationObserver
+         那 300ms 去抖和「最多 24 趟」的限制轮到自己。 */
       setTimeout(function () { try { apply(mode, through); } catch (e) { } }, 600);
+      setTimeout(function () { try { apply(mode, through); } catch (e) { } }, 1500);
+      setTimeout(function () { try { apply(mode, through); } catch (e) { } }, 3500);
       if (window.__glFitForced) watch();
     } catch (e) { }
   };
