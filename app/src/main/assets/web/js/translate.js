@@ -3378,6 +3378,41 @@
         return Promise.all(orderList().map(function (k) {
           return probe(k).then(function (ok) { return { engine: k, ok: ok, label: ENGINES[k].label }; });
         }));
+      },
+      /**
+       * 内置浏览器（WebViewActivity）的整页翻译：**只做「文字进、译文出」**。
+       *
+       * <p>那一页是第三方网页，装不下本文件这套 UI / 缓存 / DOM 逻辑；但
+       * 「用哪个引擎、怎么接力、失败换谁」必须只有一份实现 —— 所以它把纯文本
+       * 数组经原生转过来，这里按设置里的引擎顺序（planPool 已经把 isReady /
+       * 停用 / 冷却都算好）依次尝试，第一个对得上长度的结果原路交回。
+       *
+       * <p>逐条引擎（MyMemory）与整批引擎（DeepL API / 百度）在各自
+       * translate() 里已经按自己的契约处理，这里不关心。
+       *
+       * @param {string} batchId 批次号，原样带回，避免并发批次串味
+       * @param {string[]} texts 待翻文本
+       */
+      browserBatch: function (batchId, texts) {
+        function done(arr) {
+          try { window.NativeBridge.trBrowserResult(batchId, JSON.stringify(arr)); } catch (e) { }
+        }
+        if (!Array.isArray(texts) || !texts.length) { done([]); return; }
+        var names = [];
+        try { names = planPool(); } catch (e) { names = []; }
+        if (!names.length) { done(texts); return; }
+        (function next(i) {
+          if (i >= names.length) { done(texts); return; }
+          var eng = ENGINES[names[i]];
+          if (!eng || typeof eng.translate !== 'function') { next(i + 1); return; }
+          var p;
+          try { p = eng.translate(texts.slice(), {}); } catch (e) { next(i + 1); return; }
+          Promise.resolve(p).then(function (arr) {
+            /* 长度必须一一对应：错位比不翻更糟 */
+            if (!Array.isArray(arr) || arr.length !== texts.length) { next(i + 1); return; }
+            done(arr);
+          }, function () { next(i + 1); });
+        })(0);
       }
     };
   }

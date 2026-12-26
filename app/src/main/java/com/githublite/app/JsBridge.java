@@ -1526,6 +1526,85 @@ public class JsBridge {
         } catch (Throwable ignored) { }
     }
 
+    /* ---------------- 整页翻译（内置浏览器用） ---------------- */
+
+    /**
+     * 把内置浏览器收来的一批文本转给主界面的 translate.js。
+     *
+     * <p>引擎、Key、顺序、冷却、失败接力都只有那一份实现（`GhTranslator`），
+     * 这里只做搬运：文字从浏览器来 → 主界面算 → 结果原路回去
+     * （见 {@link #trBrowserResult}）。
+     */
+    void trBrowserBatch(final String batchId, final String textsJson) {
+        if (batchId == null || textsJson == null) return;
+        runJs("(function(){try{var t=window.GhTranslator;"
+                + "if(t&&t.browserBatch)t.browserBatch(" + JSONObject.quote(batchId) + ","
+                + textsJson + ");}catch(e){}})()");
+    }
+
+    /** translate.js 把译文交回来：转给正在打开的那一页内置浏览器 */
+    @JavascriptInterface
+    public void trBrowserResult(String batchId, String resultsJson) {
+        WebViewActivity page = WebViewActivity.current();
+        if (page != null) page.deliverTranslation(batchId, resultsJson);
+    }
+
+    /* ---------------- 背景图（内置浏览器要用） ---------------- */
+
+    /** 背景图在私有目录里的落点（用户设置，不是缓存，不进清缓存的范围） */
+    static java.io.File backdropFile(android.content.Context c) {
+        return new java.io.File(c.getFilesDir(), "backdrop.jpg");
+    }
+
+    /**
+     * 把设置页那张背景图存一份到原生。
+     *
+     * <p>为什么需要：背景图本体存在前端 IndexedDB 里（长边 1440 的 JPEG 的
+     * data URL），原生读不到；而内置浏览器是纯原生页面。用户选完图时前端把
+     * 同一个 data URL 递过来，这里落成文件，浏览器打开时拿它当页面基底
+     * ——「加载中 / 打不开」看到的是你自己的壁纸，而不是一片空白。
+     *
+     * <p>只在换图时写一次（前端用 bgSync 指纹判重），失败的都静默：
+     * 一张底图不值得为它弹错误框。
+     */
+    @JavascriptInterface
+    public void setBackdrop(String dataUrl) {
+        if (dataUrl == null) return;
+        int comma = dataUrl.indexOf(',');
+        if (comma < 0 || !dataUrl.startsWith("data:image/")) return;
+        final String b64 = dataUrl.substring(comma + 1);
+        pool.execute(() -> {
+            try {
+                byte[] raw = android.util.Base64.decode(b64, android.util.Base64.DEFAULT);
+                if (raw == null || raw.length == 0 || raw.length > 6 * 1024 * 1024) return;
+                java.io.File f = backdropFile(activity);
+                java.io.File tmp = new java.io.File(f.getPath() + ".tmp");
+                try (java.io.FileOutputStream out = new java.io.FileOutputStream(tmp)) {
+                    out.write(raw);
+                }
+                if (f.exists()) //noinspection ResultOfMethodCallIgnored
+                    f.delete();
+                //noinspection ResultOfMethodCallIgnored
+                tmp.renameTo(f);
+            } catch (Throwable t) {
+                Diag.caught(Diag.NATIVE, t);
+            }
+        });
+    }
+
+    /** 恢复默认背景：把落盘那份也删掉 */
+    @JavascriptInterface
+    public void clearBackdrop() {
+        pool.execute(() -> {
+            try {
+                java.io.File f = backdropFile(activity);
+                if (f.exists()) //noinspection ResultOfMethodCallIgnored
+                    f.delete();
+            } catch (Throwable ignored) {
+            }
+        });
+    }
+
     /* ---------------- 系统能力 ---------------- */
     @JavascriptInterface
     public void copy(String text) {

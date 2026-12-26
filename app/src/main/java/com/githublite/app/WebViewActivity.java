@@ -50,6 +50,21 @@ public class WebViewActivity extends Activity {
      * originUrl 存的是**没加前缀**的原始地址：换道重载后 currentUrl 会变成
      * 「前缀 + 地址」，再拿它生成候选就套娃了。 */
     private String originUrl;
+
+    /* ---------------- 整页翻译 ---------------- */
+    /** 正在打开的那一页（JsBridge 把译文送回来时要找它）。同时只可能有一个。 */
+    private static volatile WebViewActivity CURRENT;
+    /** 注入脚本的正文（assets 里读一次，之后复用） */
+    private static String injected;
+    private TextView trBtn;
+
+    /* ---------------- 页面基底 ---------------- */
+    /** 用户设置的背景图 + 主题蒙版；没有图就是 null（退回纯色） */
+    private android.graphics.drawable.Drawable backdrop;
+
+    static WebViewActivity current() {
+        return CURRENT;
+    }
     /** 候选链：直连 + 各条通道前缀，顺序即「先试谁」 */
     private java.util.List<String> chain;
     private int chainAt;
@@ -75,11 +90,16 @@ public class WebViewActivity extends Activity {
         /* 首帧之前先把窗口底色铺成页面底色：深色主题下这一层原来是
            AppTheme 的 windowBackground（values-night 里写的是纯白），
            冷启动会先闪一下白。 */
+        CURRENT = this;
         final int pageBg = Theme.pageBg(this);
         try {
             getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(pageBg));
         } catch (Throwable ignored) {
         }
+        /* 背景图（设置页那张）当页面基底：加载中 / 打不开时看到的是自己的壁纸。
+           图是前端落盘到原生那份（JsBridge.setBackdrop），这里只解码 + 蒙一层主题色
+           保证正文可读；没图就是原来的纯色。 */
+        backdrop = buildBackdrop();
 
 
         String url = getIntent().getStringExtra(EXTRA_URL);
@@ -100,7 +120,8 @@ public class WebViewActivity extends Activity {
         // ---- 顶部工具条 ----
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(pageBg);
+        if (backdrop != null) root.setBackground(backdrop);
+        else root.setBackgroundColor(pageBg);
 
         LinearLayout bar1 = new LinearLayout(this);
         bar1.setOrientation(LinearLayout.HORIZONTAL);
@@ -141,6 +162,17 @@ public class WebViewActivity extends Activity {
 
         bar1.addView(titles);
 
+        /* 整页翻译：点了把这一页的正文翻成设置里的目标语言，再点一次还原。
+           翻译本身在主界面那份 translate.js 里做（引擎/Key/顺序只有一份实现），
+           这里只负责收集正文、送回译文（见 assets/web/js/browser-translate.js）。 */
+        trBtn = new TextView(this);
+        trBtn.setText("译");
+        trBtn.setTextColor(Color.WHITE);
+        trBtn.setTextSize(14);
+        trBtn.setPadding(dp(12), dp(4), dp(4), dp(4));
+        trBtn.setOnClickListener(v -> toggleTranslate());
+        bar1.addView(trBtn);
+
         TextView external = new TextView(this);
         external.setText("↗");
         external.setTextColor(Color.WHITE);
@@ -170,10 +202,13 @@ public class WebViewActivity extends Activity {
         /* 整套配置收在 makeWebView() 里：渲染进程被回收之后要按同一套规格
          * 再做一个顶上去，写两遍必然某一边漏一样。 */
         webView = makeWebView();
+        webView.addJavascriptInterface(new TrBridge(), "GitLiteTr");
 
         wrap = new FrameLayout(this);
-        /* 崩溃重建时 makeWebView() 里会自己刷一遍，首次进来这里还没有它 */
-        wrap.setBackgroundColor(pageBg);
+        /* 崩溃重建时 makeWebView() 里会自己刷一遍，首次进来这里还没有它。
+           有背景图时让这一层透出去，壁纸由 root 上的基底负责画。 */
+        if (backdrop == null) wrap.setBackgroundColor(pageBg);
+        else wrap.setBackgroundColor(Color.TRANSPARENT);
         wrap.addView(webView, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         root.addView(wrap, new LinearLayout.LayoutParams(
@@ -266,9 +301,15 @@ public class WebViewActivity extends Activity {
         /* 深色下这一层最容易闪：WebView 自己的默认底色是白的，页面第一帧还没
            画上来时露的就是它。铺成页面底色后，加载过程是「深色 → 深色」。 */
         final boolean dark = Theme.isDark(this);
-        webView.setBackgroundColor(dark ? Theme.PAGE_DARK : Theme.PAGE_LIGHT);
-        if (wrap != null) {
-            wrap.setBackgroundColor(dark ? Theme.PAGE_DARK : Theme.PAGE_LIGHT);
+        /* 有背景图时两层都透明，否则壁纸被这两块不透明底色挡住、等于没设 */
+        if (backdrop != null) {
+            webView.setBackgroundColor(Color.TRANSPARENT);
+            if (wrap != null) wrap.setBackgroundColor(Color.TRANSPARENT);
+        } else {
+            webView.setBackgroundColor(dark ? Theme.PAGE_DARK : Theme.PAGE_LIGHT);
+            if (wrap != null) {
+                wrap.setBackgroundColor(dark ? Theme.PAGE_DARK : Theme.PAGE_LIGHT);
+            }
         }
 
         webView.setWebChromeClient(new WebChromeClient() {
@@ -363,6 +404,11 @@ public class WebViewActivity extends Activity {
                 if (urlView != null) urlView.setText(u);
                 // 记下来：崩溃重建时要回到当时正在看的那一页，而不是最初的地址
                 if (!TextUtils.isEmpty(u)) currentUrl = u;
+                /* 新的一页：注入整页翻译脚本，并把按钮复位成「译」。
+                   每个文档都要注入一次（站内跳转换了文档，上一份脚本就没了）。 */
+                if (trBtn != null) trBtn.setText("译");
+                String js = injectScript();
+                if (!js.isEmpty()) view.evaluateJavascript(js, null);
             }
         });
 
@@ -422,6 +468,99 @@ public class WebViewActivity extends Activity {
         return true;
     }
 
+    /* ================= 整页翻译 ================= */
+
+    /** assets 里那份注入脚本，只读一次 */
+    private String injectScript() {
+        if (injected != null) return injected;
+        try (java.io.InputStream in = getAssets().open("web/js/browser-translate.js")) {
+            java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+            byte[] buf = new byte[8192];
+            int n;
+            while ((n = in.read(buf)) > 0) bo.write(buf, 0, n);
+            injected = bo.toString("UTF-8");
+        } catch (Throwable t) {
+            injected = "";
+        }
+        return injected;
+    }
+
+    /** 「译 / 原」：一次翻整页，再点一次还原 */
+    private void toggleTranslate() {
+        if (webView == null) return;
+        String js = injectScript();
+        if (!js.isEmpty()) webView.evaluateJavascript(js, null);
+        webView.evaluateJavascript(
+                "(function(){try{if(window.__glTr)window.__glTr.toggle();}catch(e){}})()", null);
+    }
+
+    /** translate.js 算完的译文送到页面里落地（由 JsBridge.trBrowserResult 调） */
+    void deliverTranslation(String batchId, String resultsJson) {
+        if (webView == null || batchId == null) return;
+        final String js = "window.__glApply&&window.__glApply("
+                + org.json.JSONObject.quote(batchId) + ","
+                + (resultsJson == null || resultsJson.isEmpty() ? "[]" : resultsJson) + ")";
+        runOnUiThread(() -> {
+            if (webView != null) {
+                try { webView.evaluateJavascript(js, null); } catch (Throwable ignored) { }
+            }
+        });
+    }
+
+    /** 页面里的 GitLiteTr：请求翻译 / 上报状态 */
+    private final class TrBridge {
+        @android.webkit.JavascriptInterface
+        public void request(final String id, final String textsJson) {
+            JsBridge b = JsBridge.live();
+            if (b == null) return;          // 主界面没了：这一批就当失败，页面留原文
+            b.trBrowserBatch(id, textsJson);
+        }
+
+        @android.webkit.JavascriptInterface
+        public void state(final String st) {
+            runOnUiThread(() -> {
+                if (trBtn != null) trBtn.setText("on".equals(st) ? "原" : "译");
+            });
+        }
+    }
+
+    /* ================= 页面基底（背景图） ================= */
+
+    /**
+     * 把设置里的背景图铺成页面基底，上面压一层主题色蒙版。
+     *
+     * <p>为什么在这里而不是让 WebView 透明就完事：WebView 自己会画一块
+     * 不透明底色（`pageBg`），壁纸根本透不出来；所以有条件时把 WebView
+     * 与 wrap 都改成透明，由 root 上的这一层负责出图。
+     *
+     * <p>蒙版浓度按明暗各一档：太浓显得糊，太淡正文压不住。
+     */
+    private android.graphics.drawable.Drawable buildBackdrop() {
+        try {
+            java.io.File f = JsBridge.backdropFile(this);
+            if (f == null || !f.exists() || f.length() == 0) return null;
+            android.graphics.BitmapFactory.Options o = new android.graphics.BitmapFactory.Options();
+            o.inJustDecodeBounds = true;
+            android.graphics.BitmapFactory.decodeFile(f.getAbsolutePath(), o);
+            if (o.outWidth <= 0) return null;
+            int target = getResources().getDisplayMetrics().widthPixels;
+            int sample = 1;
+            while (o.outWidth / (sample * 2) >= target) sample *= 2;
+            o.inJustDecodeBounds = false;
+            o.inSampleSize = sample;
+            android.graphics.Bitmap bmp =
+                    android.graphics.BitmapFactory.decodeFile(f.getAbsolutePath(), o);
+            if (bmp == null) return null;
+            android.graphics.drawable.Drawable img =
+                    new android.graphics.drawable.BitmapDrawable(getResources(), bmp);
+            int scrim = Theme.isDark(this) ? 0xD90D1117 : 0xE6FFFFFF;
+            return new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{
+                    img, new android.graphics.drawable.ColorDrawable(scrim)});
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
     private int dp(int v) {
         return (int) (v * getResources().getDisplayMetrics().density + 0.5f);
     }
@@ -468,6 +607,7 @@ public class WebViewActivity extends Activity {
         }
         chain = null;
         originUrl = null;
+        if (CURRENT == this) CURRENT = null;
         super.onDestroy();
     }
 }

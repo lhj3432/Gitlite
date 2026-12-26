@@ -136,6 +136,13 @@
   深色分支（github.com 用自己的深色皮肤，不做二次反色），`-night` 资源同时生效；
   没写深色的页面（raw 文件、纯文本）由 `setAlgorithmicDarkeningAllowed(true)` 强制反转。
   深色下窗口 / 容器 / WebView 三层底色都先铺 `#0D1117`，加载过程不再闪白。
+- **背景图铺进内置浏览器**：设置里那张图由前端 `App.syncBackdrop()` 同步给原生（指纹判重），
+  落到 `filesDir/backdrop.jpg`；内置浏览器按屏宽采样解码 + 一层主题蒙版铺成页面基底，
+  加载中 / 打不开时看到的是自己的壁纸，不是一块纯色。清背景时删文件、回到纯色。
+- **内置浏览器顶栏「译」**：一键翻整页正文，再点一次「原」还原。收集与落地在注入脚本
+  `assets/web/js/browser-translate.js` 里做（只改文本节点，跳过代码块、可编辑区、URL、SHA、路径），
+  引擎选择与失败接力仍走 `translate.js`（`GhTranslator.browserBatch`）—— 设置里的引擎顺序、
+  Key、停用状态都直接生效，不另起一套。
 - **通知权限补上申请**：`POST_NOTIFICATIONS` 之前只声明、只检查，全工程唯一一处
   `requestPermissions()` 还是选图用的 —— Android 13+ 全新安装后它恒为拒，后台轮询抓到新通知也发不出去。
   现在登录后（周期 > 0）与设置页把周期改成 > 0 时各申请一次，且**整个安装只弹一次**。

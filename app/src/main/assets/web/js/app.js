@@ -134,7 +134,27 @@
         if (!v || typeof v !== 'string') return App.clearBackground();
         root.style.setProperty('--bg-image', 'url("' + v + '")');
         root.setAttribute('data-bg', 'photo');
+        App.syncBackdrop(v);
       }).catch(function () { });
+    },
+
+    /**
+     * 把背景图同步一份到原生（内置浏览器的页面基底用）。
+     *
+     * 图本体只在 IndexedDB 里，原生读不到；内置浏览器是纯原生页面，
+     * 所以要把同一个 data URL 递给原生落成文件。用 bgSync 指纹判重 ——
+     * 每次启动都重写一遍几百 KB 不值当。
+     */
+    syncBackdrop: function (dataUrl) {
+      try {
+        if (!dataUrl || typeof dataUrl !== 'string') return;
+        var stamp = dataUrl.length + ':' + dataUrl.slice(-24);
+        if (window.Store.get('bgSync') === stamp) return;
+        var nb = window.NativeBridge;
+        if (!nb || typeof nb.setBackdrop !== 'function') return;
+        nb.setBackdrop(dataUrl);
+        window.Store.set('bgSync', stamp);
+      } catch (e) { }
     },
 
     /**
@@ -178,6 +198,12 @@
     /** 恢复默认背景：抹掉图、关开关位、撤掉根节点上的属性 */
     clearBackground: function () {
       window.Store.set('bgPhoto', false);
+      try {
+        if (window.NativeBridge && window.NativeBridge.clearBackdrop) {
+          window.NativeBridge.clearBackdrop();
+        }
+        window.Store.set('bgSync', '');
+      } catch (e) { }
       document.documentElement.removeAttribute('data-bg');
       document.documentElement.style.removeProperty('--bg-image');
       return bgTx('readwrite', function (s) { return s['delete']('img'); })

@@ -1,3 +1,53 @@
+# GitLite v1.3.25（内置浏览器：背景图当页面基底、顶栏一键整页翻译）
+
+> 设置里设过背景图，主界面铺得出来，点开内置浏览器又是纯色 —— 那页是原生画的，读不到前端的图。
+> 这版把同一张图同步到原生落成文件，当页面基底；再给顶栏加一枚「译」，把整页正文交给应用自己的
+> 翻译引擎（Key、顺序、接力只有一份实现）。版本 1.3.25 / 1003025。
+
+## 一、背景图落到内置浏览器的页面基底
+
+| 环节 | 做法 |
+| --- | --- |
+| 前端 | `App.applyBackground()` 拿到 data URL 后调 `App.syncBackdrop()`：`bgSync` 指纹（长度 + 末 24 字符）判重，只在换图后写一次 |
+| 桥 | `NativeBridge.setBackdrop(dataUrl)` → `JsBridge` 剥 `data:image/` 前缀、Base64 解码，写 `filesDir/backdrop.jpg`（先 `.tmp` 再 rename；>6MB 丢弃；跑在网络池线程） |
+| 原生 | `WebViewActivity.buildBackdrop()` 按屏宽二分之一采样解码，上面压一层主题蒙版（深色 `D90D1117`、浅色 `E6FFFFFF`），铺在 `root` 上 |
+| 透出 | 有图时 `wrap` 与 WebView 两层都改 `TRANSPARENT` —— 否则 WebView 自己那块不透明底色会把壁纸挡回去 |
+
+清背景（长按「设背景图」）时前端调 `clearBackdrop()` 删文件，下次进浏览器回到纯色。
+蒙版浓度是为了正文可读：太浓看不出图，太淡黑字压不住。
+
+## 二、顶栏「译」：整页翻译
+
+那一页是第三方网页，装不下应用里那套翻译 UI，但「用哪个引擎、Key 在哪、失败换谁」不能写第二份。
+所以分成两半：
+
+```
+页面（注入脚本）                 主界面（translate.js）
+收集文本节点 ──GitLiteTr.request──► GhTranslator.browserBatch
+   ▲                                    │ planPool() 顺序，逐个试
+   └────── __glApply ◄─trBrowserResult──┘ 第一个长度对得上的结果
+```
+
+- **收集**：`TreeWalker` 取文本节点，跳过 `SCRIPT/STYLE/NOSCRIPT/PRE/CODE/KBD/SAMP/TEXTAREA/INPUT/SELECT/OPTION/SVG/CANVAS/IFRAME`
+  与可编辑区，以及纯数字符号、URL、邮箱、SHA、文件路径；一页上限 800 段，按 40 段 / 4000 字符切批
+- **落地**：只改 `nodeValue`，保留原前后空白，不动 DOM 结构 —— 链接、加粗、折叠、点击都不受影响
+- **切换**：按钮「译」→ 翻；完事变「原」→ 点回原文（逐节点还原）。换页自动复位
+- **失败**：30 秒没回话、引擎全不可用、或返回条数不对，这一批就保持原文，不留半句译文
+
+## 三、验证
+
+| 项 | 结果 |
+| --- | --- |
+| `assembleRelease` | BUILD SUCCESSFUL |
+| 包内前端 | 核对 31 个文件，0 个问题 |
+| 注入脚本单测（puppeteer） | 代码块 / textarea / script / 可编辑区未动；URL、邮箱、SHA、纯数字、路径均未送翻；前后空白保留；再点一次 `innerText` 与翻前逐字节一致；按钮状态 `off → on → off` |
+| 真实页面（github.com 仓库页 412dp） | 769 个文本节点 → 19 批 / 15 615 字符；注入 2ms；标题与简介整段译出 |
+| 包信息 | 944 398 字节；`versionCode 1003025` / `1.3.25`；`sdkVersion 35` / `targetSdk 37` / `compileSdk 37`；权限 8 条 |
+| 签名 | 证书 SHA-256 `d824a1d4…1dd88`，可直接覆盖安装 |
+
+已知取舍：按文本节点翻，一句话被行内 `<b>` / `<a>` 切开时会分成几句分别译（换来的是链接与加粗原样保留）。
+本机没有 adb 设备，背景基底与按钮只能靠代码路径与注入脚本的无头实测核对。
+
 # GitLite v1.3.24（内置浏览器：直连优先、自动换道、下载接应用下载器、关闭即清）
 
 > 内置浏览器这一路原来是「一次性页面」：网络只有直连一条、网页里点下载没有反应、
