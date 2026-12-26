@@ -124,6 +124,9 @@
   `.editor`（高亮层出字与行号，上面透明字的 textarea），折行、横向滚动都跟着走
 - **手动触发工作流的面板**：工作流列表并回全局 `.list-row` 规矩 —— 行尾箭头包进
   `.row-acts`（垂直居中）、路径 13px、说明文字走 i18n，弹层按内容长而不是铺满一屏
+- **targetSdk 35（Android 15）**：compileSdk/targetSdk 一起抬到 35，AGP 8.1.4→8.6.1、Gradle 8.2→8.7。
+  主界面本来就是全屏画 + 前端按 insets 留白，视觉不变；应用内浏览器原本靠窗口默认留白躲系统栏，
+  现在自己补 `systemBars | displayCutout` 四边内边距。**不再往上抬 36**：36 起 `onBackPressed()` 不再被调用。
 - **翻译 Key 验证通过才保存**：DeepL Key 与百度「APP ID + 密钥」填完先发一条探针请求，
   通过才写进偏好、重建引擎池；失败只提示「未保存」，存档一个字段都不动（留空仍是直接清空）。
 - **新增通道不预填协议头**：地址框新建时为空，没有 `://` 时保存阶段自动补 `https://` 再校验。
@@ -274,7 +277,7 @@
 
 ## 四、构建
 
-需要 JDK 17、Android SDK（build-tools 34.0.0、platform android-34）、Gradle 8.2。
+需要 JDK 17、Android SDK（build-tools 34.0.0、platform android-35）、Gradle 8.7、AGP 8.6.1。
 
 ```bash
 # 1) 重算包内源码指纹（会写回 app/src/main/assets/web/js/api.js 的 SRC_SHA256）

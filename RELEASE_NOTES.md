@@ -1,3 +1,60 @@
+# GitLite v1.3.17（targetSdk 34 → 35：升到 Android 15 行为档）
+
+> 应用信息里显示 `api34-a14`，也就是 targetSdk 34。这次抬到 35（Android 15），
+> 只抬一档、不动 36 —— 36 起系统不再调用 `onBackPressed()`，本应用的应用内返回会直接失效。
+> 版本号 1.3.17 / versionCode 1003017。
+
+## 一、抬 target 是三个数字一起抬
+
+targetSdk 不能单独改：compileSdk 必须 ≥ targetSdk，而 compileSdk 35 又要求 AGP ≥ 8.6.0、
+AGP 8.6 又要求 Gradle ≥ 8.7。
+
+| 项 | 改前 | 改后 |
+| --- | --- | --- |
+| compileSdk / targetSdk | 34 / 34 | **35 / 35** |
+| AGP | 8.1.4 | **8.6.1** |
+| Gradle | 8.2 | **8.7** |
+| JDK | 17 | 17（不变） |
+| build-tools | 34.0.0 | 34.0.0（AGP 8.6 的下限仍是它，没必要多下一份） |
+| SDK 平台 | 只有 android-34 | 补装 `platforms;android-35` |
+
+## 二、35 带来的实际变化，与这次的处理
+
+targetSdk 35 对这类「纯 WebView 壳」只有一条硬变化：**非浮窗窗口强制 edge-to-edge** ——
+状态栏、手势导航条一律透明，内容铺到栏底下，`windowOptOutEdgeToEdgeEnforcement` 只给 35 留了个临时豁免。
+这条对两个 Activity 的处理不一样：
+
+| 页面 | 改前行为 | 35 之后 | 处理 |
+| --- | --- | --- | --- |
+| `MainActivity`（主界面） | 早就 `SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN` 全屏画，状态栏透明、insets 由 `JsBridge` 量给前端 `--safe-t/--safe-b` | 完全一样（本来就 edge-to-edge） | 不动 |
+| `WebViewActivity`（应用内浏览器） | 没有 fullscreen 标志，靠窗口默认留白躲开系统栏 | 被强制铺满 → 深色顶栏被状态栏压住、网页底部被导航条盖住 | **新增 insets 补偿**：给 root 装 `setOnApplyWindowInsetsListener`，把 `systemBars | displayCutout` 的四边作为内边距（值没变就不 setPadding，避免派发环）。回到 34 时窗口自动躲栏的样子 |
+
+另外两条 35 的规则本应用天然满足，不用改：非浮窗 `layoutInDisplayCutoutMode` 默认变 `ALWAYS`
+（`MainActivity` 早就显式写 `SHORT_EDGES`，行为沿用旧的）；16 KB 页大小与前台服务类型（包里没有任何
+`.so`、也没有前台服务）。`setNavigationBarColor` 在 35 被废弃，但三键导航下仍生效 ——
+`JsBridge` 那句底部实色只影响三键，手势导航本来就走前端留白。
+
+## 三、为什么停在 35，不上 36
+
+targetSdk 36 起：**预测性返回默认开启，`onBackPressed()` 不再被调用、`KEYCODE_BACK` 不再分发**。
+本应用的应用内返回（`MainActivity.onBackPressed` 先退 WebView 历史再关弹层、`WebViewActivity.onBackPressed`）
+全部吊在这上面，升 36 等于一次装到 Android 16 机器上就没有返回。要上 36 得先把这些迁到
+`OnBackInvokedDispatcher`（或在清单里写 `enableOnBackInvokedCallback="false"` 临时豁免），
+那是另一个改动，这版不掺。
+
+## 四、验证
+
+| 项 | 结果 |
+| --- | --- |
+| `aapt dump badging` | `sdkVersion:'24'` `targetSdkVersion:'35'` `compileSdkVersion='35'` |
+| 权限清单 | 与 1.3.16 逐条 diff，**无差异**（没有因 AGP 升级多出注入权限） |
+| 签名 | 证书 SHA-256 仍是 `d824a1d4…1dd88`，可直接覆盖安装 |
+| 包内前端 | 核对 31 个文件，0 个有问题 |
+| 前端回归 | 14 条路由冒烟 `ERRS[0]` / `NODES 37` |
+
+包信息：`com.githublite.app` 1.3.17 / 1003017，APK 1 259 097 字节，SHA-256 `7c09a01a…a66f`，
+源码包 ZIP_SIZE_PLACEHOLDER，SRC_SHA256 `f177390b…9a38`。
+
 # GitLite v1.3.16（Key 先验后存；新增通道不预填 https://；工作流面板浓度审计）
 
 > 填了错的 Key 也被存下来，下次启动照样拿它去请求 —— 验证失败应该什么都不留。

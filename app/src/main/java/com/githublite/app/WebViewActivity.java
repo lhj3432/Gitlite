@@ -133,6 +133,37 @@ public class WebViewActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
         setContentView(root);
+
+        /* targetSdk 35 起，非浮窗窗口默认被强制 edge-to-edge：不写任何 fullscreen
+           标志，内容也会铺到状态栏与导航栏底下。MainActivity 本来就是全屏画、
+           由前端按 insets 留白，所以那边视觉不变；本页是纯原生（一条深色顶栏 +
+           WebView），没有那套补偿，铺上去会变成「顶栏被状态栏压住、网页底部被
+           导航条盖住」。这里把系统栏高度补成 root 的内边距，回到 targetSdk 34
+           时窗口自动躲开系统栏的样子。状态栏区域露出的是 root 的白底，配主题里的
+           windowLightStatusBar=true（深色图标），可读性同旧版。 */
+        root.setOnApplyWindowInsetsListener((v, ins) -> {
+            int l, t, r, b;
+            if (Build.VERSION.SDK_INT >= 30) {
+                android.graphics.Insets sb = ins.getInsets(
+                        android.view.WindowInsets.Type.systemBars()
+                                | android.view.WindowInsets.Type.displayCutout());
+                l = sb.left; t = sb.top; r = sb.right; b = sb.bottom;
+            } else {
+                l = ins.getSystemWindowInsetLeft();
+                t = ins.getSystemWindowInsetTop();
+                r = ins.getSystemWindowInsetRight();
+                b = ins.getSystemWindowInsetBottom();
+            }
+            /* 值没变就别再 setPadding：否则会触发一次重新布局，insets 再派发一次，
+               容易打成一个来回震荡的环。 */
+            if (v.getPaddingLeft() != l || v.getPaddingTop() != t
+                    || v.getPaddingRight() != r || v.getPaddingBottom() != b) {
+                v.setPadding(l, t, r, b);
+            }
+            return ins;
+        });
+        root.requestApplyInsets();
+
         currentUrl = url;
         webView.loadUrl(url);
     }
