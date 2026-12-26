@@ -142,18 +142,10 @@ public class WebViewActivity extends Activity {
            时窗口自动躲开系统栏的样子。状态栏区域露出的是 root 的白底，配主题里的
            windowLightStatusBar=true（深色图标），可读性同旧版。 */
         root.setOnApplyWindowInsetsListener((v, ins) -> {
-            int l, t, r, b;
-            if (Build.VERSION.SDK_INT >= 30) {
-                android.graphics.Insets sb = ins.getInsets(
-                        android.view.WindowInsets.Type.systemBars()
-                                | android.view.WindowInsets.Type.displayCutout());
-                l = sb.left; t = sb.top; r = sb.right; b = sb.bottom;
-            } else {
-                l = ins.getSystemWindowInsetLeft();
-                t = ins.getSystemWindowInsetTop();
-                r = ins.getSystemWindowInsetRight();
-                b = ins.getSystemWindowInsetBottom();
-            }
+            android.graphics.Insets sb = ins.getInsets(
+                    android.view.WindowInsets.Type.systemBars()
+                            | android.view.WindowInsets.Type.displayCutout());
+            int l = sb.left, t = sb.top, r = sb.right, b = sb.bottom;
             /* 值没变就别再 setPadding：否则会触发一次重新布局，insets 再派发一次，
                容易打成一个来回震荡的环。 */
             if (v.getPaddingLeft() != l || v.getPaddingTop() != t
@@ -183,19 +175,13 @@ public class WebViewActivity extends Activity {
         s.setCacheMode(WebSettings.LOAD_DEFAULT);
         s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         s.setMediaPlaybackRequiresUserGesture(false);
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-            CookieManager.getInstance().setAcceptThirdPartyCookies(webView, true);
-        }
+        CookieManager.getInstance().setAcceptThirdPartyCookies(webView, true);
         CookieManager.getInstance().setAcceptCookie(true);
         /* 同 MainActivity：关掉 WebView 的算法深色化。
            这里的页面是我们自己排版的（README / issue 等），深色由 CSS 自己管，
            让 WebView 再反色一次只会把配色弄乱。 */
         try {
-            if (Build.VERSION.SDK_INT >= 33) {
-                s.setAlgorithmicDarkeningAllowed(false);
-            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                s.setForceDark(WebSettings.FORCE_DARK_OFF);
-            }
+            s.setAlgorithmicDarkeningAllowed(false);
         } catch (Throwable ignored) {
         }
 

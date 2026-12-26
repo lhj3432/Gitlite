@@ -103,13 +103,9 @@ public class MainActivity extends Activity {
          * 「加载特别慢」有一部分就出在这儿。 */
         Http.warmUp();
 
-        getWindow().getDecorView().setSystemUiVisibility(
-                View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            WindowManager.LayoutParams lp = getWindow().getAttributes();
-            lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
-            getWindow().setAttributes(lp);
-        }
+        /* minSdk 35 起不再需要在这里铺全屏：Android 15+ 对所有窗口强制 edge-to-edge，
+           `LAYOUT_FULLSCREEN` 那组标志（连同只在 P 上设一次的刘海模式）已经是空操作，
+           刘海区改用 35 的默认值 LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS。 */
 
         if (contentRoot == null) {
             contentRoot = new FrameLayout(this);
@@ -583,9 +579,7 @@ public class MainActivity extends Activity {
         s.setJavaScriptCanOpenWindowsAutomatically(true);
         s.setSupportMultipleWindows(false);
         s.setDefaultTextEncodingName("UTF-8");
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            s.setSafeBrowsingEnabled(false);
-        }
+        s.setSafeBrowsingEnabled(false);
         /* 关掉 WebView 的「算法深色化」。
            这个开关是真机反馈「系统跟随的是浅色，底栏却渲染成深色」的根因：
            WebView 会在系统处于深色时，把整个页面**自动反色**（不是读我们的 CSS，
@@ -594,13 +588,9 @@ public class MainActivity extends Activity {
            前端本身就是「自己管深色」的：applyTheme() 会按系统深浅给
            <html data-theme> 赋值，深浅两套变量都是手写的。
            所以正确做法是让 WebView 别插手，完全交给 CSS。
-           33 起用 setAlgorithmicDarkeningAllowed，更早的版本用 setForceDark。 */
+           minSdk 35 起只有 setAlgorithmicDarkeningAllowed（33+）这一条路。 */
         try {
-            if (Build.VERSION.SDK_INT >= 33) {
-                s.setAlgorithmicDarkeningAllowed(false);
-            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                s.setForceDark(WebSettings.FORCE_DARK_OFF);
-            }
+            s.setAlgorithmicDarkeningAllowed(false);
         } catch (Throwable ignored) {
         }
     }

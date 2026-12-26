@@ -366,9 +366,4 @@ final class FilePick {
         if (bytes < 1024 * 1024) return String.format(Locale.US, "%.1f KB", bytes / 1024.0);
         return String.format(Locale.US, "%.1f MB", bytes / (1024.0 * 1024.0));
     }
-
-    /** 版本 >= 33 时不再需要 READ_EXTERNAL_STORAGE（改用分区媒体权限），此处仅作兼容判断。 */
-    static boolean needsLegacyPermission() {
-        return Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU;
-    }
 }

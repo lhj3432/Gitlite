@@ -491,13 +491,12 @@ public class JsBridge {
      *   但它是文件浏览器语义，对普通用户太绕。
      *
      * 为什么之前会看到「此应用只能访问您选择的照片 / 无照片或视频」：
-     *   那是 Android 13+ 的系统「照片选择器」。它按【授权范围】显示内容 ——
+     *   那是系统的「照片选择器」。它按【授权范围】显示内容 ——
      *   应用一个媒体权限都没被授予时，它就只剩那句提示。
-     *   现在选之前先申请权限（READ_MEDIA_IMAGES / READ_MEDIA_VIDEO，
-     *   旧系统是 READ_EXTERNAL_STORAGE），并且：
-     *     · Android 14+ 额外申请 READ_MEDIA_VISUAL_USER_SELECTED ——
-     *       这是「只选部分照片」权限，用户就算点了「仅允许选中的照片」，
-     *       相册里也能看到内容，而不是空白
+     *   现在选之前先申请权限（READ_MEDIA_IMAGES / READ_MEDIA_VIDEO），并且：
+     *     · 一并申请 READ_MEDIA_VISUAL_USER_SELECTED —— 这是「只选部分照片」
+     *       权限，用户就算点了「仅允许选中的照片」，相册里也能看到内容，
+     *       而不是空白
      *     · 被拒绝也照样打开选择器（不拦、不报错），最多是内容少一些
      */
     @JavascriptInterface
@@ -553,13 +552,11 @@ public class JsBridge {
     /**
      * 打开系统相册（图片 / 视频）。
      *
-     * 三级降级，按系统版本挑最新的可用方式：
-     *   1. Android 13+：ACTION_PICK_IMAGES —— 系统照片选择器，就是相册那个界面。
-     *      传 MediaStore.getPickImagesMaxLimit() 允许一次多选。
-     *   2. Android 7~12：MediaStore.ACTION_PICK_IMAGES 不存在，用
-     *      ACTION_PICK + MediaStore 的 images/video 集合 —— 同样是相册界面。
-     *      图片+视频同时要时用 Intent.ACTION_PICK 配 EXTRA_MIME_TYPES。
-     *   3. 都没有（极少见）：退回文件浏览器，至少能用。
+     * 两级降级（minSdk 35，PICK_IMAGES 一定有）：
+     *   1. ACTION_PICK_IMAGES —— 系统照片选择器，就是相册那个界面，
+     *      传 PICK_IMAGES_MAX 允许一次多选。
+     *   2. 个别 ROM 把这个 action 拦掉时，退回 ACTION_PICK + MediaStore 的
+     *      images/video 集合 —— 同样是相册界面。
      *
      * 拿到的是带读权限的 content:// URI，经 FilePick.query 读取元信息后
      * 交给前端上传，和文件浏览器路径完全一致。
@@ -581,24 +578,22 @@ public class JsBridge {
         //    ACTION_PICK + MediaStore.Files，而部分定制系统（如部分一加/OPPO）
         //    把它渲染成文件浏览器，于是用户要「去文件夹里翻视频」。
         //    现在两者都要时不设 type，让系统相册同时列出图片和视频。
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            try {
-                Intent i = new Intent("android.provider.action.PICK_IMAGES");
-                if (wantImage && !wantVideo) {
-                    i.setType("image/*");     // 只要图片
-                } else if (wantVideo && !wantImage) {
-                    i.setType("video/*");     // 只要视频
-                }
-                // 两者都要：不 setType —— 相册同时显示照片和视频
-                try { i.putExtra("android.provider.extra.PICK_IMAGES_MAX", 100); } catch (Exception ignored) {}
-                activity.startActivityForResult(i, FilePick.REQ_PICK);
-                return;
-            } catch (Exception ignored) {
-                // 落到下一级
+        try {
+            Intent i = new Intent("android.provider.action.PICK_IMAGES");
+            if (wantImage && !wantVideo) {
+                i.setType("image/*");     // 只要图片
+            } else if (wantVideo && !wantImage) {
+                i.setType("video/*");     // 只要视频
             }
+            // 两者都要：不 setType —— 相册同时显示照片和视频
+            try { i.putExtra("android.provider.extra.PICK_IMAGES_MAX", 100); } catch (Exception ignored) {}
+            activity.startActivityForResult(i, FilePick.REQ_PICK);
+            return;
+        } catch (Exception ignored) {
+            // 落到下一级
         }
 
-        // 2) Android 7~12：ACTION_PICK + MediaStore（也是相册界面）
+        /* 2) 兜底：ACTION_PICK + MediaStore（个别 ROM 把 PICK_IMAGES 拦掉时走这里） */
         try {
             Intent i = new Intent(Intent.ACTION_PICK);
             if (wantImage && !wantVideo) {
@@ -694,41 +689,27 @@ public class JsBridge {
      * 需要但还没有：发起运行时申请并返回 false。
      */
     private boolean ensureMediaPermission(String accept) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return true;
         List<String> need = new ArrayList<>();
         boolean wantsImage = accept.contains("image") || accept.equals("*/*");
         boolean wantsVideo = accept.contains("video") || accept.equals("*/*");
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            // Android 13+：分区媒体权限，只能按类型申请。
-            // 申请前先看「已授予」——
-            //   Android 14 上 READ_MEDIA_IMAGES 未授予，但
-            //   READ_MEDIA_VISUAL_USER_SELECTED 已授予（用户选了「仅选中的照片」）时，
-            //   相册是有内容的，不该再弹一次权限框骚扰用户。
-            boolean imgOk = activity.checkSelfPermission(android.Manifest.permission.READ_MEDIA_IMAGES)
+        // 分区媒体权限，只能按类型申请。
+        // 申请前先看「已授予」——
+        //   READ_MEDIA_IMAGES 未授予、但 READ_MEDIA_VISUAL_USER_SELECTED 已授予
+        //   （用户选了「仅选中的照片」）时，相册其实是有内容的，不该再弹一次权限框骚扰用户。
+        boolean imgOk = activity.checkSelfPermission(android.Manifest.permission.READ_MEDIA_IMAGES)
+                == android.content.pm.PackageManager.PERMISSION_GRANTED;
+        boolean vidOk = activity.checkSelfPermission(android.Manifest.permission.READ_MEDIA_VIDEO)
+                == android.content.pm.PackageManager.PERMISSION_GRANTED;
+        boolean partialOk = false;
+        try {
+            partialOk = activity.checkSelfPermission(
+                    android.Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED)
                     == android.content.pm.PackageManager.PERMISSION_GRANTED;
-            boolean vidOk = activity.checkSelfPermission(android.Manifest.permission.READ_MEDIA_VIDEO)
-                    == android.content.pm.PackageManager.PERMISSION_GRANTED;
-            boolean partialOk = false;
-            if (Build.VERSION.SDK_INT >= 34) {
-                try {
-                    partialOk = activity.checkSelfPermission(
-                            android.Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED)
-                            == android.content.pm.PackageManager.PERMISSION_GRANTED;
-                } catch (Throwable ignored) { }
-            }
-            if (wantsImage && !imgOk && !partialOk) need.add(android.Manifest.permission.READ_MEDIA_IMAGES);
-            if (wantsVideo && !vidOk && !partialOk) need.add(android.Manifest.permission.READ_MEDIA_VIDEO);
-            if (need.isEmpty()) return true;
-            // 已拿到「部分照片」权限时不再申请，直接开相册
-            if (partialOk && (wantsImage || wantsVideo)) return true;
-        } else {
-            if ((wantsImage || wantsVideo)
-                    && activity.checkSelfPermission(android.Manifest.permission.READ_EXTERNAL_STORAGE)
-                    != android.content.pm.PackageManager.PERMISSION_GRANTED) {
-                need.add(android.Manifest.permission.READ_EXTERNAL_STORAGE);
-            }
-        }
-        if (need.isEmpty()) return true;
+        } catch (Throwable ignored) { }
+        if (wantsImage && !imgOk && !partialOk) need.add(android.Manifest.permission.READ_MEDIA_IMAGES);
+        if (wantsVideo && !vidOk && !partialOk) need.add(android.Manifest.permission.READ_MEDIA_VIDEO);
+        // 已拿到「部分照片」权限时不再申请，直接开相册
+        if (need.isEmpty() || partialOk) return true;
         try {
             activity.requestPermissions(need.toArray(new String[0]), REQ_MEDIA_PERM);
         } catch (Exception e) {
@@ -1773,11 +1754,9 @@ public class JsBridge {
                     android.content.ContentValues cv = new android.content.ContentValues();
                     cv.put(MediaStore.Images.Media.DISPLAY_NAME, name);
                     cv.put(MediaStore.Images.Media.MIME_TYPE, mime);
-                    if (Build.VERSION.SDK_INT >= 29) {
-                        cv.put(MediaStore.Images.Media.RELATIVE_PATH,
-                                Environment.DIRECTORY_PICTURES + "/GitLite");
-                        cv.put(MediaStore.Images.Media.IS_PENDING, 1);
-                    }
+                    cv.put(MediaStore.Images.Media.RELATIVE_PATH,
+                            Environment.DIRECTORY_PICTURES + "/GitLite");
+                    cv.put(MediaStore.Images.Media.IS_PENDING, 1);
                     Uri item = activity.getContentResolver()
                             .insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, cv);
                     if (item == null) {
@@ -1794,17 +1773,9 @@ public class JsBridge {
                     out.flush();
                     out.close();
 
-                    if (Build.VERSION.SDK_INT >= 29) {
-                        android.content.ContentValues done = new android.content.ContentValues();
-                        done.put(MediaStore.Images.Media.IS_PENDING, 0);
-                        activity.getContentResolver().update(item, done, null, null);
-                    } else {
-                        try {
-                            android.content.Intent scan = new android.content.Intent(
-                                    Intent.ACTION_MEDIA_SCANNER_SCAN_FILE, item);
-                            activity.sendBroadcast(scan);
-                        } catch (Throwable ignored) { }
-                    }
+                    android.content.ContentValues done = new android.content.ContentValues();
+                    done.put(MediaStore.Images.Media.IS_PENDING, 0);
+                    activity.getContentResolver().update(item, done, null, null);
 
                     toast("已保存到相册");
                 } catch (Throwable t) {
@@ -2291,7 +2262,7 @@ public class JsBridge {
      * 系统文件选择器里授权的目录树（SAF），再清掉系统下载记录。引擎一字节
      * 未动，ROM 兼容性不变；成品最终只出现在用户选的目录。
      *
-     * 静态工具方法（downloadSubPath / ensureDownloadDir / publicDownloadDir）
+     * 静态工具方法（downloadSubPath / publicDownloadDir）
      * 拿不到 Context，所以用进程内缓存 sDlRoot：构造函数与每次下载入口
      * 都会 refreshDlRoot()，保证刷新后所有路径函数读到同一个值。
      */
@@ -2463,27 +2434,9 @@ public class JsBridge {
                 + "/" + safeName(name);
     }
 
-    /**
-     * 尽量先把 Download/GitLite 建出来。
-     *
-     * Android 9 及以下：App 自己有公共目录写权限，先 mkdirs 更保险。
-     * Android 10 起是分区存储，App 建不了公共目录 —— 不用管，DownloadManager
-     * 是系统组件，写的时候会自己把父目录建好。
-     *
-     * 注意这条守卫的反面：**读**的时候不能照着这个路径去读。
-     * 这里 mkdirs 出来的目录在 Android 10+ 上是应用沙箱内的影子目录，
-     * DownloadManager 写的真文件不在里面。所以一切「找已下载的文件」
-     * 都得走 {@link DownloadProvider#resolve}，它会去问 DownloadManager。
-     */
-    @SuppressWarnings("deprecation")
-    public static void ensureDownloadDir() {
-        if (Build.VERSION.SDK_INT > 28) return;
-        try {
-            File dir = new File(Environment.getExternalStoragePublicDirectory(
-                    Environment.DIRECTORY_DOWNLOADS), dlRoot());
-            if (!dir.exists()) dir.mkdirs();
-        } catch (Throwable ignored) { }
-    }
+    /* 原来还有 ensureDownloadDir()：在 Android 9 及以下先 mkdirs 出
+       Download/GitLite。分区存储时代 App 建不了公共目录，DownloadManager
+       写的时候自己建父目录 —— 这个方法早就没用了，随 minSdk 35 一起删。 */
 
     private void enqueueDownload(String url, String filename, String headersJson,
                                  boolean autoInstall, String expectedSha) {
@@ -2591,8 +2544,6 @@ public class JsBridge {
                     && isGithubAuthedHost(url)) ? resolveSignedAssetUrl(url, headersJson) : null;
             activity.runOnUiThread(() -> {
                 try {
-                    ensureDownloadDir();
-
                     boolean allowMirror = DownloadChannels.isMirrorable(url);
                     java.util.List<String> cands = candidateUrls(url, allowMirror);
                     if (signed != null) {
@@ -2968,9 +2919,8 @@ public class JsBridge {
         /*
           同样要先避让重名 —— 接管也会覆盖别人的文件。
 
-          ⚠️ 以前 Android 9 及以下那支有一句 `if (dst.exists()) dst.delete();`，
-          那是覆盖本身；Android 10+ 那边交给了 MediaStore，它会自己把同名
-          改成 foo(1).apk，名字跟记录里存的对不上，后面「打开 / 删除」就扑空。
+          ⚠️ 落盘交给 MediaStore，它会自己把同名改成 foo(1).apk，
+          名字跟记录里存的对不上，后面「打开 / 删除」就扑空。
 
           所以这里也走 uniqueName 主动编号，落盘名由我们决定，不交给系统猜。
         */
@@ -2979,26 +2929,7 @@ public class JsBridge {
         purgeExistingInDownloads(outName, category, true);
         if (nameOut != null && nameOut.length > 0) nameOut[0] = outName;
 
-        /* Android 9 及以下：没有分区存储这回事，直接文件系统搬就行，比 MediaStore 稳 */
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
-            try {
-                File dst = new File(publicDownloadDir(cat), safeName(outName));
-                File parent = dst.getParentFile();
-                if (parent != null && !parent.exists()) parent.mkdirs();
-                if (dst.exists()) //noinspection ResultOfMethodCallIgnored
-                    dst.delete();
-                if (file.renameTo(dst)) return true;
-                copyFile(file, dst);            // rename 跨分区会失败，退回拷贝
-                //noinspection ResultOfMethodCallIgnored
-                file.delete();
-                return true;
-            } catch (Throwable e) {
-            Diag.caught(Diag.NATIVE, e);
-                return false;
-            }
-        }
-
-        /* Android 10+：MediaStore 两段式 */
+        /* MediaStore 两段式落盘 */
         Uri item = null;
         java.io.OutputStream out = null;
         try {
@@ -3493,7 +3424,7 @@ public class JsBridge {
                 written = drainTo(out, buf, want,
                         activity.getContentResolver().openInputStream(android.net.Uri.parse(uriStr)));
             }
-            /* 来源 2：真实文件路径（Android 9- / 部分 ROM） */
+            /* 来源 2：真实文件路径（部分 ROM 的 DownloadManager 给的是路径） */
             if (written <= 0 && pathStr != null && !pathStr.isEmpty()) {
                 try {
                     File f = new File(pathStr);
@@ -6072,15 +6003,11 @@ public class JsBridge {
                 }
             };
             android.content.Context appCtx = activity.getApplicationContext();
-            if (Build.VERSION.SDK_INT >= 33) {
-                /* Android 13+ 注册接收器必须显式声明导出性，否则抛
-                   SecurityException（RECEIVER_EXPORTED / NOT_EXPORTED 二选一）。
-                   RECEIVER_NOT_EXPORTED = 0x4；写数值是为了不依赖高 compileSdk。
-                   不写的话完成广播收不到 —— 下载完不弹提示也不拉起安装。 */
-                appCtx.registerReceiver(r, f, 4);
-            } else {
-                appCtx.registerReceiver(r, f);
-            }
+            /* 注册接收器必须显式声明导出性，否则抛 SecurityException
+               （RECEIVER_EXPORTED / NOT_EXPORTED 二选一）。
+               RECEIVER_NOT_EXPORTED = 0x4；写数值是为了不依赖 compileSdk 常量。
+               不写的话完成广播收不到 —— 下载完不弹提示也不拉起安装。 */
+            appCtx.registerReceiver(r, f, 4);
         } catch (Throwable t) {
             Diag.caught(Diag.NATIVE, t);
             RX_DONE.set(false);   // 没注册上就放开，下次再试
@@ -6245,36 +6172,30 @@ public class JsBridge {
     private long downloadedFileSize(String name, String category) {
         if (name == null || name.isEmpty()) return -1;
         try {
-            if (android.os.Build.VERSION.SDK_INT >= 29) {
-                String rel = "Download/" + dlRoot()
-                        + (category == null || category.isEmpty() ? "" : "/" + safeCategory(category));
-                /* 有的 ROM 存相对路径时带尾斜杠、有的不带，两种都试 */
-                String[] rels = { rel + "/", rel };
-                for (String r : rels) {
-                    android.database.Cursor c = null;
-                    try {
-                        c = activity.getContentResolver().query(
-                                android.provider.MediaStore.Downloads.getContentUri(
-                                        android.provider.MediaStore.VOLUME_EXTERNAL),
-                                new String[]{ android.provider.MediaStore.MediaColumns.SIZE },
-                                android.provider.MediaStore.MediaColumns.DISPLAY_NAME + "=? AND "
-                                        + android.provider.MediaStore.MediaColumns.RELATIVE_PATH + "=?",
-                                new String[]{ name, r }, null);
-                        if (c != null && c.moveToFirst()) {
-                            int i = c.getColumnIndex(android.provider.MediaStore.MediaColumns.SIZE);
-                            return i >= 0 ? c.getLong(i) : -1;
-                        }
-                    } catch (Throwable ignored) {
-                    } finally {
-                        if (c != null) { try { c.close(); } catch (Throwable ignored) { } }
+            String rel = "Download/" + dlRoot()
+                    + (category == null || category.isEmpty() ? "" : "/" + safeCategory(category));
+            /* 有的 ROM 存相对路径时带尾斜杠、有的不带，两种都试 */
+            String[] rels = { rel + "/", rel };
+            for (String r : rels) {
+                android.database.Cursor c = null;
+                try {
+                    c = activity.getContentResolver().query(
+                            android.provider.MediaStore.Downloads.getContentUri(
+                                    android.provider.MediaStore.VOLUME_EXTERNAL),
+                            new String[]{ android.provider.MediaStore.MediaColumns.SIZE },
+                            android.provider.MediaStore.MediaColumns.DISPLAY_NAME + "=? AND "
+                                    + android.provider.MediaStore.MediaColumns.RELATIVE_PATH + "=?",
+                            new String[]{ name, r }, null);
+                    if (c != null && c.moveToFirst()) {
+                        int i = c.getColumnIndex(android.provider.MediaStore.MediaColumns.SIZE);
+                        return i >= 0 ? c.getLong(i) : -1;
                     }
+                } catch (Throwable ignored) {
+                } finally {
+                    if (c != null) { try { c.close(); } catch (Throwable ignored) { } }
                 }
-                return -1;
             }
-            File dir = publicDownloadDir(category);
-            if (dir == null) return -1;
-            File f = new File(dir, name);
-            return f.exists() ? f.length() : -1;
+            return -1;
         } catch (Throwable ignored) {
             return -1;
         }
@@ -6564,28 +6485,26 @@ public class JsBridge {
             }
         } catch (Throwable ignored) { }
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            android.content.ContentResolver cr = activity.getContentResolver();
-            for (String dir : relDirs(subDir ? category : "")) {
-                Cursor c = null;
-                try {
-                    c = cr.query(MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL),
-                            new String[]{MediaStore.MediaColumns._ID},
-                            MediaStore.MediaColumns.DISPLAY_NAME + "=? AND "
-                                    + MediaStore.MediaColumns.RELATIVE_PATH + "=?",
-                            new String[]{safeName(name), dir}, null);
-                    if (c == null) continue;
-                    while (c.moveToNext()) {
-                        long id = c.getLong(0);
-                        try {
-                            if (cr.delete(MediaStore.Downloads.getContentUri(
-                                    MediaStore.VOLUME_EXTERNAL, id), null, null) > 0) gone = true;
-                        } catch (Throwable ignored) { }
-                    }
-                } catch (Throwable ignored) {
-                } finally {
-                    if (c != null) { try { c.close(); } catch (Throwable ignored) { } }
+        android.content.ContentResolver cr = activity.getContentResolver();
+        for (String dir : relDirs(subDir ? category : "")) {
+            Cursor c = null;
+            try {
+                c = cr.query(MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL),
+                        new String[]{MediaStore.MediaColumns._ID},
+                        MediaStore.MediaColumns.DISPLAY_NAME + "=? AND "
+                                + MediaStore.MediaColumns.RELATIVE_PATH + "=?",
+                        new String[]{safeName(name), dir}, null);
+                if (c == null) continue;
+                while (c.moveToNext()) {
+                    long id = c.getLong(0);
+                    try {
+                        if (cr.delete(MediaStore.Downloads.getContentUri(
+                                MediaStore.VOLUME_EXTERNAL, id), null, null) > 0) gone = true;
+                    } catch (Throwable ignored) { }
                 }
+            } catch (Throwable ignored) {
+            } finally {
+                if (c != null) { try { c.close(); } catch (Throwable ignored) { } }
             }
         }
         return gone;
@@ -6665,7 +6584,6 @@ public class JsBridge {
 
     /** Android 10+ 用 MediaStore 精确查「这个目录里有没有这个文件」 */
     private boolean mediaStoreHas(String name, String sub) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return false;
         if (name == null || name.isEmpty()) return false;
         String n = safeName(name);
         android.content.ContentResolver cr = activity.getContentResolver();
@@ -6694,7 +6612,6 @@ public class JsBridge {
      * 文件还在」，用户下次扫一眼又看到它。
      */
     private boolean mediaStoreDelete(String name, String sub) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return false;
         if (name == null || name.isEmpty()) return false;
         String n = safeName(name);
         boolean gone = false;
@@ -7058,69 +6975,43 @@ public class JsBridge {
     private java.util.List<Object[]> collectDownloadedFiles() {
         java.util.List<Object[]> out = new java.util.ArrayList<>();
         try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                Cursor c = null;
-                try {
-                    c = activity.getContentResolver().query(
-                            MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL),
-                            new String[]{MediaStore.MediaColumns.DISPLAY_NAME,
-                                    MediaStore.MediaColumns.SIZE,
-                                    MediaStore.MediaColumns.DATE_MODIFIED,
-                                    MediaStore.MediaColumns.RELATIVE_PATH},
-                            MediaStore.MediaColumns.RELATIVE_PATH + " LIKE ?",
-                            new String[]{"Download/" + dlRoot() + "%"}, null);
-                    if (c == null) return out;
-                    while (c.moveToNext()) {
-                        String rel = c.getString(3);
-                        if (rel == null) continue;
-                        /* 只认自己的目录：Download/GitLite 本身及其子目录。
-                         * LIKE 'Download/GitLite%' 会误带 Download/GitLitefoo，
-                         * 这里再精确判一次。 */
-                        if (!rel.equals("Download/" + dlRoot()) &&
-                                !rel.equals("Download/" + dlRoot() + "/") &&
-                                !rel.startsWith("Download/" + dlRoot() + "/")) continue;
-                        String n = c.getString(0);
-                        if (n == null || n.isEmpty()) continue;
-                        long sz = c.getLong(1);
-                        long mod = c.getLong(2) * 1000L;   // DATE_MODIFIED 是秒
-                        if (mod <= 0) mod = System.currentTimeMillis();
-                        /* 记下相对于 Download/GitLite/ 的子目录。
-                         * 没有它，「打开」会去 Download/GitLite/ 根目录找，
-                         * 子目录里的文件永远定位不到 → 弹「文件不在了」。 */
-                        String sub = subOfRel(rel);
-                        out.add(new Object[]{n, sz, mod, sub});
-                    }
-                } catch (Throwable ignored) {
-                } finally {
-                    if (c != null) { try { c.close(); } catch (Throwable ignored) { } }
+            Cursor c = null;
+            try {
+                c = activity.getContentResolver().query(
+                        MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL),
+                        new String[]{MediaStore.MediaColumns.DISPLAY_NAME,
+                                MediaStore.MediaColumns.SIZE,
+                                MediaStore.MediaColumns.DATE_MODIFIED,
+                                MediaStore.MediaColumns.RELATIVE_PATH},
+                        MediaStore.MediaColumns.RELATIVE_PATH + " LIKE ?",
+                        new String[]{"Download/" + dlRoot() + "%"}, null);
+                if (c == null) return out;
+                while (c.moveToNext()) {
+                    String rel = c.getString(3);
+                    if (rel == null) continue;
+                    /* 只认自己的目录：Download/GitLite 本身及其子目录。
+                     * LIKE 'Download/GitLite%' 会误带 Download/GitLitefoo，
+                     * 这里再精确判一次。 */
+                    if (!rel.equals("Download/" + dlRoot()) &&
+                            !rel.equals("Download/" + dlRoot() + "/") &&
+                            !rel.startsWith("Download/" + dlRoot() + "/")) continue;
+                    String n = c.getString(0);
+                    if (n == null || n.isEmpty()) continue;
+                    long sz = c.getLong(1);
+                    long mod = c.getLong(2) * 1000L;   // DATE_MODIFIED 是秒
+                    if (mod <= 0) mod = System.currentTimeMillis();
+                    /* 记下相对于 Download/GitLite/ 的子目录。
+                     * 没有它，「打开」会去 Download/GitLite/ 根目录找，
+                     * 子目录里的文件永远定位不到 → 弹「文件不在了」。 */
+                    String sub = subOfRel(rel);
+                    out.add(new Object[]{n, sz, mod, sub});
                 }
-                return out;
+            } catch (Throwable ignored) {
+            } finally {
+                if (c != null) { try { c.close(); } catch (Throwable ignored) { } }
             }
-            /* Android 9 及以下：直接遍历文件系统 */
-            File root = publicDownloadDir("");
-            if (root == null || !root.isDirectory()) return out;
-            collectFilesRec(root, out);
         } catch (Throwable ignored) { }
         return out;
-    }
-
-    private void collectFilesRec(File dir, java.util.List<Object[]> out) {
-        collectFilesRec(dir, "", out);
-    }
-
-    private void collectFilesRec(File dir, String relSub, java.util.List<Object[]> out) {
-        File[] fs = dir.listFiles();
-        if (fs == null) return;
-        for (File f : fs) {
-            if (f.isDirectory()) {
-                collectFilesRec(f, relSub.isEmpty() ? f.getName()
-                        : relSub + "/" + f.getName(), out);
-            } else if (f.isFile()) {
-                long mod = f.lastModified();
-                out.add(new Object[]{f.getName(), f.length(),
-                        mod > 0 ? mod : System.currentTimeMillis(), relSub});
-            }
-        }
     }
 
     /** 从 MediaStore 的 RELATIVE_PATH 里剥出相对于 Download/GitLite/ 的子目录 */
@@ -7918,12 +7809,8 @@ public class JsBridge {
     private void openInstaller(Uri uri) {
         try {
             Intent i = new Intent(Intent.ACTION_VIEW);
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-                i.setDataAndType(uri, "application/vnd.android.package-archive");
-            } else {
-                i.setDataAndType(uri, "application/vnd.android.package-archive");
-            }
+            i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            i.setDataAndType(uri, "application/vnd.android.package-archive");
             i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             activity.startActivity(i);
         } catch (Exception e) {
@@ -7945,11 +7832,7 @@ public class JsBridge {
             try {
                 Vibrator v = (Vibrator) activity.getSystemService(Context.VIBRATOR_SERVICE);
                 if (v == null) return;
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    v.vibrate(VibrationEffect.createOneShot(12, VibrationEffect.DEFAULT_AMPLITUDE));
-                } else {
-                    v.vibrate(12);
-                }
+                v.vibrate(VibrationEffect.createOneShot(12, VibrationEffect.DEFAULT_AMPLITUDE));
             } catch (Exception ignored) {
             }
         });
@@ -8140,14 +8023,12 @@ public class JsBridge {
             if (idTop > 0) top = r.getDimensionPixelSize(idTop);
             mode = navBarMode();
 
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                /* statusBars 的 top 是准的；左右两块要把 displayCutout
-                   一起算进来 —— 只算 systemBars 的话横屏刘海那一条会漏掉。 */
-                int[] s = probeSystemBar(top);
-                top = s[0];
-                left = s[1];
-                right = s[2];
-            }
+            /* statusBars 的 top 是准的；左右两块要把 displayCutout
+               一起算进来 —— 只算 systemBars 的话横屏刘海那一条会漏掉。 */
+            int[] s = probeSystemBar(top);
+            top = s[0];
+            left = s[1];
+            right = s[2];
         } catch (Throwable ignored) {
         }
         return "[" + top + "," + bottomInsetPx() + "," + left + "," + right + "," + mode + "]";
@@ -8191,35 +8072,12 @@ public class JsBridge {
         try {
             int navPx = 0;
             boolean navVisible = true;
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                WindowInsets ins = activity.getWindow().getDecorView().getRootWindowInsets();
-                if (ins != null) {
-                    navVisible = ins.isVisible(WindowInsets.Type.navigationBars());
-                    navPx = ins.getInsets(WindowInsets.Type.navigationBars()).bottom;
-                } else {
-                    return 0;   // 连 insets 都没有，别猜
-                }
+            WindowInsets ins = activity.getWindow().getDecorView().getRootWindowInsets();
+            if (ins != null) {
+                navVisible = ins.isVisible(WindowInsets.Type.navigationBars());
+                navPx = ins.getInsets(WindowInsets.Type.navigationBars()).bottom;
             } else {
-                /* 阶段 AI（四轮审计修复） B3：Android 7–10 不再读资源里写死的 48dp，
-                   也不再假设 navVisible=true。用 decor 的可见区域与真实屏幕高
-                   之差实测：三键导航 = 差值，导航栏隐藏 / 手势导航 = 0。
-                   键盘弹出时差值会包含键盘，但此时 reachScreenBottom() 通常为
-                   REACH_NO，decideBottomInset 直接返回 0，不会误让位。 */
-                try {
-                    android.graphics.Rect r = new android.graphics.Rect();
-                    activity.getWindow().getDecorView().getWindowVisibleDisplayFrame(r);
-                    DisplayMetrics dmr = new DisplayMetrics();
-                    activity.getWindowManager().getDefaultDisplay().getRealMetrics(dmr);
-                    int diff = dmr.heightPixels - r.bottom;
-                    if (diff > 0) { navPx = diff; navVisible = true; }
-                    else { navPx = 0; navVisible = false; }
-                } catch (Throwable t) {
-            Diag.caught(Diag.NATIVE, t);
-                    int idBot = activity.getResources()
-                            .getIdentifier("navigation_bar_height", "dimen", "android");
-                    if (idBot > 0) navPx = activity.getResources().getDimensionPixelSize(idBot);
-                    navVisible = false;
-                }
+                return 0;   // 连 insets 都没有，别猜
             }
             return decideBottomInset(reachScreenBottom(), navPx, navVisible);
         } catch (Throwable ignored) {
@@ -8270,7 +8128,6 @@ public class JsBridge {
         return (loc[1] + v.getHeight()) >= dm.heightPixels - 1 ? REACH_YES : REACH_NO;
     }
 
-    @android.annotation.TargetApi(Build.VERSION_CODES.R)
     private int[] probeSystemBar(int fallbackTop) {
         int[] out = new int[]{fallbackTop, 0, 0};
         try {
@@ -8331,30 +8188,18 @@ public class JsBridge {
                  * 这里仍然按颜色算一次明暗，用来决定状态栏图标是深色还是浅色。 */
                 int color = android.graphics.Color.parseColor(colorHex);
                 boolean light = isLightColor(color);
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-                    activity.getWindow().setStatusBarColor(android.graphics.Color.TRANSPARENT);
-                }
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                    View decor = activity.getWindow().getDecorView();
-                    int flags = decor.getSystemUiVisibility();
-                    if (light) flags |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
-                    else flags &= ~View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
-                    /* 保持 edge-to-edge：内容继续延伸到状态栏底下，
-                       否则透明状态栏会让顶栏整体下移，又变成「上面空一块」。 */
-                    flags |= View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
-                            | View.SYSTEM_UI_FLAG_LAYOUT_STABLE;
-                    decor.setSystemUiVisibility(flags);
-                }
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    /* 阶段 AI（四轮审计修复） B1：透明是刻意的 —— 底板已透明，露出的是跟随主题的
-                       windowBackground；深色下不再是白边。 */
-                    activity.getWindow().setNavigationBarColor(color); // 底部导航栏区域跟随主题实色：该区域没有 WebView 内容，透明会漏出白色 windowBackground（深色主题屏幕底一条白边）
-                    View decor = activity.getWindow().getDecorView();
-                    int flags = decor.getSystemUiVisibility();
-                    if (light) flags |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
-                    else flags &= ~View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
-                    decor.setSystemUiVisibility(flags);
-                }
+                /* minSdk 35：状态栏本来就透明（系统强制 edge-to-edge），
+                   setStatusBarColor 也已废弃，这里只剩「图标深浅」一件事要做。 */
+                View decor = activity.getWindow().getDecorView();
+                int flags = decor.getSystemUiVisibility();
+                if (light) flags |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+                else flags &= ~View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+                if (light) flags |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+                else flags &= ~View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+                decor.setSystemUiVisibility(flags);
+                /* 三键导航下底部那条仍要跟主题实色（手势导航透明，靠前端 --safe-b 留白）。
+                   35 起这个 API 已废弃，但对三键导航仍有效。 */
+                activity.getWindow().setNavigationBarColor(color);
             } catch (Exception ignored) {
             }
         });

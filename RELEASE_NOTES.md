@@ -1,3 +1,50 @@
+# GitLite v1.3.18（minSdk 24 → 35：删掉全部不可达的兼容分支）
+
+> 上一版把 targetSdk 抬到 35，这次把 **minSdk 一起抬到 35** —— 真机已是 Android 17，
+> 不再照顾 Android 15 以下机型。于是「所有运行设备都 ≥ 35」成立，那些为 7.0–14 写的
+> 分支一条都走不到，全部删掉。版本号 1.3.18 / versionCode 1003018。
+
+## 一、动的是哪一类代码
+
+全工程 5 个 Java 文件里共有 **37 处 `Build.VERSION.SDK_INT` 判断**，现在 **0 处**：
+Java 侧 +179 / −376 行（净减 197 行），Manifest 再减 3 行。
+
+| 文件 | 删掉的东西 |
+| --- | --- |
+| `MainActivity` | `setSystemUiVisibility(LAYOUT_FULLSCREEN\|LAYOUT_STABLE)`（35 起强制 edge-to-edge，写了也是冗余）、只在 P 才设的 `layoutInDisplayCutoutMode=SHORT_EDGES`（35 默认就是 `ALWAYS`）、`setSafeBrowsingEnabled` 的 O 判断、深色只留 `setAlgorithmicDarkeningAllowed(false)` |
+| `WebViewActivity` | insets 监听里 API < 30 的 `getSystemWindowInset*` 分支、`setAcceptThirdPartyCookies` 的 LOLLIPOP 判断、深色同上 |
+| `JsBridge` | `setStatusBar` 三层版本判断（只留图标深浅 + 三键导航的 `setNavigationBarColor`）、`haptic` / `openInstaller` 的候选分支、`registerReceiver` 直接 `RECEIVER_EXPORTED`、相册权限只走 `READ_MEDIA_*`、存相册只走 MediaStore 两段式、`downloadedFileSize` / `purgeExistingInDownloads` 只走 MediaStore、`bottomInsetPx` 只走 `WindowInsets` 实测 |
+| `NotifWatchReceiver` | `FLAG_IMMUTABLE` 直接或进去、`setAndAllowWhileIdle` 去掉旧 `set` 兜底、`canNotify` 直查通知开关 + `POST_NOTIFICATIONS`、通知渠道不再判断 `< 26` |
+| `FilePick` | 删掉 `needsLegacyPermission()`（已无调用者） |
+| `AndroidManifest` | 删 `WRITE_EXTERNAL_STORAGE(maxSdk 28)`、`READ_EXTERNAL_STORAGE(maxSdk 32)` 两条在 35 上永远不会被授予的死权限（`READ_MEDIA_*` 与 `READ_MEDIA_VISUAL_USER_SELECTED` 保留） |
+
+`JsBridge` 里还顺带删掉两个已无用的工具方法：`ensureDownloadDir()`（分区存储时代 App 建不了公共目录，
+调用点只剩一处）与 `collectFilesRec()` 两个重载。注释同步改到与代码一致 —— 相册「三级降级」改成两级、
+工具方法清单去掉 `ensureDownloadDir`、覆盖重名那段不再提「Android 9 及以下那支」、
+`ensureMediaPermission` 里重复的 `if (need.isEmpty()) return true;` 合并成一句。
+
+## 二、验证
+
+| 项 | 结果 |
+| --- | --- |
+| `compileReleaseJavaWithJavac` / `assembleRelease` | BUILD SUCCESSFUL |
+| 包内 SDK 声明 | `sdkVersion:'35'`、`targetSdkVersion:'35'`、`compileSdkVersion='35'` |
+| 权限 diff（对 1.3.17） | 只少上面两条 `*_EXTERNAL_STORAGE`，其余逐条一致 |
+| 签名证书 SHA-256 | `d824a1d4…1dd88`（未换，可直接覆盖安装） |
+| 包内前端 | 核对 31 个文件，0 个有问题 |
+| 14 路由冒烟 | `ERRS[0]`、`NODES 37` |
+
+## 三、体积为什么反而 +92 KB
+
+`classes.dex` 这次是 **Stored（不压缩）** 存的，1.3.17 还是 Deflate：minSdk 抬到 35 后 AGP 换了
+打包策略，dex 不再压进包（省掉安装/首启时的一次解压）。于是 dex 实际从 196 920 缩到 188 340 字节，
+包里却是 95 925 → 188 340，APK 1 259 097 → 1 351 429 字节。内容层面净删了代码，不是功能变多。
+
+## 四、代价
+
+minSdk 35 意味着 **只能装到 Android 15 及以上**。Android 14 及更低的机器会直接被安装器拒绝
+（`INSTALL_FAILED_OLDER_SDK`），不是闪退、不是功能缺失，是装不上。自用、真机 Android 17，这点无影响。
+
 # GitLite v1.3.17（targetSdk 34 → 35：升到 Android 15 行为档）
 
 > 应用信息里显示 `api34-a14`，也就是 targetSdk 34。这次抬到 35（Android 15），

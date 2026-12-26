@@ -135,8 +135,7 @@ public class NotifWatchReceiver extends BroadcastReceiver {
     private static PendingIntent alarmPi(Context ctx) {
         Intent i = new Intent(ctx, NotifWatchReceiver.class);
         i.setAction(ACTION_CHECK);
-        int flags = PendingIntent.FLAG_UPDATE_CURRENT;
-        if (Build.VERSION.SDK_INT >= 23) flags |= PendingIntent.FLAG_IMMUTABLE;
+        int flags = PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE;
         return PendingIntent.getBroadcast(ctx, 2101, i, flags);
     }
 
@@ -176,12 +175,8 @@ public class NotifWatchReceiver extends BroadcastReceiver {
             if (am == null) return;
             PendingIntent pi = alarmPi(ctx);
             long trigger = android.os.SystemClock.elapsedRealtime() + delayMs;
-            if (Build.VERSION.SDK_INT >= 23) {
-                /* AllowWhileIdle：Doze 期间也能触发。不加这个，锁屏后基本收不到。 */
-                am.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, trigger, pi);
-            } else {
-                am.set(AlarmManager.ELAPSED_REALTIME_WAKEUP, trigger, pi);
-            }
+            /* AllowWhileIdle：Doze 期间也能触发。不加这个，锁屏后基本收不到。 */
+            am.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, trigger, pi);
             Log.d(TAG, "已排下一次通知检查，" + (delayMs / 1000) + " 秒后");
         } catch (Throwable t) {
             com.githublite.app.Diag.caught(com.githublite.app.Diag.NATIVE, t);
@@ -561,11 +556,9 @@ public class NotifWatchReceiver extends BroadcastReceiver {
             NotificationManager nm =
                     (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
             if (nm == null) return false;
-            if (Build.VERSION.SDK_INT >= 24 && !nm.areNotificationsEnabled()) return false;
-            if (Build.VERSION.SDK_INT >= 33) {
-                if (ctx.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
-                        != android.content.pm.PackageManager.PERMISSION_GRANTED) return false;
-            }
+            if (!nm.areNotificationsEnabled()) return false;
+            if (ctx.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
+                    != android.content.pm.PackageManager.PERMISSION_GRANTED) return false;
             return true;
         } catch (Throwable ignored) {
             return false;
@@ -574,7 +567,6 @@ public class NotifWatchReceiver extends BroadcastReceiver {
 
     /** 建（或复用）通知渠道。IMPORTANCE_DEFAULT = 状态栏有图标、通知栏占位。 */
     private static void ensureChannel(Context ctx) {
-        if (Build.VERSION.SDK_INT < 26) return;
         try {
             NotificationManager nm =
                     (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
@@ -620,16 +612,11 @@ public class NotifWatchReceiver extends BroadcastReceiver {
             Intent open = new Intent(ctx, MainActivity.class);
             open.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
             open.putExtra("route", "/notifications");
-            int pif = PendingIntent.FLAG_UPDATE_CURRENT;
-            if (Build.VERSION.SDK_INT >= 23) pif |= PendingIntent.FLAG_IMMUTABLE;
+            int pif = PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE;
             PendingIntent pi = PendingIntent.getActivity(ctx, 2102, open, pif);
 
-            android.app.Notification.Builder b;
-            if (Build.VERSION.SDK_INT >= 26) {
-                b = new android.app.Notification.Builder(ctx, CHANNEL_NOTIF);
-            } else {
-                b = new android.app.Notification.Builder(ctx);
-            }
+            android.app.Notification.Builder b =
+                    new android.app.Notification.Builder(ctx, CHANNEL_NOTIF);
 
             Item first = items.get(0);
             int total = items.size();
