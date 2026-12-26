@@ -1523,6 +1523,7 @@
     "邀请": "Invitations",
     "读取运行详情失败，已打开 Actions 列表": "Could not load the run; opened the Actions list instead",
     "这一档还没有挑过项目": "Nothing picked in this tab yet",
+    "选择一个工作流，然后指定在哪个分支上构建。": "Pick a workflow, then choose the branch to build from.",
   };
   window.I18N_STRINGS = S;
 })();

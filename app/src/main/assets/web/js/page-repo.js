@@ -2918,7 +2918,8 @@
     box.innerHTML = '<div style="padding:10px 12px 4px">' +
       UI.seg('aseg', [{ key: 'all', label: window.I18n.t('全部') }, { key: 'success', label: window.I18n.t("成功") }, { key: 'failure', label: window.I18n.t('失败') }, { key: 'in_progress', label: window.I18n.t("运行中") }], status) +
       '<button class="btn block mt8" id="wffilter">' + window.icon('workflow', 15) +
-        ' <span id="wfname">工作流：全部</span> ' + window.icon('chevron-down', 14) + '</button>' +
+        ' <span id="wfname">' + window.I18n.t('工作流：') + window.I18n.t('全部') + '</span> ' +
+        window.icon('chevron-down', 14) + '</button>' +
       (canRun ? '<button class="btn primary block mt8" id="runwf">' + window.icon('zap', 15) + ' ' + window.I18n.t('手动触发工作流') + '</button>' : '') +
       '</div><div id="alist">' + UI.skeleton(4) + '</div>';
 
@@ -3030,18 +3031,24 @@
   }
 
   function pickWorkflow(repo, list) {
-    var body = '<div class="muted tiny" style="margin-bottom:10px">选择一个工作流，然后指定在哪个分支上构建。</div>' +
+    /* 和全局列表同一套：.list > .list-row，类的尺寸 15、行尾箭头 16 并且包在
+       .row-acts 里（.list-row 是 align-items:flex-start，裸图标会吊在顶上，
+       .row-acts 自带 align-self:center）；说明文字走 .row-desc 的 13px，
+       不再套 .tiny 把路径缩成 12px。工作流通常只有几条，弹层按内容长，
+       不用 full —— 三行列表铺满一屏是空的。 */
+    var body = '<div class="muted tiny" style="margin-bottom:10px">' +
+        window.I18n.t('选择一个工作流，然后指定在哪个分支上构建。') + '</div>' +
       '<div class="list">' + list.map(function (w) {
         return '<button class="list-row" data-wf="' + U.esc(w.id) + '" data-wn="' + U.esc(w.name || '') +
           '" data-wp="' + U.esc(w.path || '') + '">' +
-          window.icon('workflow', 16) +
+          window.icon('workflow', 15) +
           '<span class="row-main"><span class="row-title">' + U.esc(w.name || w.path) + '</span>' +
-          '<span class="row-desc mono tiny">' + U.esc(w.path || '') + '</span></span>' +
-          window.icon('chevron-right', 16) + '</button>';
+          '<span class="row-desc mono">' + U.esc(w.path || '') + '</span></span>' +
+          '<span class="row-acts">' + window.icon('chevron-right', 16) + '</span></button>';
       }).join('') + '</div>';
     var root = document.getElementById('sheet-root');
     UI.sheet({
-      title: window.I18n.t('触发构建'), body: body, full: true,
+      title: window.I18n.t('触发构建'), body: body,
       onMount: function () {
         UI.$$('[data-wf]', root).forEach(function (b) {
           b.onclick = function () {
@@ -4203,6 +4210,7 @@
     ta.setAttribute('autocomplete', 'off');
     ta.setAttribute('autocapitalize', 'off');
     ta.setAttribute('autocorrect', 'off');
+    ta.setAttribute('wrap', wrap ? 'soft' : 'off');
     /* 高度不设上限：以前 min-height:60vh + max-height:70vh 正好把一页占满，
        页面高度=视口高度，于是 #view 根本滚不动 —— 顶上那几排（标题 / Star 那行 /
        页签）永远滑不上去，编辑区只剩半屏。现在让 textarea 跟着内容长，滚动交给
@@ -4212,25 +4220,46 @@
     ta.style.cssText =
       'display:block;width:100%;box-sizing:border-box;min-height:100vh;' +
       'font-family:var(--mono);font-size:var(--code-font, ' + size + 'px);line-height:1.6;' +
-      'color:var(--fg);background:var(--code-surface);border:0;outline:0;' +
-      'padding:10px 12px;resize:none;overflow-y:hidden;' +
+      'padding:10px 12px 10px 4em;resize:none;overflow-y:hidden;' +
       'white-space:' + (wrap ? 'pre-wrap' : 'pre') + ';' +
       'word-break:' + (wrap ? 'break-word' : 'normal') + ';' +
       'overflow-x:' + (wrap ? 'hidden' : 'auto') + ';';
     ta.setAttribute('data-grow', '1');
     ta.value = text;
 
+    /* 行号在这时候也不能没：就地编辑直接复用「编辑」页那套 .editor 配方 ——
+       底下是高亮层（行号就是那层的 .ln），上面是透明字的 textarea。两层字体 /
+       行高 / 内边距一致，折行规则也一致，所以行号和正文永远对得上；
+       而 .editor.quick 把高度上限和内滚都去掉（见 app.css），滚动仍交给 #view。 */
+    var ed = document.createElement('div');
+    ed.className = 'editor quick' + (wrap ? ' wrap' : '');
+    ed.style.fontSize = 'var(--code-font, ' + size + 'px)';
+    ed.innerHTML = '<div class="ed-hl" aria-hidden="true"><div class="ed-inner"></div></div>';
+    var hl = UI.$('.ed-inner', ed);
+    ed.appendChild(ta);
+
+    /* 不换行时正文可以横向滚，高亮层得跟着走，否则行号会跟字错位 */
+    function syncScrollX() {
+      hl.style.transform = 'translate(' + (-ta.scrollLeft) + 'px,0)';
+    }
+    ta.addEventListener('scroll', syncScrollX);
+    function paintHl() {
+      hl.innerHTML = codeRowsHtml(highlightLines(ta.value, name));
+      syncScrollX();
+    }
+
     host.setAttribute('data-quick', '1');
     /* 编辑态：底部应用导航让位（见 app.css 里 html[data-editing] 那两条） */
     document.documentElement.setAttribute('data-editing', '1');
-    linesEl.parentNode.replaceChild(ta, linesEl);
+    linesEl.parentNode.replaceChild(ed, linesEl);
+    paintHl();
 
     var fit = UI.fitTextarea(ta);
     /* 连打时一帧一次就够，不必每个字符都让 8 万像素高的盒子重新排版 */
     var fitRaf = 0;
     ta.addEventListener('input', function () {
       if (fitRaf) return;
-      fitRaf = requestAnimationFrame(function () { fitRaf = 0; fit(); });
+      fitRaf = requestAnimationFrame(function () { fitRaf = 0; paintHl(); fit(); });
     });
 
     var tools = UI.$('.code-tools', host);
@@ -4257,13 +4286,17 @@
       ta.style.whiteSpace = on ? 'pre-wrap' : 'pre';
       ta.style.wordBreak = on ? 'break-word' : 'normal';
       ta.style.overflowX = on ? 'hidden' : 'auto';
+      ta.setAttribute('wrap', on ? 'soft' : 'off');
+      /* 高亮层跟着切折行，行号才不会和正文各走各的 */
+      ed.classList.toggle('wrap', on);
+      paintHl();
       /* 折行数变了，高度跟着重算：wrap 下长行会多占好几行 */
       fit();
     });
 
     function restore(newText) {
       if (newText) linesEl.innerHTML = codeRowsHtml(highlightLines(newText, name));
-      if (ta.parentNode) ta.parentNode.replaceChild(linesEl, ta);
+      if (ed.parentNode) ed.parentNode.replaceChild(linesEl, ed);
       if (cancel.parentNode) cancel.parentNode.removeChild(cancel);
       if (save.parentNode) save.parentNode.removeChild(save);
       host.removeAttribute('data-quick');

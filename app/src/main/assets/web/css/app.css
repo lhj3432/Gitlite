@@ -1228,6 +1228,10 @@ html[data-theme="dark"] .breadcrumb {
 .editor .ed-ta { position: relative; display: block; width: 100%; box-sizing: border-box; min-height: 300px; max-height: 62vh; resize: vertical; padding: 10px 12px 10px 4em; border: 0; border-radius: 10px; background: transparent; color: transparent; caret-color: var(--fg); outline: none; overflow: auto; font-family: var(--mono); font-size: inherit; line-height: inherit; white-space: pre; }
 .editor.wrap .crow .lc { white-space: pre-wrap; word-break: break-word; }
 .editor.wrap .ed-ta { white-space: pre-wrap; word-break: break-word; overflow-x: hidden; }
+/* 就地编辑（双击代码区）复用同一个 .editor：行号与高亮都在，只是不限高、不内滚 ——
+   高度跟着内容长，滚动留给 #view，进编辑时顶上那几排要能滑走（见 page-repo startQuickEdit） */
+.editor.quick { border: 0; border-radius: 0; }
+.editor.quick .ed-ta { min-height: 100vh; max-height: none; overflow-y: hidden; resize: none; }
 .sheet-body .editor .ed-ta:focus { scroll-margin-bottom: 96px; }
 /* 文件页的顶部路径条。材质与页签栏、顶栏、底栏同一套（半透明面 + 磨砂 + 折射），
    以前这里是一块实色 --canvas 加一条 1px 硬线：自定义背景 / 深色下，
