@@ -2603,7 +2603,7 @@
       if (dest) { e.preventDefault(); window.Router.go(dest); }
     }, true);
 
-    // 外链统一交给系统浏览器
+    // 外链统一由应用接管（网页进内置浏览器，非网页 scheme 才交系统）
     document.addEventListener('click', function (e) {
       var a = e.target && e.target.closest ? e.target.closest('a[target="_blank"]') : null;
       if (!a) return;
@@ -2614,9 +2614,14 @@
       if (e.target.tagName === 'IMG' && e.target.closest('.md')) return;
       e.preventDefault();
       var href = a.getAttribute('href') || '';
-      if (/^(mailto:|tel:|https?:)/i.test(href)) {
-        if (window.NativeBridge && NativeBridge.openExternal) NativeBridge.openExternal(href);
+      if (/^https?:/i.test(href)) {
+        /* 网页链接不再甩去系统浏览器：应用自己接（内置浏览器里能看、能下载、能翻） */
+        var n = window.NativeBridge || {};
+        if (n.openLink) n.openLink(href, '');
+        else if (n.openInApp) n.openInApp(href, '');
         else window.open(href, '_blank');
+      } else if (/^(mailto:|tel:)/i.test(href)) {
+        if (window.NativeBridge && NativeBridge.openExternal) NativeBridge.openExternal(href);
       }
     }, true);
 

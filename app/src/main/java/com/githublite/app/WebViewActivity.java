@@ -58,6 +58,8 @@ public class WebViewActivity extends Activity {
     private static String injected;
     /** 配色适配脚本正文（同上） */
     private static String fit;
+    /** 新窗口链接脚本正文（同上） */
+    private static String links;
     private TextView trBtn;
 
     /* ---------------- 页面基底 ---------------- */
@@ -433,16 +435,7 @@ public class WebViewActivity extends Activity {
                 /* 新的一页：注入整页翻译脚本，并把按钮复位成「译」。
                    每个文档都要注入一次（站内跳转换了文档，上一份脚本就没了）。 */
                 if (trBtn != null) trBtn.setText("译");
-                String js = injectScript();
-                if (!js.isEmpty()) view.evaluateJavascript(js, null);
-                /* 网页底色跟应用主题不一致时补一张覆盖表（页面自带主题且一致就不动） */
-                String fit = fitScript();
-                if (!fit.isEmpty()) {
-                    view.evaluateJavascript(fit, null);
-                    view.evaluateJavascript("(function(){try{window.__glFit("
-                            + (Theme.isDark(WebViewActivity.this) ? "'dark'" : "'light'")
-                            + "," + (backdrop != null) + ");}catch(e){}})()", null);
-                }
+                injectAll(view);
             }
         });
 
@@ -508,6 +501,32 @@ public class WebViewActivity extends Activity {
     private String injectScript() {
         if (injected == null) injected = readAsset("web/js/browser-translate.js");
         return injected;
+    }
+
+    /**
+     * 页面加载完成后统一注入：整页翻译、配色适配、「新窗口链接收回当前页」。
+     *
+     * <p>三份都写在 assets 里，各管一件事；换页（站内跳转）会换文档，
+     * 所以每个 onPageFinished 都要再来一遍。脚本自己带哨兵，重复注入不叠加。
+     */
+    private void injectAll(WebView view) {
+        String js = injectScript();
+        if (!js.isEmpty()) view.evaluateJavascript(js, null);
+        String fit = fitScript();
+        if (!fit.isEmpty()) {
+            view.evaluateJavascript(fit, null);
+            view.evaluateJavascript("(function(){try{window.__glFit("
+                    + (Theme.isDark(this) ? "'dark'" : "'light'")
+                    + "," + (backdrop != null) + ");}catch(e){}})()", null);
+        }
+        String links = linksScript();
+        if (!links.isEmpty()) view.evaluateJavascript(links, null);
+    }
+
+    /** assets 里那份「新窗口链接」脚本，只读一次 */
+    private String linksScript() {
+        if (links == null) links = readAsset("web/js/browser-links.js");
+        return links;
     }
 
     /** assets 里那份配色适配脚本，只读一次 */

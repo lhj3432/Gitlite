@@ -143,6 +143,10 @@
   `assets/web/js/browser-translate.js` 里做（只改文本节点，跳过代码块、可编辑区、URL、SHA、路径），
   引擎选择与失败接力仍走 `translate.js`（`GhTranslator.browserBatch`）—— 设置里的引擎顺序、
   Key、停用状态都直接生效，不另起一套。
+- **外部链接由应用接管**：主界面里所有 http/https 外链（`target=_blank`、第三方站点、raw 文件）
+  都开在内置浏览器里，不再甩去系统浏览器；只有 `mailto:` / `tel:` / 其它 App 的 scheme 才离开应用。
+  统一入口是 `NativeBridge.openLink()`，`openExternal` 只留给「用系统浏览器打开」这类显式选择。
+  内置浏览器里 `target="_blank"` 与 `window.open()` 也会收回当前页（`browser-links.js`）。
 - **内置浏览器地址栏可改**：那行灰字换成无边框输入框，点一下全选即可换域名 / 改路径；
   键盘「前往」才导航（无协议按 `https://` 补），失焦不提交、还原成当前地址。
 - **网页配色强制跟随主题**：注入 `assets/web/js/browser-fit.js`，量页面实际底色，与应用主题不一致时

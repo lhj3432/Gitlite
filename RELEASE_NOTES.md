@@ -1,3 +1,52 @@
+# GitLite v1.3.27（应用接管所有外部网页链接）
+
+> 点一条外部链接，人就被甩进系统浏览器，回来还得重新找位置；内置浏览器里点 `target="_blank"`
+> 的链接又没有反应。这版把「指向外部」的链接全部收回应用自己手里。版本 1.3.27 / 1003027。
+
+## 一、主界面：外部网页不再交系统
+
+`MainActivity.shouldOverrideUrlLoading` 以前把**所有** http/https 直接丢给 `openExternal`（系统浏览器）。
+现在分三段：
+
+| 链接 | 去向 |
+| --- | --- |
+| `http://` / `https://` | 内置浏览器 `WebViewActivity`（共享 Cookie、能下载、能整页翻译、能改地址） |
+| `mailto:` / `tel:` / 其它 `xxx://` scheme | 系统（这类只能由对应的 App 接） |
+| `file://`（非 SPA 入口）/ `about:` / `data:` / `blob:` | 老规矩：拦掉或放行，不变 |
+
+主界面是 SPA，站内路由走 `pushState` 根本到不了这里；能到这里的都是真·外部地址
+（`target=_blank`、第三方站点、raw 文件），所以这一改不会影响站内跳转。
+
+## 二、前端：同一件事只有一个出口
+
+新增 `NativeBridge.openLink(url, title)`：网页进内置浏览器，其它 scheme 交系统。
+`app.js` 里 `a[target="_blank"]` 的全局委托改成调它 —— 以前那一条也是直接开系统浏览器。
+`openExternal` 保留原样，只服务于「用系统浏览器打开」这类**用户显式选择**的入口
+（如令牌页那颗按钮）。
+
+## 三、内置浏览器：新窗口链接收回当前页
+
+内置浏览器只有一个 WebView，也没实现 `onCreateWindow`：`target="_blank"` 与 `window.open()`
+在那一页里等于什么都不会发生 —— 「点了没反应」最常见的来源。
+
+新增注入脚本 `assets/web/js/browser-links.js`（与翻译、配色适配一起在 `onPageFinished` 注入）：
+
+- 点击带 `target="_blank"` 的 http(s) 链接 → 当前页打开（冒泡阶段挂，页面自己处理过的不抢）
+- `window.open(url)` → 同样当前页打开，不再指望开第二个窗口
+- `mailto:` / `tg://` / `intent://` 一律不拦，交回页面自己
+
+## 四、验证
+
+| 项 | 结果 |
+| --- | --- |
+| `browser-links.js` 单测（puppeteer） | `target="_blank"` 与 `window.open` 都变成当前页导航（请求命中 `example.com/blank-target`、`/popup`），普通链接行为不变，`mailto:` 未被拦截 |
+| `assembleRelease` | BUILD SUCCESSFUL |
+| 包内前端 | 核对 33 个文件，0 个问题 |
+| 包信息 | 950 612 字节；`versionCode 1003027` / `1.3.27`；`sdkVersion 35` / `targetSdk 37` / `compileSdk 37`；权限 8 条 |
+| 签名 | 证书 SHA-256 `d824a1d4…1dd88`，可直接覆盖安装 |
+
+本机无 adb 设备，`shouldOverrideUrlLoading` 与内置浏览器内的实际点击只能靠代码路径核对。
+
 # GitLite v1.3.26（内置浏览器：地址栏可改；网页配色强制跟随主题）
 
 > 地址栏原来是一行只能看的灰字，换域名得退出去重开；网页配色只看页面自己的脸色 ——

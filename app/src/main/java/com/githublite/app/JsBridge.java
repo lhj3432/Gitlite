@@ -1650,6 +1650,21 @@ public class JsBridge {
         });
     }
 
+    /**
+     * 打开一个链接：网页走内置浏览器，其它 scheme 交系统。
+     *
+     * <p>前端页面里到处是「打开这个地址」，以前分成两派：`openInApp`（内置）
+     * 与 `openExternal`（系统）。分派成两派的结果是同一个链接在不同入口
+     * 落到不同地方，用户被甩到系统浏览器里回不来。现在统一走这里：
+     * 只有 mailto: / tel: / 其它 App 的 scheme 才真的离开应用。
+     */
+    @JavascriptInterface
+    public void openLink(String url, String title) {
+        if (url == null || url.trim().isEmpty()) return;
+        if (isWebUrl(url)) openInApp(url, title);
+        else openExternal(url);
+    }
+
     @JavascriptInterface
     public void openExternal(String url) {
         activity.runOnUiThread(() -> {
