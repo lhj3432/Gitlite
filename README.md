@@ -1,10 +1,8 @@
 # GitLite
 
-一个**轻量的 GitHub 安卓客户端**：能读代码、能改文件、能管议题和合并请求、能触发和查看 Actions、能下载 Release，
-界面干净、不装更新器、不做遥测、不塞应用商店那套东西。
+一个**轻量美观实用的 GitHub 安卓客户端**：能读代码、能改文件、能管议题和合并请求、能触发和查看 Actions、能下载 Release...
 
-- **[v1.31](https://github.com/lhj3432/Gitlite/releases/tag/v1.3.1)** 是界面材质收官的版本：顶栏、底栏、页签栏、卡片、按钮、浮层全部走同一套
-玻璃与浮层规范，深浅两色共用一份令牌。
+- **[v1.30](https://github.com/lhj3432/Gitlite/releases/tag/v1.3.0)** 是界面材质收官与最后一个内置加速通道的版本：顶栏、底栏、页签栏、卡片、按钮、浮层全部走同一套，玻璃与浮层规范，深浅两色共用一份令牌。**后续版本将不再内置加速通道**
 - **[点此查看最新发布版本](https://github.com/lhj3432/Gitlite/releases/latest)**
 
 ---
@@ -210,11 +208,10 @@
 
 ---
 
-## 二、这一版刻意没有的东西
+## 二、不再提供的功能
 
 | 去掉的 | 原因 |
 | --- | --- |
-| 应用内更新 / 强制更新弹层 | 自建包不需要，也避免「下载一个包再拉起安装器」这条链路 |
 | 需要密钥才能用的翻译引擎 | 开箱即用优先，付费引擎只留 DeepL（自己填 key） |
 | 「应用库」（内置应用推荐） | 与客户端本职无关 |
 | 局域网同步 | 用得少、维护成本高 |
@@ -222,7 +219,7 @@
 | 两步验证器（TOTP） | 安全敏感的本地密钥存储不适合塞在客户端里 |
 | 错误日志与诊断上报 | 不做遥测，日志不出设备 |
 | 首页的「Star 本仓库换全速下载」门槛 | 下载通道无条件全速 |
-| 「iOS / Miuix」两套皮肤与切换开关（v1.2.124 移除） | 结构只该有一套，皮肤那层等于把每个令牌写两遍、几何规则再写一遍；现在只留 Miuix 观感 |
+| 两套皮肤与切换开关（v1.2.124 移除） | 结构只该有一套，皮肤那层等于把每个令牌写两遍、几何规则再写一遍；现在为重新设计的 Miuix 观感 |
 | 「一键打包 APK」向导（v1.2.86 移除） | 它会替用户往仓库写 `.github/workflows/build-apk.yml` 并触发构建，
   而模板靠 `sed` / `find` 拼出来的 YAML 在多模块、多 ABI 工程上容易出错（还会改到 library 模块的版本号）。
   想要 CI 的人在网页端加工作流更可控；App 内仍可手动触发已有工作流、看日志、下产物 |
@@ -231,7 +228,7 @@
 
 ## 三、安装
 
-1. 下载 Release 里的 `GitLite-<版本>-arm64-v8a.apk`
+1. 下载 [Release](https://github.com/lhj3432/Gitlite/releases/latest) 里的 `GitLite-<版本>-arm64-v8a.apk`
 2. **如果装过旧版（包括上游 githup 或早期 GitLite），先卸载再装** —— 本版签名证书已重建，
    同包名不同签名无法覆盖安装。卸载会清掉应用内的登录态与设置（GitHub 上的数据不受影响）。
 3. 首次启动在登录页填一个 Personal Access Token（勾 `repo` 即可；要用 Actions 触发再加 `workflow`）
@@ -273,29 +270,7 @@ keytool -genkeypair -keystore keystore/gitlite-release.jks -storetype PKCS12 \
 
 ## 五、校验
 
-本版发布包（`GitLite-1.3.1-arm64-v8a.apk`，1 247 352 字节）：
-
-| 项目 | 值 |
-| --- | --- |
-| APK SHA-256 | `3e8cd17e6067744b8eb5c0e86651778caf46de76dcb87c9431ff3238c2aff65d` |
-| 签名证书 SHA-256 | `d824a1d40864aafc7e423cc074de6be584b4ac92b19420996403847d4981dd88` |
-| 签名 Subject | `CN=GitLite, OU=Self Build, O=GitLite, L=Beijing, ST=Beijing, C=CN` |
-| 包内源码指纹 SRC_SHA256 | `b61597a1900c7ac3e139a7afc613abccd798374c88fb01e74b57800d39ae71e1` |
-
-自检：
-
-```bash
-shasum -a 256 GitLite-1.3.1-arm64-v8a.apk
-apksigner verify --print-certs GitLite-1.3.1-arm64-v8a.apk
-```
-
-构建后建议顺手核一遍「包里的前端是不是最新的」（增量构建曾经把旧的 `page-user.js` 打进包里）：
-
-```bash
-python3 tools/verify-apk-web.py     # 逐字节比对 APK 内 assets/web 与源码，不一致非零退出
-```
-
-App 内不显示指纹（「关于」页精简过）；要核对，用 `unzip -p apk assets/web/js/api.js | grep SRC_SHA256` 与上表对照。
+- 校验信息见发布页详情：[最新releases](https://github.com/lhj3432/Gitlite/releases/latest)
 
 ---
 
