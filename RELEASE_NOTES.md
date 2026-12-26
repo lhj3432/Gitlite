@@ -1,3 +1,63 @@
+# GitLite v1.3.23（内置浏览器跟随应用主题，深色不再闪白）
+
+> 内置浏览器原来是「写死浅色」的：白底、`#1F2328` 顶栏、算法深色化恒关。
+> 现在它读设置页的「主题外观」，把 auto / light / dark 落到 `uiMode` 上，
+> 页面自己切深色皮肤；深色下三层底色都先铺好，加载不再先闪一片白。版本 1.3.23 / 1003023。
+
+## 一、主题从哪来
+
+设置页那一项本来就存在前端：`hub_prefs` 里一条 `gh_settings` JSON 的 `theme` 字段
+（`auto` / `light` / `dark`）。新增 `Theme` 把它读出来，三种用法：
+
+| 方法 | 用途 |
+| --- | --- |
+| `Theme.wrap(ctx)` | 覆盖 `Configuration.uiMode`，`-night` 资源与 `prefers-color-scheme` 一起跟着走；`auto` 时原样返回，系统是权威值 |
+| `Theme.isDark(ctx)` | 显式选择优先，`auto` 才看系统配置 |
+| `Theme.pageBg/barBg/urlColor` | 顶栏与页面底色（深色 `#0D1117` / `#161B22`，浅色 `#FFFFFF` / `#1F2328`） |
+
+`MainActivity` 与 `WebViewActivity` 都在 `attachBaseContext` 里接这一层。改主界面只是让
+**原生那一层**（窗口底色、`-night` 资源）跟设置一致 —— 界面配色本来就是前端 CSS 画的，
+`auto` 档的行为与改动前一模一样（`systemIsDark()` 只在 auto 时被调用）。
+
+## 二、强制网页内容配色
+
+| 页面类型 | 谁负责 |
+| --- | --- |
+| github.com 这类自带深色皮肤的 | `uiMode` 覆盖 → `prefers-color-scheme: dark` 命中 → 用页面自己的深色配色，**不做二次反色** |
+| raw 文件、纯文本、没写深色的说明页 | `setAlgorithmicDarkeningAllowed(true)`（原来恒为 `false`）兜底反转 |
+
+两者不冲突：Chromium 只在页面没有深色支持时才启动算法深色化。
+
+## 三、深色加载不闪白
+
+白色来自三处，逐个铺掉：
+
+| 层 | 改前 | 改后 |
+| --- | --- | --- |
+| 窗口（首帧之前） | `AppTheme` 的 `windowBackground`，而 `values-night` 里写的是 **`@android:color/white`**（注释说要取 `splash_bg`，值却是写死的白） | `values-night` 改回 `@color/splash_bg`（`#010409`）；`WebViewActivity` 再显式 `setBackgroundDrawable(pageBg)` |
+| 容器 | `root` / `wrap` 白底 | `Theme.pageBg()` |
+| WebView 自身 | 默认白 | `setBackgroundColor(pageBg)` |
+
+## 四、顺带两处
+
+- `WebViewActivity` 的 `configChanges` 去掉 `uiMode`：声明了它，系统深色/浅色切换时 Activity
+  不重建，`prefers-color-scheme` 就停在旧值（跟随系统会出现「系统变深、页面还是白的」）。
+- `values-night/themes.xml` 的 `windowBackground` 由写死的白改回 `@color/splash_bg`，
+  与同文件注释一致 —— 冷启动那一下也不再有白闪。
+
+## 五、验证
+
+| 项 | 结果 |
+| --- | --- |
+| `assembleRelease` | BUILD SUCCESSFUL（AGP 9.4.1 / Gradle 9.9.2） |
+| 清单 | `WebViewActivity` 的 `configChanges=0x400015a0`，已不含 `uiMode(0x0200)` |
+| 包内前端 | 核对 30 个文件，0 个问题 |
+| 权限 | 仍 8 条 |
+| 包信息 | 935 498 字节；`versionCode 1003023` / `1.3.23`；`sdkVersion 35` / `targetSdk 37` / `compileSdk 37` |
+| 签名 | 证书 SHA-256 `d824a1d4…1dd88`，可覆盖安装 |
+
+本机没有 adb 设备，WebView 的渲染结果没法在无头环境里截图，只做了编译、清单属性与代码路径核对。
+
 # GitLite v1.3.22（补上通知权限申请）
 
 > 上一版清权限时发现的窟窿：`POST_NOTIFICATIONS` 声明了、也检查了，但从来没申请过。

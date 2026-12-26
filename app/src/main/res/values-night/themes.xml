@@ -2,7 +2,7 @@
 <!-- 阶段 AI（四轮审计修复）：深色限定。同名 style 整体替换，故所有 item 都照抄一份。 -->
 <resources>
     <style name="AppTheme" parent="@android:style/Theme.Material.Light.NoActionBar">
-        <item name="android:windowBackground">@android:color/white</item>
+        <item name="android:windowBackground">@color/splash_bg</item>
         <!--
           ⚠️ 状态栏/导航栏必须**透明**，不能写实色。
           这里是本轮「顶栏上面一条死白」的根因：

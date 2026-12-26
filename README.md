@@ -127,6 +127,11 @@
 - **targetSdk 35（Android 15）**：compileSdk/targetSdk 一起抬到 35，AGP 8.1.4→8.6.1、Gradle 8.2→8.7。
   主界面本来就是全屏画 + 前端按 insets 留白，视觉不变；应用内浏览器原本靠窗口默认留白躲系统栏，
   现在自己补 `systemBars | displayCutout` 四边内边距。**不再往上抬 36**：36 起 `onBackPressed()` 不再被调用。
+- **内置浏览器跟随应用主题**：新增 `Theme`（读 `hub_prefs/gh_settings` 里的 `theme`），
+  在 `attachBaseContext` 里覆盖 `Configuration.uiMode` —— 页面 `prefers-color-scheme` 直接命中
+  深色分支（github.com 用自己的深色皮肤，不做二次反色），`-night` 资源同时生效；
+  没写深色的页面（raw 文件、纯文本）由 `setAlgorithmicDarkeningAllowed(true)` 强制反转。
+  深色下窗口 / 容器 / WebView 三层底色都先铺 `#0D1117`，加载过程不再闪白。
 - **通知权限补上申请**：`POST_NOTIFICATIONS` 之前只声明、只检查，全工程唯一一处
   `requestPermissions()` 还是选图用的 —— Android 13+ 全新安装后它恒为拒，后台轮询抓到新通知也发不出去。
   现在登录后（周期 > 0）与设置页把周期改成 > 0 时各申请一次，且**整个安装只弹一次**。

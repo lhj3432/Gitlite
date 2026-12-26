@@ -119,10 +119,18 @@
         </activity>
 
         <!-- 应用内浏览器：用于打开 GitHub 网页（如创建访问令牌） -->
+        <!--
+          不要在 configChanges 里声明 uiMode：本页的主题来自设置页的「主题外观」，
+          由 attachBaseContext 覆盖 Configuration 得到，而系统的深色/浅色切换
+          同样落在这一个位上。声明了它，系统主题变化时 Activity 不重建，WebView
+          里的 prefers-color-scheme 就停在旧值（跟随系统时会出现「系统变深、页面
+          还是白的」）。去掉之后，这种变化按默认流程重建一次，配置重新解析。
+          转屏 / 字体缩放仍旧不重建。
+        -->
         <activity
             android:name=".WebViewActivity"
             android:exported="false"
-            android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|uiMode|density|fontScale"
+            android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|density|fontScale"
             android:windowSoftInputMode="adjustResize|stateHidden"
             android:label="@string/app_name" />
 

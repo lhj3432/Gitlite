@@ -1,6 +1,7 @@
 package com.githublite.app;
 
 import android.app.Activity;
+import android.content.Context;
 import android.content.Intent;
 import android.graphics.Color;
 import android.os.Build;
@@ -43,9 +44,32 @@ public class WebViewActivity extends Activity {
     private View customView;
     private WebChromeClient.CustomViewCallback customCb;
 
+    /**
+     * 主题在 onCreate 之前就先钉好。
+     *
+     * 设置页的「主题外观」是前端的偏好（auto / light / dark），而本页是纯原生：
+     * 走这里把 uiMode 覆盖成用户选的那一档，下面三件事才会一致 ——
+     *   · WebView 里页面的 {@code prefers-color-scheme}（GitHub 据此上深色皮肤）
+     *   · {@code -night} 资源（窗口底色、状态栏图标明暗）
+     *   · 下面自己设的顶栏 / 页面底色
+     * 选 auto 时不动配置，系统本身就是权威值。
+     */
+    @Override
+    protected void attachBaseContext(Context base) {
+        super.attachBaseContext(Theme.wrap(base));
+    }
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        /* 首帧之前先把窗口底色铺成页面底色：深色主题下这一层原来是
+           AppTheme 的 windowBackground（values-night 里写的是纯白），
+           冷启动会先闪一下白。 */
+        final int pageBg = Theme.pageBg(this);
+        try {
+            getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(pageBg));
+        } catch (Throwable ignored) {
+        }
 
 
         String url = getIntent().getStringExtra(EXTRA_URL);
@@ -62,12 +86,12 @@ public class WebViewActivity extends Activity {
         // ---- 顶部工具条 ----
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(Color.WHITE);
+        root.setBackgroundColor(pageBg);
 
         LinearLayout bar1 = new LinearLayout(this);
         bar1.setOrientation(LinearLayout.HORIZONTAL);
         bar1.setGravity(Gravity.CENTER_VERTICAL);
-        bar1.setBackgroundColor(0xFF1F2328);
+        bar1.setBackgroundColor(Theme.barBg(this));
         int pad = dp(12);
         bar1.setPadding(pad, dp(10), pad, dp(10));
 
@@ -94,7 +118,7 @@ public class WebViewActivity extends Activity {
         titles.addView(titleView);
 
         urlView = new TextView(this);
-        urlView.setTextColor(0xFFB0B7BF);
+        urlView.setTextColor(Theme.urlColor(this));
         urlView.setTextSize(10);
         urlView.setSingleLine(true);
         urlView.setEllipsize(TextUtils.TruncateAt.END);
@@ -134,6 +158,8 @@ public class WebViewActivity extends Activity {
         webView = makeWebView();
 
         wrap = new FrameLayout(this);
+        /* 崩溃重建时 makeWebView() 里会自己刷一遍，首次进来这里还没有它 */
+        wrap.setBackgroundColor(pageBg);
         wrap.addView(webView, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         root.addView(wrap, new LinearLayout.LayoutParams(
@@ -184,12 +210,23 @@ public class WebViewActivity extends Activity {
         s.setMediaPlaybackRequiresUserGesture(false);
         CookieManager.getInstance().setAcceptThirdPartyCookies(webView, true);
         CookieManager.getInstance().setAcceptCookie(true);
-        /* 同 MainActivity：关掉 WebView 的算法深色化。
-           这里的页面是我们自己排版的（README / issue 等），深色由 CSS 自己管，
-           让 WebView 再反色一次只会把配色弄乱。 */
+        /* 算法深色化跟着主题走，而不是恒关。
+           本页打开的是**别人的**页面：github.com 自己有深色皮肤（靠
+           prefers-color-scheme，见 attachBaseContext 里的 uiMode 覆盖），
+           对这类页面算法深色化不会重复反色 —— Chromium 只在页面没有深色
+           支持时才动它；而 raw 文件、纯文本、第三方说明页这类没写深色的，
+           就靠它强制反转成深色，不至于在深色主题下突然白一块。 */
         try {
-            s.setAlgorithmicDarkeningAllowed(false);
+            s.setAlgorithmicDarkeningAllowed(Theme.isDark(this));
         } catch (Throwable ignored) {
+        }
+
+        /* 深色下这一层最容易闪：WebView 自己的默认底色是白的，页面第一帧还没
+           画上来时露的就是它。铺成页面底色后，加载过程是「深色 → 深色」。 */
+        final boolean dark = Theme.isDark(this);
+        webView.setBackgroundColor(dark ? Theme.PAGE_DARK : Theme.PAGE_LIGHT);
+        if (wrap != null) {
+            wrap.setBackgroundColor(dark ? Theme.PAGE_DARK : Theme.PAGE_LIGHT);
         }
 
         webView.setWebChromeClient(new WebChromeClient() {

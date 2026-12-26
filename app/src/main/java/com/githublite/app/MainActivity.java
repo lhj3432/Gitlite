@@ -55,6 +55,19 @@ public class MainActivity extends Activity {
     private View customView;
     private WebChromeClient.CustomViewCallback customCb;
 
+    /**
+     * 主界面也套一层主题：界面配色本来就是前端 CSS 按设置画的，这里改的只是
+     * **原生那一层**——窗口底色（冷启动首帧）与 -night 资源。设置成深色而系统
+     * 是浅色时，原来首帧会先露一下 values 里的白底；覆盖 uiMode 后取的是
+     * values-night 的 #010409，和页面深色底同一个方向。
+     *
+     * 选「跟随系统」时不动配置，行为与改动前完全一致。
+     */
+    @Override
+    protected void attachBaseContext(Context base) {
+        super.attachBaseContext(Theme.wrap(base));
+    }
+
     @SuppressLint("SetJavaScriptEnabled")
     @Override
     protected void onCreate(Bundle savedInstanceState) {
