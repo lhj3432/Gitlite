@@ -159,7 +159,9 @@
   --material-blur: 24px;
   --material-blur-liquid: 3px;
   --material-sat: 140%;
-  --material-veil: .28;
+  /* 横条那层白纱的浓度。.28 → .20：同一屏里顶栏/底栏（.30）很透，
+     横条却白得发实，一块块的色差就出在这里。 */
+  --material-veil: .20;
 
   /* ---- 背景图案（#view 那层）：画布上下两端 + 三团色晕 ----
      图案本身不写颜色，只引用这几条；明暗各一组，形状与材质不参与。 */
@@ -252,7 +254,7 @@ html[data-theme="dark"] {
   --diff-add-bg: rgba(46,160,67,0.15);
   --diff-del-bg: rgba(248,81,73,0.15);
   --diff-hunk-bg: rgba(56,139,253,0.15);
-  --material-veil: .32;
+  --material-veil: .24;
 }
 
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
@@ -846,7 +848,9 @@ svg { display: block; }
 .md .mention { font-weight: 600; }
 
 /* ============ 仓库页 ============ */
-.repo-head { background: var(--bg); border-bottom: 1px solid var(--border); padding: 12px 14px; }
+/* 底色/磨砂由上面「横条材质」那组给；这里只留框线与留白。
+   框线从 --border 收到 --border-muted：面透了之后，那道深线会显得比内容还重。 */
+.repo-head { border-bottom: 1px solid var(--border-muted); padding: 12px 14px; }
 .repo-name { display: flex; align-items: center; gap: 6px; font-size: calc(15px * var(--ui-scale, 1)); word-break: break-all; }
 .repo-name .owner { color: var(--accent); }
 .repo-name .slash { color: var(--fg-muted); }
@@ -887,26 +891,49 @@ svg { display: block; }
     scroll-behavior: auto —— 别用 smooth：脚本设 scrollLeft 会被它变成动画，
       接口回来的第二次渲染一重建，位置又跳回最左。
 */
-.tabs {
-  display: flex;
-  /* 这一条和顶栏 / 底栏用同一套材质：半透明面 + 磨砂 + 折射，内容从它下面滚过去时
-     会真的透出来。以前是 --bg 实心面 + 一条 1px 底线，深色下就是一块贴死的板，
-     和全局的浮层观感对不上。四行声明与 #appbar 一致：前两行给不认 url() 的 WebView
-     兜底，后两行才是折射；标准属性必须写在 -webkit- 前面。 */
+/* ============ 横条材质（吸顶条 / 路径条 / 页签栏，一处定义） ============
+   半透明面 + 磨砂 + 折射，和顶栏、底栏是同一套。内容是这些条自己滚过去的东西：
+   列表、代码行、Markdown 正文，都从它下面穿过，透出来才对得上「浮在上面」的观感。
+   以前 .repo-head / .breadcrumb 是实色 --bg / --canvas —— 一屏里就这两块是贴死的板。
+
+   四行 backdrop-filter 与 #appbar 逐字一致：前两行兜底（不认 url() 的 WebView），
+   后两行才是折射；标准属性必须写在 -webkit- 前面，含 url() 的不能包进 var()。
+
+   ⚠️ 选择器逐个列，不用 :is() —— minSdk 24 那批老 WebView 不认 :is()，
+      整条规则会被丢掉，横条就变成没有底色的透明条。 */
+.tabs,
+.code-tools,
+.file-bar,
+.code-meta,
+.repo-head,
+.breadcrumb {
   background: rgba(255, 255, 255, var(--material-veil));
-  border-bottom: 0;
   backdrop-filter: saturate(var(--material-sat)) blur(var(--material-blur));
   -webkit-backdrop-filter: saturate(var(--material-sat)) blur(var(--material-blur));
   backdrop-filter: url(#lens) saturate(var(--material-sat)) blur(var(--material-blur-liquid));
   -webkit-backdrop-filter: url(#lens) saturate(var(--material-sat)) blur(var(--material-blur-liquid));
+}
+html[data-theme="dark"] .tabs,
+html[data-theme="dark"] .code-tools,
+html[data-theme="dark"] .file-bar,
+html[data-theme="dark"] .code-meta,
+html[data-theme="dark"] .repo-head,
+html[data-theme="dark"] .breadcrumb {
+  background: rgba(28, 28, 30, calc(var(--material-veil) + .10));
+}
+/* 页签栏是这一组里唯一**吸顶**的一条：列表真的从它下面滚过去。
+   面罩只给基础浓度的话，滚动的行会从字底下透出来，读标签时眼睛被抢。
+   所以只给它多补一点点（+.06，仍在改造前的 .28 附近），其余几条留在
+   基础浓度上 —— 透明要透明在「底下没东西可透」的地方，而不是这条。 */
+.tabs { background: rgba(255, 255, 255, calc(var(--material-veil) + .06)); }
+html[data-theme="dark"] .tabs { background: rgba(28, 28, 30, calc(var(--material-veil) + .16)); }
+
+.tabs {
+  display: flex;
   overflow-x: auto; scrollbar-width: none; position: sticky; top: 0; z-index: 10;
   overscroll-behavior-x: contain;
   -webkit-overflow-scrolling: touch;
   scroll-behavior: auto;
-}
-/* 深色下换面罩颜色，alpha 与浅色对齐（同 #appbar） */
-html[data-theme="dark"] .tabs {
-  background: rgba(28, 28, 30, calc(var(--material-veil) + .10));
 }
 .tabs::-webkit-scrollbar { display: none; }
 .tabs button {
@@ -983,11 +1010,13 @@ html[data-theme="dark"] .tabs {
 .file-row .fmeta { color: var(--fg-muted); font-size: calc(12px * var(--ui-scale, 1)); flex: none; }
 .file-ico { flex: none; color: var(--fg-muted); }
 .file-ico.dir { color: var(--accent); }
-.breadcrumb { display: flex; align-items: center; gap: 4px; padding: 10px 14px; background: var(--canvas); font-size: calc(13px * var(--ui-scale, 1)); overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain; -webkit-overflow-scrolling: touch; will-change: scroll-position; }
+.breadcrumb { display: flex; align-items: center; gap: 4px; padding: 10px 14px; font-size: calc(13px * var(--ui-scale, 1)); overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain; -webkit-overflow-scrolling: touch; will-change: scroll-position; }
 .breadcrumb::-webkit-scrollbar { display: none; }
 .breadcrumb button { background: none; border: 0; padding: 0; color: var(--accent); font-size: calc(13px * var(--ui-scale, 1)); cursor: pointer; white-space: nowrap; }
 .breadcrumb .sep { color: var(--fg-muted); }
-/* 路径层的面包屑：图标 + 名字，当前层用普通颜色表示不可点 */
+/* 路径层的面包屑：图标 + 名字，当前层用普通颜色表示不可点。
+   底色与磨砂见「横条材质」那组 —— 原来这里是实色 --canvas，是这一屏里
+   唯一一块不透明的东西，和上面的页签栏接在一起就是两块拼不上的板。 */
 .breadcrumb .crumb-seg { display: inline-flex; align-items: center; gap: 2px; color: var(--fg-muted); }
 .breadcrumb .crumb-seg span { color: var(--accent); }
 
@@ -1081,12 +1110,14 @@ html[data-theme="dark"] .tabs {
    写的深一倍，YAML / Python 尤其明显（缩进层级一眼看错）。 */
 .code-lines { font-family: var(--mono); font-size: var(--code-font, 12.5px); line-height: 1.6; background: var(--bg); overflow-x: auto; tab-size: 4; -moz-tab-size: 4; }
 .code-view { background: var(--bg); }
-.code-tools { display: flex; justify-content: flex-end; padding: 6px 10px; background: var(--canvas); border-bottom: 1px solid var(--border-muted); }
+.code-tools { display: flex; justify-content: flex-end; padding: 6px 10px; }
 /* 文件页顶部那一条（Markdown 的「渲染 / 源码」）：换行开关与就地编辑的
    「取消 / 提交更改」都挂在它的右端，所以自己不再画底色和分隔线 ——
    一条横线、一排按钮，别叠成两条。 */
-.file-bar { gap: 6px; padding: 8px 14px; border-bottom: 1px solid var(--border-muted); flex-wrap: wrap; }
-.code-tools.in-bar { margin-left: auto; padding: 0; background: none; border: 0; gap: 6px; }
+.file-bar { gap: 6px; padding: 8px 14px; flex-wrap: wrap; }
+.code-tools.in-bar { margin-left: auto; padding: 0; background: none; border: 0; gap: 6px;
+  /* 嵌在 .file-bar 里：那一层已经有一张膜了，这里再叠一张会多出一块深色补丁 */
+  backdrop-filter: none; -webkit-backdrop-filter: none; }
 /* 按行渲染：一行一个 .crow，左边行号右边代码 —— 换行时行号仍钉在逻辑行首，不会错位 */
 .crow { display: flex; align-items: flex-start; min-height: 1.6em; }
 /* 行号栏宽由 JS 按总行数位数写进 --ln-w（一万行以上是 5 位，写死 4em 会裁掉一位） */
@@ -1134,7 +1165,11 @@ html[data-theme="dark"] .tabs {
 .editor.wrap .crow .lc { white-space: pre-wrap; word-break: break-word; }
 .editor.wrap .ed-ta { white-space: pre-wrap; word-break: break-word; overflow-x: hidden; }
 .sheet-body .editor .ed-ta:focus { scroll-margin-bottom: 96px; }
-.code-meta { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 14px; background: var(--canvas); border-bottom: 1px solid var(--border); font-size: calc(12px * var(--ui-scale, 1)); color: var(--fg-muted); overflow: hidden; }
+/* 文件页的顶部路径条。材质与页签栏、顶栏、底栏同一套（半透明面 + 磨砂 + 折射），
+   以前这里是一块实色 --canvas 加一条 1px 硬线：自定义背景 / 深色下，
+   同一屏里就只有这两条横条是「一块贴死的板」，和周围的玻璃对不上。 */
+.code-meta { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 14px;
+  font-size: calc(12px * var(--ui-scale, 1)); color: var(--fg-muted); overflow: hidden; }
 /* 路径栏：目录段可点（强调色），文件名留在末尾且完整显示；
    整行横向可拖 → 深路径不再从尾部截断把文件名吃掉。
    两端渐隐只在「那一边确实还有内容」时出现。 */
@@ -1611,12 +1646,9 @@ html[data-theme="dark"] .tabs {
 
 
 /* ---------- 顶栏：毛玻璃 + 左对齐标题 ---------- */
-#appbar {
-  background: var(--header-bg);
-  -webkit-backdrop-filter: saturate(180%) blur(20px);
-  backdrop-filter: saturate(180%) blur(20px);
-  border-bottom: 1px solid var(--border-muted);
-}
+/* 底色与磨砂写在文件后半「顶栏：改成浮层」那一份里（位置在这里的话
+   会被那份覆盖，留着就是死声明）。这里只留分隔线。 */
+#appbar { border-bottom: 1px solid var(--border-muted); }
 .appbar-title {
   /* 标题统一靠左。
      之前照 iOS 规范写成了居中，但真机上「居中」是相对于「标题还剩多少空间」
@@ -2258,6 +2290,18 @@ html[data-glass-support="0"] .set-group,
 html[data-glass-support="0"] .list,
 html[data-glass-support="0"] .profile-head,
 html[data-glass-support="0"] .sheet {
+  background: var(--bg);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+/* 横条同样要兜：不认 backdrop-filter 时那层白纱只剩 .20，内容直接从字底
+   透上来。这一组以前漏了（.tabs / .file-bar 一直裸着），这次补上。 */
+html[data-glass-support="0"] .tabs,
+html[data-glass-support="0"] .code-tools,
+html[data-glass-support="0"] .file-bar,
+html[data-glass-support="0"] .code-meta,
+html[data-glass-support="0"] .repo-head,
+html[data-glass-support="0"] .breadcrumb {
   background: var(--bg);
   backdrop-filter: none;
   -webkit-backdrop-filter: none;

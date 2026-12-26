@@ -35,8 +35,8 @@ android {
         applicationId 'com.githublite.app'
         minSdk 24
         targetSdk 34
-        versionCode 1003002
-        versionName '1.3.2'
+        versionCode 1003003
+        versionName '1.3.3'
 
         /*
          * 只出 arm64-v8a。
