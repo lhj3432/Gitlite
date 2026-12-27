@@ -98,6 +98,7 @@
     "去挑选": "Choose one",
     "不再提示": "Don’t ask again",
     "下载中": "Downloading",
+    "正在连接…": "Connecting…",
     "取消下载": "Cancel download",
     "更换通道": "Switch channel",
     "取消 Star 失败：": "Unstar failed: ",

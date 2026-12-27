@@ -141,7 +141,18 @@
     var total = Number(t.total) || 0;
     var sofar = Number(t.sofar) || 0;
     var pct = total > 0 ? Math.max(0, Math.min(100, Math.round(sofar * 100 / total))) : null;
-    var desc = (pct == null ? U.bytes(sofar) : pct + '% · ' + U.bytes(sofar) + ' / ' + U.bytes(total));
+    var desc;
+    if (total <= 0 && sofar <= 0) {
+      /* 还没有任何字节、也不知道多大：这一行是「刚发车 / 正在建连」。
+         以前这里显示 `0 B` —— 看着像「下了但没数据」，用户会以为卡死了。
+         说清在连接，比报一个 0 更准确。 */
+      desc = window.I18n.t('正在连接…');
+    } else if (pct == null) {
+      /* 已经在下，但服务端没给总长：只报已下载量，进度条走不确定态 */
+      desc = U.bytes(sofar);
+    } else {
+      desc = pct + '% · ' + U.bytes(sofar) + ' / ' + U.bytes(total);
+    }
     /* 实时速度：原生每拍喂一次累计字节算出来的（不是全程平均），
        原生没给（旧任务 / 刚发车还没采到样）就整段不显示，不占位不显示假数字。 */
     var sp = U.speed(t.speed);

@@ -2767,32 +2767,33 @@ public class JsBridge {
               地址解出来，把它作为**最后一条候选**追加进去；那条不带任何凭据。
               直连镜像照旧先试，公开内容仍然享受加速。
             */
-            final String signed = (DownloadChannels.hasAuthHeader(headersJson)
-                    && isGithubAuthedHost(url)) ? resolveSignedAssetUrl(url, headersJson) : null;
+            final boolean wantSigned = DownloadChannels.hasAuthHeader(headersJson)
+                    && isGithubAuthedHost(url);
             activity.runOnUiThread(() -> {
                 try {
                     boolean allowMirror = DownloadChannels.isMirrorable(url);
                     java.util.List<String> cands = candidateUrls(url, allowMirror);
-                    if (signed != null) {
-                        /* 解出签名地址时，把「原地址直连」那条去掉：它必定
-                           302 到同一个签名地址、又因为带着令牌被判 401，
-                           留着只会先白失败一次。镜像那条留着 —— 公开内容
-                           匿名就能取，仍然享受加速；私有内容镜像秒失败后
-                           直接落到最后那条签名地址。 */
-                        java.util.List<String> keep = new java.util.ArrayList<>();
-                        for (String u : cands) {
-                            if (DownloadChannels.DIRECT.equals(DownloadChannels.channelKey(u))) continue;
-                            keep.add(u);
-                        }
-                        keep.add(signed);
-                        cands = keep;
-                    }
                     DlTask t = new DlTask(name, url, headersJson, userAgent, sha, autoInstall,
                             cands, dlCategory);
                     t.expectedBytes = expectedBytes;
                     if (!startTask(t)) {
                     Toast.makeText(activity, "下载失败", Toast.LENGTH_SHORT).show();
                         return;
+                    }
+                    /*
+                      签名地址**后台去解**，解到就追加成最后一条候选。
+
+                      以前它是同步解的，就压在上面这句发车之前：一条走不通的
+                      线路光是拿到第一跳就要好几秒（连 4s、读 6s、最多 4 跳），
+                      用户点完下载，那句「开始下载」和列表里那一行都得跟着等。
+                      私有附件只有这条签名地址能取，可它没道理挡在发车前面 ——
+                      先按直连/镜像发车，真不行的时候这条已经在清单末尾候着了。
+                    */
+                    if (wantSigned) {
+                        pool.execute(() -> {
+                            String signed = resolveSignedAssetUrl(url, headersJson);
+                            if (signed != null) t.addUrl(signed);
+                        });
                     }
                     /* 有多个候选通道时说一声 —— 用户知道「慢了会自动换」就不会
                      * 盯着几十 KB/s 干着急，也不会一失败就以为软件坏了。
@@ -3244,9 +3245,24 @@ public class JsBridge {
 
           只探一次（t.expectedBytes 已知就跳过），并且**只探原始地址**：
           各镜像的文件大小必然一致，没必要为每条通道都发一次请求。
+
+          ⚠️ 这一问必须**放到后台去问**。以前它是同步的，而且是「发车之前」：
+         一条走不通的线路 HEAD 要等连 5s + 读 5s，于是用户点完下载，
+          界面先干等十秒才出现「开始下载」的提示，下载列表里也一直是空的
+          （任务还没进 downloads，列表当然查不到）。换道时更明显 ——
+          第一次换道又白等一遍，所以「第一次换特别慢，之后就正常」。
+          现在先发车（列表立刻有条目、提示立刻出来），长度探到了再回填。
         */
         if (t.expectedBytes <= 0 && t.idx == 0) {
-            t.expectedBytes = probeLength(t.originUrl, t.headersJson, t.userAgent);
+            final String probeUrl = t.originUrl;
+            final String probeHeaders = t.headersJson;
+            final String probeUa = t.userAgent;
+            pool.execute(() -> {
+                long len = probeLength(probeUrl, probeHeaders, probeUa);
+                /* 只回填第一次：换道之后别的通道已经探过同一份文件，
+                   后到的答案没有更多信息 */
+                if (len > 0 && t.expectedBytes <= 0) t.expectedBytes = len;
+            });
         }
         long id = safeEnqueue(dm, t, true);
         if (id <= 0 && !t.category.isEmpty()) {
@@ -3374,7 +3390,8 @@ public class JsBridge {
             DownloadManager dm = (DownloadManager) activity.getSystemService(Context.DOWNLOAD_SERVICE);
             /* ⚠️ 以前这里只看 downloads：只有接管任务在跑时（换道之后），
                监控直接退出 —— 速度再烂也没人管。接管任务也在这里判。 */
-            if (dm == null || (downloads.isEmpty() && resumeTasks.isEmpty())) {
+            if (dm == null || (downloads.isEmpty() && resumeTasks.isEmpty()
+                    && streamTasks.isEmpty())) {
                 watching = false;
                 return;
             }
@@ -3534,8 +3551,31 @@ public class JsBridge {
                     resumeTakeoverFailed(rt, "速度太慢");
                 }
             }
+            /*
+              ═══ 流式任务（附件 / 源码包自己写文件那条路）也要在这里判卡死 ═══
+
+              它不在 DownloadManager 里，读循环只有「读到数据」时才有机会看标志 ——
+              一条 TCP 连上了、TLS 也握完了、然后**一个字节都不给**的通道，
+              read 会一直挂到 45s 超时。用户看到的就是「明明早就超过换道阈值了，
+              却迟迟不换」。这里每拍看一眼「最后一次有字节」的时刻，
+              超过 CONNECT_LIMIT 就直接掐掉连接、让读循环换下一条。
+            */
+            if (!streamTasks.isEmpty()) {
+                for (StreamTask st : new ArrayList<>(streamTasks.values())) {
+                    if (!st.running || st.canceled || st.switchReq) continue;
+                    if (st.candIdx + 1 >= st.candCount) continue;   /* 没有下一条可换，别掐 */
+                    long idleFrom = st.lastDataAt > 0 ? st.lastDataAt : st.startedAt;
+                    if (now - idleFrom < CONNECT_LIMIT) continue;
+                    st.autoSwitch = true;
+                    st.switchReq = true;
+                    java.net.HttpURLConnection conn = st.conn;
+                    if (conn != null) {
+                        try { conn.disconnect(); } catch (Throwable ignored) { }
+                    }
+                }
+            }
         } catch (Throwable ignored) { }
-        if (downloads.isEmpty() && resumeTasks.isEmpty()) {
+        if (downloads.isEmpty() && resumeTasks.isEmpty() && streamTasks.isEmpty()) {
             watching = false;
             return;
         }
@@ -4207,7 +4247,15 @@ public class JsBridge {
             c = (java.net.HttpURLConnection) new java.net.URL(current).openConnection();
             if (st != null) st.conn = c;      /* 手动换道时用它打断阻塞的 read */
             c.setInstanceFollowRedirects(false);
-            c.setConnectTimeout(15000);
+            /*
+              连接超时 7s（原 15s）：一条连不上的线路不该独占十几秒。
+              换道本来就是为了「不等」，如果每条死路都先等 15 秒，
+              用户看到的就是「超过换道阈值了却迟迟不换」。
+              read 仍是 45s —— 真在传的通道可能偶尔喘一口气，
+              而「连上了不给数据」由 watchTick 的 stall 判定接管
+              （见 StreamTask.lastDataAt），不用靠 read 超时兜。
+            */
+            c.setConnectTimeout(7000);
             c.setReadTimeout(45000);
             c.setRequestProperty("User-Agent", "GitLite/1.0");
             for (java.util.Map.Entry<String, String> e : h.entrySet()) {
@@ -4261,6 +4309,8 @@ public class JsBridge {
                         long now = System.currentTimeMillis();
                         /* 节流：每 200ms 刷一次就够前端 1 秒的轮询看，写太密没意义 */
                         if (now - lastTick > 200) { st.done = total; lastTick = now; }
+                        /* 有字节进账就打一次卡 —— watchTick 靠它判「是不是卡住了」 */
+                        st.lastDataAt = now;
                         /* ── 慢判定 ──
                            ⚠️ 这一段以前没有：流式下载只管「连不上 / 报错」，速度再烂
                            也一路下到底。GitHub 的 Release 附件走的正是这条路，
@@ -4344,19 +4394,30 @@ public class JsBridge {
         toast("开始下载：" + name);
         final java.util.List<String> cands =
                 new java.util.ArrayList<>(candidateUrls(url, DownloadChannels.isMirrorable(url)));
-        /* 公开内容镜像匿名就能取；私有内容镜像必然 404，直接放弃镜像省时间 */
-        boolean auth = DownloadChannels.hasAuthHeader(headersJson);
-        if (auth) {
-            String signed = resolveSignedAssetUrl(url, headersJson);
-            if (signed != null && !cands.contains(signed)) cands.add(signed);
-        }
         File tmp = new File(stageDir(),
                 "asset-" + System.currentTimeMillis() + "-" + safeName(name));
         /* 登记成「进行中」任务：下载管理页靠它显示进度条和取消按钮。
-           没有这一步，页面上什么都看不到 —— 用户在等一个看不见的下载。 */
+           没有这一步，页面上什么都看不到 —— 用户在等一个看不见的下载。
+
+           ⚠️ 登记要在**解签名地址之前**：那一步要走一次网络（最长几秒），
+           排在登记前就是让下载列表空等 —— 正是「点了下载，列表里没有条目」
+           那半个毛病。 */
         final StreamTask st = new StreamTask(streamSeq.getAndDecrement(), name, category, cands.size());
         st.total = -1;
         streamTasks.put(st.id, st);
+        /* 流式任务不在 DownloadManager 里，watchTick 也要盯它（卡死换道） */
+        startWatch();
+        /* 公开内容镜像匿名就能取；私有内容镜像必然 404，直接放弃镜像省时间。
+           签名地址是把「原地址带令牌」302 到对象存储的那一段解出来，
+           只在所有匿名候选都失败时才有用 —— 放在候选清单末尾，现在解、
+           不挡前面那几条的路。 */
+        if (DownloadChannels.hasAuthHeader(headersJson)) {
+            String signed = resolveSignedAssetUrl(url, headersJson);
+            if (signed != null && !cands.contains(signed)) {
+                cands.add(signed);
+                st.candCount = cands.size();   /* 多了一条可换的，按钮也要跟着可点 */
+            }
+        }
         String reason = "";
         String usedChannel = "";
         for (int ci = 0; ci < cands.size(); ci++) {
@@ -4371,6 +4432,7 @@ public class JsBridge {
             }
             st.candIdx = ci;
             st.switchReq = false;
+            st.autoSwitch = false;
             st.slowGiveUp = false;      /* 新通道，慢判定重新上岗 */
             /* 显示名，不是前缀地址 —— channelKey() 给的是
                "https://gh-proxy.at9.net/" 这种拼接口子，直接印在下载
@@ -4378,6 +4440,7 @@ public class JsBridge {
             st.channel = DownloadChannels.channelName(cand);
             st.done = 0;
             st.total = -1;
+            st.lastDataAt = System.currentTimeMillis();   /* 这条通道的「还没出数据」从此刻起算 */
             st.meter.reset();          /* 换了一条通道，速度从头算，别把上一条的余温接着显示 */
             long n;
             try {
@@ -4389,7 +4452,10 @@ public class JsBridge {
                 /* 用户点了换道：这不是失败 —— 不管是读循环看到的标志，
                    还是被 disconnect() 打断的 read，都按「手动更换」记账，
                    别让「连接已关闭」这种内部异常名出现在用户眼前。 */
-                if (st.switchReq) reason = "已手动更换通道";
+                if (st.switchReq) {
+                    reason = st.autoSwitch ? "连接卡住" : "已手动更换通道";
+                    st.autoSwitch = false;
+                }
                 /* 已经在最后一条上手动换道：回绕到第一条（只绕一圈，
                    下一次再点才再绕 —— 靠 wrapReq 一次性消费，不会自己转圈）。 */
                 if (st.wrapReq) {
@@ -4535,6 +4601,21 @@ public class JsBridge {
      *         调用方照旧用原地址，行为不会比以前更差
      */
     private static String resolveSignedAssetUrl(String url, String headersJson) {
+        return resolveSignedAssetUrl(url, headersJson, 4000, 6000);
+    }
+
+    /**
+     * 解出 GitHub 附件的签名地址，**自带很短的预算**。
+     *
+     * <p>为什么不用 {@link Http#requestLogs}：那套超时是给页面请求准备的
+     * （连 12s、读 30s）。这个函数在「用户刚点下载」的必经路上跑，
+     * 一条走不通的线路就能把「开始下载」那句提示拖到十几秒之后 ——
+     * 用户看到的就是「点了按钮半天没动静」。这里自己开连接，
+     * 连 4s / 读 6s / 最多 4 跳，最坏也就几秒，正常一两百毫秒。
+     */
+    private static String resolveSignedAssetUrl(String url, String headersJson,
+                                                int connectMs, int readMs) {
+        java.net.HttpURLConnection c = null;
         try {
             java.util.Map<String, String> h = new java.util.HashMap<>();
             try {
@@ -4546,15 +4627,47 @@ public class JsBridge {
                     if (!v.isEmpty()) h.put(k, v);
                 }
             } catch (Throwable ignored) { }
-            h.put("Range", "bytes=0-0");        // 只要一个字节，验证 + 拿 Location
-            Http.RawResponse r = Http.requestLogs(url, h);
-            if (r == null || r.code < 200 || r.code >= 300) return null;
-            String finalUrl = r.url;
-            if (finalUrl == null || finalUrl.equals(url)) return null;
-            if (!isSignedAssetHost(finalUrl)) return null;
-            return finalUrl;
+
+            String current = url;
+            for (int hop = 0; hop < 4; hop++) {
+                c = (java.net.HttpURLConnection) new java.net.URL(current).openConnection();
+                c.setInstanceFollowRedirects(false);
+                c.setConnectTimeout(connectMs);
+                c.setReadTimeout(readMs);
+                c.setRequestProperty("Range", "bytes=0-0");   // 只要一个字节
+                for (java.util.Map.Entry<String, String> e : h.entrySet()) {
+                    if (e.getKey() == null || e.getValue() == null) continue;
+                    if ("range".equalsIgnoreCase(e.getKey())) continue;
+                    c.setRequestProperty(e.getKey(), e.getValue());
+                }
+                int code = c.getResponseCode();
+                if (code >= 300 && code < 400) {
+                    String loc = c.getHeaderField("Location");
+                    try { c.disconnect(); } catch (Throwable ignored) { }
+                    c = null;
+                    if (loc == null || loc.isEmpty()) return null;
+                    String next = new java.net.URL(new java.net.URL(current), loc).toString();
+                    /* 换 host 就摘掉凭据（签名地址收到 Authorization 会 401） */
+                    if (!sameHostName(url, next)) {
+                        h.remove("Authorization");
+                        h.remove("authorization");
+                        h.remove("Cookie");
+                        h.remove("cookie");
+                    }
+                    current = next;
+                    continue;
+                }
+                try { c.disconnect(); } catch (Throwable ignored) { }
+                c = null;
+                if (code < 200 || code >= 300) return null;
+                if (current.equals(url)) return null;
+                return isSignedAssetHost(current) ? current : null;
+            }
+            return null;
         } catch (Throwable t) {
             return null;
+        } finally {
+            try { if (c != null) c.disconnect(); } catch (Throwable ignored) { }
         }
     }
 
@@ -4833,9 +4946,20 @@ public class JsBridge {
         /**
          * 候选通道条数。1 = 没有别条可换 —— 前端据此决定要不要显示
          * 「更换通道」按钮（显示了却点不动，比不显示更糟）。
+         *
+         * <p>非 final：签名地址是「先发车、后台解出来再追加」的，
+         * 追加之后这条数要跟着变，否则界面按钮少一条、换道也少一条路。
          */
-        final int candCount;
+        volatile int candCount;
         final long startedAt = System.currentTimeMillis();
+        /**
+         * 上一次「有字节进账」的时刻（0 = 这条通道刚开始，还没出数据）。
+         *
+         * <p>watchTick 用它判「连上了但一个字节都不给」：这种通道既不会
+         * 失败也不会变慢，以前只能等到 read 超时（45s）才让位，
+         * 用户看到的就是「明明超过换道阈值了，就是不动」。
+         */
+        volatile long lastDataAt = 0;
         volatile long done = 0;
         volatile long total = -1;
         volatile String channel = "";
@@ -4847,6 +4971,11 @@ public class JsBridge {
         volatile long bps = 0;
         /** 用户点了「更换通道」：读循环看到就中断，交给候选循环换下一条 */
         volatile boolean switchReq = false;
+        /**
+         * 这次 switchReq 是**监控自己**发起的（连接卡住/一直不给数据），
+         * 不是用户点的。只用来给记账换个说法，不影响换道本身。
+         */
+        volatile boolean autoSwitch = false;
         /** 手动换道时已经在最后一条：下一轮从第一条重新开始（由读循环处理） */
         volatile boolean wrapReq = false;
         /** 慢判定放弃（最后一条也慢）：继续下，别再抛异常把活着的下载掐死 */
@@ -5044,8 +5173,20 @@ public class JsBridge {
             this.userAgent = userAgent;
             this.expectedSha = expectedSha;
             this.autoInstall = autoInstall;
-            this.urls = urls;
+            /*
+              用 CopyOnWrite：这条清单除了发车时读，还会被**后台线程追加**
+              —— 签名地址是异步解出来的（见 enqueueDownload：它不该挡在
+              「开始下载」前面）。普通 ArrayList 边读边 add 会让换道那一刻
+              读到半截的数组。
+            */
+            this.urls = new java.util.concurrent.CopyOnWriteArrayList<>(urls);
             this.category = safeCategory(category);
+        }
+
+        /** 追加一条候选通道（去重）。后台线程调用，所以清单本身要并发安全 */
+        void addUrl(String u) {
+            if (u == null || u.isEmpty()) return;
+            if (!urls.contains(u)) urls.add(u);
         }
 
         /**
