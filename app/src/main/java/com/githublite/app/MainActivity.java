@@ -676,9 +676,14 @@ public class MainActivity extends Activity {
     private void openInBrowser(String url, String title) {
         try {
             Intent i = new Intent(this, WebViewActivity.class);
+            /* 浏览器在独立任务里（见 AndroidManifest 的 taskAffinity），
+               不加 NEW_TASK 会 ActivityNotFoundException；同任务已有页面时
+               singleTask 走 onNewIntent，带地址就换页。 */
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             i.putExtra(WebViewActivity.EXTRA_URL, url);
             i.putExtra(WebViewActivity.EXTRA_TITLE, title);
             startActivity(i);
+            overridePendingTransition(0, 0);
         } catch (Exception e) {
             openExternal(url);
         }

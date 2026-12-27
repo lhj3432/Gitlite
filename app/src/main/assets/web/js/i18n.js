@@ -25,6 +25,9 @@
     'tab.search': '搜索',
     'tab.profile': '我的',
 
+    /* ---- 内置浏览器最小化后，顶栏那枚回跳按钮 ---- */
+    'browser.reopen': '网页',
+
     /* ---- 启动屏 ---- */
     'splash.sub': 'GitHub 客户端',
 
@@ -86,6 +89,9 @@
     'tab.explore': 'Explore',
     'tab.search': 'Search',
     'tab.profile': 'Me',
+
+    /* ---- Back-to-browser chip in the app bar ---- */
+    'browser.reopen': 'Web',
 
     /* ---- Splash ---- */
     'splash.sub': 'GitHub Client',

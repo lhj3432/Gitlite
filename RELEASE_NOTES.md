@@ -1,3 +1,83 @@
+# GitLite v1.3.51（内置浏览器可最小化：回应用不丢网页，回来一次都不重载）
+
+> 以前进了内置浏览器就只剩「✕ 关掉」一条路：想回应用看一眼仓库，只能关掉页面，
+> 回来得重新加载、重新翻。这一版给浏览器顶栏加了一枚「▾ 最小化」：
+> 点它回到应用，网页整页挂到后台**不销毁**；应用顶栏随即出现一枚蓝色「🌐 网页」
+> 药丸，点一下原样回到那一页 —— 滚动位置、输入过的搜索词、视频进度都还在。
+> 版本 1.3.51 / 1003051。
+
+| 位置 | 改动 |
+| --- | --- |
+| 浏览器顶栏（`WebViewActivity`） | `✕` 右边新增 `▾`：挂起本页 + 拉起应用 |
+| 应用顶栏（`index.html` / `app.css`） | 新增 `#browser-chip`（默认 `hidden`），只在有页面挂起时出现 |
+| 计数 | 挂起期间点底栏**一次都不算**（`bumpTabClick` 直接返回，也不消费 `browser_visit` 标记） |
+| 关闭 | `✕` / 返回到底 → `closeToApp()`：先叫回应用再 `finish`，不会掉到桌面 |
+
+## 为什么要把浏览器单独放进一个任务
+
+主界面 `MainActivity` 是 `singleTask`。浏览器若和它同一个任务，点「回到应用」会走
+「清栈到已有实例」的语义，压在它上面的 `WebViewActivity` 直接被销毁 —— 内容就没了。
+
+所以 `WebViewActivity` 现在有独立的任务：
+
+```xml
+android:taskAffinity="com.githublite.app.browser"
+android:launchMode="singleTask"
+android:excludeFromRecents="true"
+```
+
+* 回应用 = 把主界面那个任务提到前台，浏览器整个停在后头（`onStop`，不 `onDestroy`）；
+* 所有启动点（`JsBridge.openInApp`、`MainActivity.openInBrowser`、`resumeBrowser`）
+  一律带 `FLAG_ACTIVITY_NEW_TASK`，否则跨任务直接 `ActivityNotFoundException`；
+* `onNewIntent` 只在**带了新地址**时才 `loadUrl`：点「回到浏览器」不带地址，
+  走的是空转分支 —— 这正是不重载的关键；
+* `excludeFromRecents` 让它不单独出现在「最近任务」里，用户不会看到两张同一个 App 的卡片；
+* `✕` 和「返回到历史首页」都走 `closeToApp()`（先把 `MainActivity` 叫回前台再 `finish`），
+  否则独立任务直接 `finish` 会掉回桌面。
+
+## 「暂停计数」的边界
+
+底栏点击数只用来触发「顺手清缓存」。浏览器挂在后台时，用户在应用里点的每一页都
+属于正常导航，而且浏览器缓存正在用着 —— 这时候攒满阈值去清，清的是活着的页面。
+
+所以：`App.browserChipOn` 为真时
+
+* `bumpTabClick()` 立刻返回 `false`：不计数、不清、也**不消费** `browser_visit` 标记；
+* `tabClicks()` 不套「还差 1 下」那套算法（`2/5` 就显示 `2/5`），
+  `App.refreshCacheTally()` 把这行就地重写，不用重新进页面。
+
+状态是**进程内状态**，没有写进 `Store`：它描述的是「这一趟进程里后台挂着没有页面」，
+存下来只会留下「按钮在、点进去空白」的假状态。权威值在原生
+（`WebViewActivity.isSuspended()`），前端在 `AppOnResume` 里问一次
+（`NativeBridge.browserSuspended()`），关掉浏览器再回来自动收起。
+
+## 验证
+
+无头（桩桥，412×920）：
+
+| 步骤 | 结果 |
+| --- | --- |
+| 初态 / `sync(false)` | 按钮 `hidden`、宽高 0 |
+| `sync(true)` | `hidden=false`，61×28 药丸，地球 `svg` 已注入 |
+| 挂起中（阈值 5、已点 2、`browser_visit=1`） | `tabClicks()=2`、`2/5`；`bumpTabClick()` 返回 `false`，原始计数与标记都没变 |
+| 点药丸 | `NativeBridge.resumeBrowser()` 被调用 1 次 |
+| `sync(false)`（关掉浏览器） | 按钮收起，计数回到老算法 `4/5`；再点一下按阈值清理 |
+| `pageerror` | `[]` |
+
+原生侧只能编译 + 代码审（本机 `adb devices` 无设备）：`BUILD SUCCESSFUL`，
+无新增告警；`aapt` 读到 `versionCode 1003051 / versionName 1.3.51`。
+
+## 包信息
+
+| 项 | 值 |
+| --- | --- |
+| 版本 | 1.3.51 / `versionCode 1003051` |
+| APK | 994 970 字节 |
+| SHA-256 | `394591690ae4d6f417fc21813c59cb0057cf929888e232f9e2e0e14134f43fe6` |
+| 前端核对 | 37 个文件，0 个有问题 |
+| 源码指纹 | `bc5d4e6f544cf3b31a54077c55a2c3b862ffd54a479c1d5c6e5221d74d77a344` |
+| 签名 | 未变（`d824a1d4…1dd88`） |
+
 # GitLite v1.3.50（Actions 刷新更快：详情 3 秒、列表 5 秒）
 
 > 上一版详情 5 秒一拍、列表 8 秒一拍，跑起来还是有点“慢半拍”。这一版把两处

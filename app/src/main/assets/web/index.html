@@ -53,6 +53,11 @@
       <button class="icon-btn" id="btn-back" aria-label="返回" hidden></button>
       <div class="appbar-title" id="appbar-title">GitLite</div>
       <div class="appbar-actions" id="appbar-actions"></div>
+      <!-- 内置浏览器被「最小化」后出现：点它把那个页面叫回前台（不重载）。
+           默认 hidden —— 只有真挂着一页时才显示，平时不占顶栏位置。
+           带一行「网页」字样：首页的「快捷地址」也长着地球图标，
+           光放一个地球，两枚并排分不出来。 -->
+      <button class="icon-btn browser-chip" id="browser-chip" aria-label="回到浏览器" hidden><span data-icon="globe" data-size="15"></span><span class="browser-chip-t" data-i18n="browser.reopen">网页</span></button>
     </div>
     <div class="progress" id="progress" hidden><div class="progress-bar"></div></div>
   </header>

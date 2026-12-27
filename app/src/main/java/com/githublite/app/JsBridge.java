@@ -1608,12 +1608,44 @@ public class JsBridge {
         activity.runOnUiThread(() -> {
             try {
                 Intent i = new Intent(activity, WebViewActivity.class);
+                /* NEW_TASK：浏览器在独立任务里（见 AndroidManifest），不加这个标志
+                   会直接抛 ActivityNotFoundException。同一个任务里已开着一页时，
+                   singleTask 会走 onNewIntent —— 带地址就换页，页面状态不受影响。 */
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
                 i.putExtra(WebViewActivity.EXTRA_URL, url);
                 i.putExtra(WebViewActivity.EXTRA_TITLE, title);
                 activity.startActivity(i);
+                activity.overridePendingTransition(0, 0);
             } catch (Exception e) {
                 Toast.makeText(activity, "无法打开页面", Toast.LENGTH_SHORT).show();
             }
+        });
+    }
+
+    /** 内置浏览器是否正挂在后台（主界面顶栏据此显示「回到浏览器」）。
+     *  <p>没有用 push：前端在 AppOnResume 里主动问一次就够了，
+     *  这样冷启动、切前后台、从小窗回来都走同一条路。 */
+    @JavascriptInterface
+    public boolean browserSuspended() {
+        try {
+            return WebViewActivity.isSuspended();
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    /** 点「回到浏览器」：把挂着的那个任务叫回前台。
+     *  <p>故意**不带** EXTRA_URL —— 不带地址 = 只叫窗口，不重载，
+     *  网页的滚动位置、输入过的内容、播放进度全都留着。 */
+    @JavascriptInterface
+    public void resumeBrowser() {
+        activity.runOnUiThread(() -> {
+            try {
+                Intent i = new Intent(activity, WebViewActivity.class);
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                activity.startActivity(i);
+                activity.overridePendingTransition(0, 0);
+            } catch (Exception ignored) { }
         });
     }
 

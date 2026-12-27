@@ -468,6 +468,51 @@
       return this.tabClicks() + '/' + at;
     },
 
+    /* ---------------- 内置浏览器最小化 ----------------
+       内置浏览器（WebViewActivity）被「最小化」后并没有关掉，那一页还停在后台
+       —— 页面、滚动位置、输入过的内容全都在。此时主界面顶栏多出一枚
+       「回到浏览器」，点它只是把那个任务叫回前台，一次都不重载。
+
+       这里的状态是**进程内状态**，不放 Store：
+       它反映的是「我这一趟进程里有没有挂着的浏览器页面」，进程重启就一定没有，
+       存下来反而会出现「按钮在、点进去是空白」的假状态。
+       权威值在原生（WebViewActivity.isSuspended），每次回前台问一次。 */
+    browserChipOn: false,
+
+    /** 显示 / 收起顶栏那枚「回到浏览器」 */
+    setBrowserChip: function (on) {
+      on = !!on;
+      var btn = document.getElementById('browser-chip');
+      if (!btn) return;
+      if (this.browserChipOn !== on) {
+        this.browserChipOn = on;
+        btn.hidden = !on;
+        /* 挂起期间底栏那串「还差几下」的算法跟着变（见 tabClicks），
+           页面上正显示着它就得重画一遍，否则数字和下一次点击对不上 */
+        try { if (window.App && App.refreshCacheTally) App.refreshCacheTally(); } catch (e) { }
+      }
+    },
+
+    /** 问原生要一次权威状态（冷启动、切前后台、小窗回来都走这条） */
+    syncBrowserChip: function () {
+      var on = false;
+      try {
+        if (window.NativeBridge && NativeBridge.browserSuspended) on = !!NativeBridge.browserSuspended();
+      } catch (e) { on = false; }
+      this.setBrowserChip(on);
+      return on;
+    },
+
+    /** 重写「清除缓存」行右侧那串「已点/阈值」。
+     *  只有挂起状态变了才需要（算法本身变了，见 tabClicks），页面重新渲染时
+     *  本来就会重算一遍，所以这里只补当前可见的那一行。 */
+    refreshCacheTally: function () {
+      var el = document.querySelector('#clearcache .v');
+      if (!el) return;
+      var t = this.cacheTally();
+      el.textContent = t;
+    },
+
     /* 进去过内置浏览器（WebViewActivity）就置了这个标记。
        它代表「这一轮已经算满」：浏览器里看网页留下的缓存不进另一套清理流程，
        下一次点底栏直接当第 N 下 —— 清的还是上面那一个 clearAllData。 */
@@ -478,8 +523,10 @@
     /* 当前这一轮已经点了多少下（设置页右侧要显示它） */
     tabClicks: function () {
       /* 内置浏览器回来后这一轮按「还差 1 下」显示：下一次点底栏就清，
-         右侧要是还写着「3/50」，那个数跟即将发生的事对不上。 */
-      if (this.browserStaged()) {
+         右侧要是还写着「3/50」，那个数跟即将发生的事对不上。
+         ⚠️ 浏览器「最小化挂在后台」时不算「回来了」：那一下点底栏并不清
+         （计数被暂停，见 bumpTabClick），还得按真实累计数显示。 */
+      if (this.browserStaged() && !this.browserChipOn) {
         var at = this.cacheClearAt();
         if (at) return at - 1;
       }
@@ -492,6 +539,11 @@
        不用在心里多加一格。（以前写成严格大于，等于第 N+1 下才清，右侧那个
        「还差几次」就永远比人想的少一格。） */
     bumpTabClick: function () {
+      /* 浏览器被最小化挂在后台时，底栏点击**一律不计数**（用户要求）：
+         这时点底栏只是在应用里正常切页，没有「浏览器缓存已攒满」这回事，
+         真按满了还会在浏览器还活着的时候把它的缓存清掉。
+         注意这里连 staged 标记都不消费 —— 等浏览器真关了再按老规矩算。 */
+      if (this.browserChipOn) return false;
       var rule = this.cacheClearAt();
       /* 标记只认一次，无论阈值是不是 0 都先收掉：留着它，用户之后哪天
          把条件从 0 改成 30，下一次点底栏就会莫名其妙立刻清一遍。 */
@@ -2062,6 +2114,21 @@
       Router.go(map[name]);
     };
   });
+
+  /* 「回到浏览器」：把最小化挂起的那一页叫回前台（不重载、不丢状态）。
+     按钮平时是 hidden 的，只在浏览器挂起期间出现 —— 见 App.setBrowserChip。 */
+  (function () {
+    var chip = document.getElementById('browser-chip');
+    if (chip) {
+      chip.onclick = function () {
+        try {
+          if (window.NativeBridge && NativeBridge.resumeBrowser) NativeBridge.resumeBrowser();
+        } catch (e) { }
+      };
+    }
+    /* 冷启动就把状态对一次：进程还活着、重进应用时不会漏掉挂着的页面 */
+    try { App.syncBrowserChip(); } catch (e) { }
+  })();
   // 胶囊宽度随视口变化，等分步长要跟着重算，旋屏/分屏后指示器才不会错位
   window.addEventListener('resize', function () { App.paintTabIndicator(); });
 
@@ -2589,6 +2656,9 @@
         try { if (window.iconFill) window.iconFill(document); } catch (e) {}
         try { if (window.App && App.paintTabIndicator) App.paintTabIndicator(); } catch (e) {}
         try { if (window.App && App.applySafeInsets) App.applySafeInsets(); } catch (e) {}
+        /* 内置浏览器最小化后回过应用：这时才该出现「回到浏览器」那枚按钮
+           （关掉浏览器再回来就自动收起来，判断全在原生那边） */
+        try { if (window.App && App.syncBrowserChip) App.syncBrowserChip(); } catch (e) {}
         /* 部分 ROM 回前台时视口尚未稳定，延迟一帧再补一次 */
         setTimeout(function () {
           try { if (window.iconFill) window.iconFill(document); } catch (e) {}

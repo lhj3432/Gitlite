@@ -53,6 +53,20 @@ public class WebViewActivity extends Activity {
     /* ---------------- 整页翻译 ---------------- */
     /** 正在打开的那一页（JsBridge 把译文送回来时要找它）。同时只可能有一个。 */
     private static volatile WebViewActivity CURRENT;
+
+    /* ---------------- 最小化到应用 ----------------
+     * 语义：把这一页「挂起」，不是关掉。
+     *   · 点顶栏的最小化 → 拉起 MainActivity，本页留在后台（独立任务，不会被清栈）；
+     *   · 主界面顶栏那枚「回到浏览器」→ 把本页所在任务叫回前台（onNewIntent 空转，
+     *     除非带了新地址，否则**一次都不重载**，滚动位置、表单、视频时间线全在）；
+     *   · 只有点 ✕ 或返回到底才是真的关（走 closeToApp，关闭后仍回到应用里）。
+     * suspended 只用来告诉主界面「浏览器还挂着一个」，以及挂起期间别算底栏点击。 */
+    private static volatile boolean suspended;
+
+    /** 是否有一页正挂在后台（主界面据此显示「回到浏览器」按钮） */
+    public static boolean isSuspended() {
+        return suspended && CURRENT != null;
+    }
     /** 注入脚本的正文（assets 里读一次，之后复用） */
     private static String injected;
     /** 配色适配脚本正文（同上） */
@@ -145,8 +159,20 @@ public class WebViewActivity extends Activity {
         close.setTextColor(Color.WHITE);
         close.setTextSize(18);
         close.setPadding(dp(8), dp(4), dp(16), dp(4));
-        close.setOnClickListener(v -> finish());
+        close.setOnClickListener(v -> closeToApp());
         bar1.addView(close);
+
+        /* 最小化：把这页挂起、回到应用里（不是关闭）。
+           放 ✕ 右边，两个「窗口动作」挨在一起；点它不销毁 WebView ——
+           页面停在原处，回来时滚动位置和输入过的内容都还在。 */
+        TextView mini = new TextView(this);
+        mini.setText("▾");
+        mini.setTextColor(Color.WHITE);
+        mini.setTextSize(18);
+        mini.setPadding(dp(10), dp(2), dp(10), dp(6));
+        mini.setContentDescription("最小化");
+        mini.setOnClickListener(v -> minimizeToApp());
+        bar1.addView(mini);
 
         LinearLayout titles = new LinearLayout(this);
         titles.setOrientation(LinearLayout.VERTICAL);
@@ -718,6 +744,61 @@ public class WebViewActivity extends Activity {
         return (int) (v * getResources().getDisplayMetrics().density + 0.5f);
     }
 
+    /* ================= 最小化 / 回到浏览器 ================= */
+
+    /** 挂起本页、回到应用里。不 finish：WebView 连同页面状态一起留在后台。 */
+    private void minimizeToApp() {
+        suspended = true;
+        try {
+            Intent i = new Intent(this, MainActivity.class);
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(i);
+            overridePendingTransition(0, 0);
+        } catch (Throwable t) {
+            /* 拉不起来（极少见）就当作没按过，留在浏览器里比黑屏好 */
+            suspended = false;
+        }
+    }
+
+    /** 真正关掉，并回到应用里。
+     *  本页在独立任务里，直接 finish 会掉回桌面，所以先把 MainActivity 叫到前台。
+     *  关闭 ≠ 挂起：关了就清 existing 状态，主界面的「回到浏览器」也随之消失。 */
+    private void closeToApp() {
+        suspended = false;
+        try {
+            Intent i = new Intent(this, MainActivity.class);
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(i);
+            overridePendingTransition(0, 0);
+        } catch (Throwable ignored) { }
+        finish();
+        overridePendingTransition(0, 0);
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        suspended = false;   // 又看得见了，主界面的回跳按钮该收起来
+    }
+
+    /** 同一个任务里的再次启动（singleTask）。
+     *  带地址 = 用户点了新链接 → 换页；不带地址 = 只是把窗口叫回前台 → 什么都不做，
+     *  这正是不丢内容的关键。 */
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        suspended = false;
+        if (intent == null) return;
+        String u = intent.getStringExtra(EXTRA_URL);
+        if (TextUtils.isEmpty(u) || webView == null) return;
+        if (!TextUtils.isEmpty(currentUrl) && u.equals(currentUrl)) return;
+        currentUrl = u;
+        resetChain(u);
+        if (addr != null) addr.setText(u);
+        try { webView.loadUrl(u); } catch (Throwable ignored) { }
+    }
+
     /** 返回键的处理体（由 onCreate 里注册的 OnBackInvokedCallback 调用） */
     private void handleBack() {
         if (customView != null) {           // 视频全屏中：先退出全屏
@@ -727,7 +808,7 @@ public class WebViewActivity extends Activity {
         if (webView != null && webView.canGoBack()) {
             webView.goBack();
         } else {
-            finish();
+            closeToApp();
         }
     }
 
@@ -756,6 +837,7 @@ public class WebViewActivity extends Activity {
         chain = null;
         originUrl = null;
         if (CURRENT == this) CURRENT = null;
+        suspended = false;      // 真关了：主界面那枚「回到浏览器」不再有意义
         super.onDestroy();
     }
 }
