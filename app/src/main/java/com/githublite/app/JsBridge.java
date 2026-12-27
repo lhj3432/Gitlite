@@ -3526,11 +3526,13 @@ public class JsBridge {
                    不跳过就会拿作废的状态再判一次「慢 / 卡死」，触发二次换道。 */
                 if (t.switching) continue;
                 long status = -1, sofar = -1, dmTotal = -1;
+                int dmReason = 0;
                 android.database.Cursor c = null;
                 try {
                     c = dm.query(new DownloadManager.Query().setFilterById(id));
                     if (c == null || !c.moveToFirst()) continue;
                     int si = c.getColumnIndex(DownloadManager.COLUMN_STATUS);
+                    int ri = c.getColumnIndex(DownloadManager.COLUMN_REASON);
                     int bi = c.getColumnIndex(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR);
                     int ti = c.getColumnIndex(DownloadManager.COLUMN_TOTAL_SIZE_BYTES);
                     if (si >= 0) status = c.getInt(si);
@@ -3539,6 +3541,7 @@ public class JsBridge {
                        进度保护要算百分比，靠它（HEAD 探出来的 expectedBytes
                        常常是 0 —— 很多镜像不响应 HEAD）。 */
                     if (ti >= 0) dmTotal = c.getLong(ti);
+                    if (ri >= 0) dmReason = c.getInt(ri);
                 } catch (Throwable ignored) { } finally {
                     if (c != null) c.close();
                 }
@@ -3549,9 +3552,29 @@ public class JsBridge {
                     finishDownload(id);
                     continue;
                 }
-                /* 排队中 / 被系统暂停（比如等 WiFi）：不是通道的锅，别动它 */
-                if (status == DownloadManager.STATUS_PENDING
-                        || status == DownloadManager.STATUS_PAUSED) continue;
+                /* 被系统暂停（用户暂停 / 等 WiFi）：不是通道的锅，别动它 */
+                if (status == DownloadManager.STATUS_PAUSED) continue;
+                if (status == DownloadManager.STATUS_PENDING) {
+                    /*
+                      以前这里和 PAUSED 一起被无条件跳过，于是「排上了但一直不动」
+                      的通道永远不会被连接超时管到 —— 直连通常在第一次查询时就已经
+                      是 RUNNING（所以看起来「只有直连生效」），而镜像前缀要先过一层
+                      中转，DownloadManager 常常长时间停在 PENDING。
+
+                      不能一刀切地判它超时：多个任务排队时，后面的本来就该等前面的。
+                      所以只在「没有别的任务正在下」且「等网络 / 用户暂停」以外的
+                      情况下，才把它当成「这条通道连不上」。
+                    */
+                    boolean queued = dmReason == DownloadManager.PAUSED_WAITING_FOR_NETWORK
+                            || dmReason == DownloadManager.PAUSED_QUEUED_FOR_WIFI
+                            || othersDownloading(id);
+                    if (queued) continue;
+                    if (t.firstDataAt == 0 && now - t.startedAt >= sConnectMs
+                            && t.idx + 1 < t.urls.size()) {
+                        switchChannel(t, "连接超时");
+                    }
+                    continue;
+                }
                 if (sofar < 0) continue;
 
                 /*
@@ -3707,7 +3730,13 @@ public class JsBridge {
                        出过数据又不动 —— 这是「半路断气」，看卡死超时。
                        以前一律按连接超时，等于把用户调的卡死超时在这条路上废掉了。 */
                     boolean notYet = st.lastDataAt <= 0;
-                    long idleFrom = notYet ? st.startedAt : st.lastDataAt;
+                    /* ⚠️ 必须用**这一条候选**的发车时刻，不能用整个任务的 startedAt：
+                       任务可能在第一条通道上已经耗了十几秒才换过来，拿任务起点算，
+                       新通道一上来就已经「超时」，于是每换一条都立刻被判死、
+                       一路连环换到底 —— 这就是「除直连外连接超时形同虚设」的根。
+                       每条候选从自己开始请求那一刻重新计时（st.candAt）。 */
+                    long chFrom = st.candAt > 0 ? st.candAt : st.startedAt;
+                    long idleFrom = notYet ? chFrom : st.lastDataAt;
                     long limit = notYet ? sConnectMs : sStallMs;
                     if (now - idleFrom < limit) continue;
                     st.autoSwitch = true;
@@ -4730,6 +4759,7 @@ public class JsBridge {
             st.switchReq = false;
             st.autoSwitch = false;
             st.slowGiveUp = false;      /* 新通道，慢判定重新上岗 */
+            st.candAt = System.currentTimeMillis();   /* 连接超时从这一刻重新算 */
             /* 显示名，不是前缀地址 —— channelKey() 给的是
                "https://gh-proxy.at9.net/" 这种拼接口子，直接印在下载
                列表里就是一行 URL，用户认不出「这是哪条通道」。 */
@@ -5355,6 +5385,14 @@ public class JsBridge {
          * 用户看到的就是「明明超过换道阈值了，就是不动」。
          */
         volatile long lastDataAt = 0;
+        /**
+         * **这一条候选**的发车时刻（换一条就刷新一次）。
+         *
+         * <p>连接超时必须从这里算，不能从 {@link #startedAt}（任务起点）算：
+         * 任务换到第 2、3 条通道时，任务起点早已过去十几秒，拿它判「还没连上」
+         * 会一上来就超时，连环换道。startedAt 只用于「整个任务等了多久」这类展示。
+         */
+        volatile long candAt = 0;
         volatile long done = 0;
         volatile long total = -1;
         volatile String channel = "";
@@ -6924,6 +6962,25 @@ public class JsBridge {
      * @param expected     兜底总长（发车前 HEAD 探的，≤0 表示没探到）
      * @param speed        这一拍的速度（字节/秒）
      */
+    /**
+     * 除自己以外，还有没有别的下载任务正在「有字节进账」。
+     *
+     * <p>DownloadManager 是排队的：别人的任务在跑时，我这个 PENDING 只是排队，
+     * 不该被连接超时判死。反过来，没有别人在跑而我一直 PENDING，
+     * 那就是这条通道压根没接上。
+     */
+    private boolean othersDownloading(long selfId) {
+        try {
+            for (Map.Entry<Long, DlTask> e : downloads.entrySet()) {
+                if (e.getKey() == null || e.getKey() == selfId) continue;
+                DlTask o = e.getValue();
+                if (o == null || o.switching) continue;
+                if (o.firstDataAt > 0) return true;
+            }
+        } catch (Throwable ignored) { }
+        return false;
+    }
+
     private static boolean slowToSwitch(long now, long firstDataAt, int strikes,
                                         long done, long total, long expected, long speed) {
         if (firstDataAt <= 0) return false;                  /* 还没出首字节：在建连，不是慢 */
