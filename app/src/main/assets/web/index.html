@@ -93,6 +93,9 @@
 <script src="js/embedded-token.js"></script>
 <script src="js/api.js"></script>
 <script src="js/ui.js"></script>
+<!-- JSON5 官方解析器（json5 v2.2.3，MIT）。lint.js 用它定位 .json5/.jsonc 的错，
+     自带行:列，比「先抹平再 parse」准得多。必须在 lint.js 之前。 -->
+<script src="vendor/json5.min.js"></script>
 <!-- 文件页的结构检查（JSON 解析 / 括号配对 / 标签配对）。纯本机运算，不联网 -->
 <script src="js/lint.js"></script>
 <script src="js/md.js"></script>
