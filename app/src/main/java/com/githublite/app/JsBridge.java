@@ -1458,6 +1458,19 @@ public class JsBridge {
     }
 
     /**
+     * 删掉一条键值。
+     *
+     * <p>「清除缓存」要清的那几位（搜索历史、公告、Release 时间戳…）住在 A 的
+     * 设置文件里，删 B 的文件删不到它们，写空串又会在文件里留一个名字 ——
+     * 于是给前端一个真正 remove 的入口（PrefsFile 落盘时会把这些键抹掉，
+     * 文件也跟着变短）。
+     */
+    @JavascriptInterface
+    public void delPref(String key) {
+        try { AppStore.prefs(activity, "hub_prefs").edit().remove(key).apply(); } catch (Throwable ignored) { }
+    }
+
+    /**
      * 「检测通知周期」：设置页那项改了之后由前端调进来。
      *
      * <p>为什么不只用 setPref 写个键：光是写值的话，已经排好的那条 alarm
@@ -1523,9 +1536,33 @@ public class JsBridge {
 
     /* ---------------- 背景图（内置浏览器要用） ---------------- */
 
-    /** 背景图在私有目录里的落点（用户设置，不是缓存，不进清缓存的范围） */
+    /**
+     * 背景图在私有目录里的落点。
+     *
+     * <p>它属于「用户选的资料」—— 删了会少一张壁纸，所以按 A/B 规则该在 A。
+     * 以前写在 {@code filesDir} 根上：既不在 A 也不在 B，清缓存扫不到（B 才算缓存），
+     * 也就不算「用户数据」额度里的一份，目录上说不通。
+     *
+     * <p>老机器上那份还在原地，这里顺手搬进 A：同一分区 rename，不留第二份。
+     */
     static java.io.File backdropFile(android.content.Context c) {
-        return new java.io.File(c.getFilesDir(), "backdrop.jpg");
+        java.io.File f = new java.io.File(AppStore.dirA(c), "backdrop.jpg");
+        try {
+            java.io.File old = new java.io.File(c.getFilesDir(), "backdrop.jpg");
+            if (!f.exists() && old.isFile()) {
+                if (!old.renameTo(f)) {
+                    try (java.io.FileInputStream in = new java.io.FileInputStream(old);
+                         java.io.FileOutputStream out = new java.io.FileOutputStream(f)) {
+                        byte[] buf = new byte[8192];
+                        int n;
+                        while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                    }
+                    //noinspection ResultOfMethodCallIgnored
+                    old.delete();
+                }
+            }
+        } catch (Throwable ignored) { }
+        return f;
     }
 
     /**

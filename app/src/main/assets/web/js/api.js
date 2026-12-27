@@ -902,6 +902,19 @@
       } else {
         try { localStorage.setItem(k, raw); } catch (e) {}
       }
+    },
+    /* 删掉一条键值（不是写空串 —— 写空串在设置文件里还留着这个名字，
+       「清除缓存」要的是把这些缓存键整条拿掉，文件也跟着小一圈）。
+       桥太老、没有 delPref 时退回写空串：getJSON 见空值一律给默认值。 */
+    delJSON: function (k) {
+      if (hasNative()) {
+        var nb = window.NativeBridge;
+        if (nb && typeof nb.delPref === 'function') {
+          try { nb.delPref(k); return; } catch (e) {}
+        }
+        try { nb.setPref(k, ''); return; } catch (e) {}
+      }
+      try { localStorage.removeItem(k); } catch (e) {}
     }
   };
   window.Store = Store;
@@ -1860,7 +1873,7 @@
      * 拿输出的哈希对「设置 → 关于 → 源码指纹」里显示的那串，
      * 一致就说明手上的包确实来自这份源码。
      */
-    SRC_SHA256: 'b3bd24a8469caa1892c3e9d377a677c2c393046e4a8dc2e1fdb4408a54d75c03'
+    SRC_SHA256: 'ff58be3334e1245c135e9e35ec53b3e7c857645df476d22b80a1fb7422a57f36'
   };
 
   window.API = API;

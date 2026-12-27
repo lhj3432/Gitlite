@@ -76,6 +76,22 @@
      */
     SETTING_KEYS: ['home_picks', 'explore_cats'],
 
+    /* 存在 A（设置文件）里、却属于「删了只是下次重拉一遍」的那几个键。
+     *
+     * A/B 分家解决的是「文件放哪儿」，可这几位是**键**：它们跟设置住在同一个
+     * prefs 文件里，清缓存只删 B 的文件，自然碰不到 —— 搜索历史清不掉就是这么来的。
+     * 所以这里单独列一张「A 里的缓存键」清单，clearAllData 按名删掉。
+     *
+     * 判据只有一条：删掉之后用户会不会丢东西。搜索结果、公告、Release 时间戳、
+     * 「上次停在哪个页签」都是联网/用着就又有了；而 Star 收藏夹、首页挑的项目、
+     * 通知记账单丢了就回不来，那些不在这张表里。 */
+    CACHE_KEYS: [
+      'gh_search_hist',     // 搜索页「历史记录」
+      'changelog_feed',     // 首页「更新公告」（6 小时 TTL，重拉就是新内容）
+      'reltimes_v1',        // 仓库页 Release 时间戳缓存
+      'repoTabX'            // 每个仓库上次停在哪个页签
+    ],
+
     /* 清缓存的规则只有一条：缓存清掉，设置全留（面板里已经没有「顺带清设置」
        的选项了，所以这里也不再收参数）。 */
     clearAllData: function () {
@@ -86,11 +102,24 @@
       /* 2) 译文缓存（连带「这段翻不出来」的标记、引擎热度） */
       try { if (window.GhTranslator && window.GhTranslator.clearCache) window.GhTranslator.clearCache(); } catch (e) { }
 
+      /* 2b) A 里那几个「缓存性质的键」：搜索历史、公告、Release 时间戳…
+             它们住在设置文件里，光删 B 的文件删不到（见 CACHE_KEYS 的注释） */
+      for (var ci = 0; ci < this.CACHE_KEYS.length; ci++) {
+        try { window.Store.delJSON(this.CACHE_KEYS[ci]); } catch (e) { }
+      }
+
       /* 3) localStorage 里老版本的副本。有桥的时候它纯粹是残留（设置只写原生），
             没有桥（浏览器里调试）时它就是唯一存储，那就别动。 */
       if (window.NativeBridge) {
         try { localStorage.clear(); } catch (e) { }
       }
+
+      /* 3b) 累计点击数归零：手动点过「清除缓存」之后，右侧还挂着「11/30」
+             就是在说一件已经做完的事。自动触发那条路本来就先归零，这里一起兜住。
+             同一个理由也要把「已算满一轮」的标记收掉，否则下次点底栏会白清一遍。 */
+      try { window.Store.setJSON('tab_clicks', 0); } catch (e) { }
+      try { window.Store.setJSON('browser_visit', 0); } catch (e) { }
+      try { if (this.refreshCacheTally) this.refreshCacheTally(); } catch (e) { }
 
       /* 4) 原生侧：清空 B + WebView 缓存（见 JsBridge.clearCacheDeep） */
       var nb = window.NativeBridge;

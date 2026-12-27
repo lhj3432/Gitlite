@@ -137,7 +137,11 @@ public final class ImageProxy {
     private final android.content.SharedPreferences authPrefs;
 
     ImageProxy(Context ctx, TokenProvider tokens) {
-        this.dir = new File(ctx.getCacheDir(), "imgproxy");
+        /* 图片代理的落点：B/img（外部缓存）。
+           以前是内部 cacheDir/imgproxy —— 也算缓存、也会被清，但它既不在 A 也不在 B，
+           「清缓存 = 清空 B」这条规则就得多写一处例外。挪进 B 之后一个地方管到底；
+           外部缓存拿不到时 AppStore.dirB 自己退回内部 cacheDir/b。 */
+        this.dir = new File(AppStore.dirB(ctx), "img");
         this.tokens = tokens;
         this.authPrefs = ctx == null ? null
                 : AppStore.prefsB(ctx, "imgproxy_auth");
