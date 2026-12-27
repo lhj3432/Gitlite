@@ -237,8 +237,29 @@ final class DownloadChannels {
     static String normalizePrefix(String raw) {
         if (raw == null) return "";
         String p = raw.trim();
+        /* 复制粘贴常带的零宽字符和成对引号：不清掉，前缀永远匹配不上任何请求 */
+        p = p.replace("\u200b", "").replace("\ufeff", "");
+        if (p.length() > 1 && ((p.startsWith("\"") && p.endsWith("\""))
+                || (p.startsWith("'") && p.endsWith("'")))) {
+            p = p.substring(1, p.length() - 1).trim();
+        }
         if (p.isEmpty()) return "";
         if (!p.startsWith("http://") && !p.startsWith("https://")) p = "https://" + p;
+        /*
+          有人会把「前缀 + 原始地址」整段贴进来：https://cdn.gh-proxy.org/https://
+
+          以前下面那个循环会把末尾的斜杠全吃掉，得到 .../https: 再加一个斜杠，
+          存下来就是 https://cdn.gh-proxy.org/https:/ —— 拼出来的地址必然 404，
+          用户看到的就是「这条通道加了也用不了」。末尾这段协议头本来就是多余的，
+          这里先整段摘掉（前缀本身以斜杠结尾，拼原地址时才不会缺分隔符）。
+        */
+        String low = p.toLowerCase(java.util.Locale.US);
+        for (String tail : new String[]{"/https://", "/http://"}) {
+            if (low.endsWith(tail)) {
+                p = p.substring(0, p.length() - tail.length());
+                low = p.toLowerCase(java.util.Locale.US);
+            }
+        }
         while (p.endsWith("/") && p.length() > "https://".length() + 1) p = p.substring(0, p.length() - 1);
         if (!p.endsWith("/")) p = p + "/";
         return p;

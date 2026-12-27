@@ -2362,6 +2362,7 @@ public class JsBridge {
      * <ol>
      *   <li>contents 接口（带令牌 + raw Accept）—— 公私库都能取，匿名也能取公开库；</li>
      *   <li>raw 直连（公开库才带得动；私有库会快速 404，正好接着往下换）；</li>
+     *   <li>云速 CDN（jsdelivr，仅公有库，由前端拼好传进来）；</li>
      *   <li>raw 地址的各条加速镜像（用户配了什么就用什么，没配就只有前两条）。</li>
      * </ol>
      * 三条以外的路不猜：不解析 raw 地址里的 ref（ref 可以带斜杠，解析必然出错）。
@@ -2372,8 +2373,8 @@ public class JsBridge {
      * @param headersJson 前端给的请求头（含 Authorization 时私有库才取得动）
      */
     @JavascriptInterface
-    public void downloadRepoFile(String rawUrl, String apiUrl, String filename,
-                                 String headersJson) {
+    public void downloadRepoFile(String rawUrl, String apiUrl, String cdnUrl,
+                                 String filename, String headersJson) {
         final String name = (filename == null || filename.isEmpty()) ? "download" : filename;
         final java.util.List<String> cands = new java.util.ArrayList<>();
         final java.util.List<java.util.Map<String, String>> hs = new java.util.ArrayList<>();
@@ -2382,6 +2383,18 @@ public class JsBridge {
             ah.put("Accept", "application/vnd.github.raw");   /* 不加这条拿到的是 base64 JSON */
             cands.add(apiUrl);
             hs.add(ah);
+        }
+        /* 云速（jsdelivr）是正规 CDN，只代理仓库文件、匿名可取，国内速度远好于
+           那些免费小代理。地址由前端按已知的 owner/repo/ref/path 拼好交进来
+           （私有库不拼：jsdelivr 看不到私有内容，只会 404）。 */
+        if (cdnUrl != null && !cdnUrl.isEmpty()) {
+            /* 云速是第三方 CDN：令牌绝不能发给它，头里只留一个 Accept */
+            java.util.Map<String, String> ch2 = headersFrom(headersJson);
+            ch2.remove("Authorization");
+            ch2.remove("Cookie");
+            ch2.put("Accept", "*/*");
+            cands.add(cdnUrl);
+            hs.add(ch2);
         }
         if (rawUrl != null && !rawUrl.isEmpty()) {
             java.util.Map<String, String> rh = headersFrom(headersJson);
@@ -5948,6 +5961,85 @@ public class JsBridge {
         DownloadChannels.setList(l);
         saveChannels();
         return true;
+    }
+
+    /**
+     * 保存后立刻实测这条前缀：协议不对就自己换过来。
+     *
+     * <p>为什么需要：加一条通道时只写域名，App 只能先补一个协议头。补 https
+     * 是「更安全」的默认，但有些镜像**只认 http**（反过来也一样），于是用户
+     * 看到的就是「保存成功了，一用就失败」—— 云析那条就是这么被反馈的。
+     *
+     * <p>这里不猜：拿一个几 KB 的公开文件各试一次，哪个协议能读回字节就用哪个，
+     * 换了协议会明说一句。跑在线程池里，不挡界面。
+     */
+    @JavascriptInterface
+    public void channelVerifyByPrefix(final String prefix) {
+        if (prefix == null || prefix.isEmpty()) return;
+        pool.execute(() -> {
+            try {
+                final String p = DownloadChannels.normalizePrefix(prefix);
+                DownloadChannels.Ch target = null;
+                for (DownloadChannels.Ch c : DownloadChannels.list()) {
+                    if (c.prefix != null && c.prefix.equalsIgnoreCase(p)) { target = c; break; }
+                }
+                if (target == null) return;
+                if (probePrefixDownload(p)) {
+                    toast("通道可用：" + target.label);
+                    return;
+                }
+                String alt = swapScheme(p);
+                if (alt != null && probePrefixDownload(alt)) {
+                    /* 换协议：id / 名字都不动，只换地址 */
+                    java.util.List<DownloadChannels.Ch> l =
+                            new java.util.ArrayList<>(DownloadChannels.list());
+                    for (int i = 0; i < l.size(); i++) {
+                        DownloadChannels.Ch c = l.get(i);
+                        if (!c.id.equals(target.id)) continue;
+                        l.set(i, new DownloadChannels.Ch(c.id, c.label, alt, c.builtin, c.verified));
+                        break;
+                    }
+                    DownloadChannels.setList(l);
+                    saveChannels();
+                    toast("https 不通，已自动改用 http：" + target.label);
+                    return;
+                }
+                toast("这条通道现在取不到文件（协议已按你的写法保存）");
+            } catch (Throwable ignored) { }
+        });
+    }
+
+    /** 把 https:// 换成 http://（反向亦然），用于「另一个协议试试」 */
+    private static String swapScheme(String p) {
+        if (p == null) return null;
+        if (p.startsWith("https://")) return "http://" + p.substring(8);
+        if (p.startsWith("http://")) return "https://" + p.substring(7);
+        return null;
+    }
+
+    /** 拿一个小文件试这条前缀：能读回字节才算可用（只看域名能打开会被错误页骗） */
+    private static boolean probePrefixDownload(String prefix) {
+        java.net.HttpURLConnection c = null;
+        try {
+            String u = prefix + "https://raw.githubusercontent.com/git/git/master/README.md";
+            c = (java.net.HttpURLConnection) new java.net.URL(u).openConnection();
+            c.setConnectTimeout(3000);
+            c.setReadTimeout(5000);
+            c.setInstanceFollowRedirects(true);
+            c.setRequestProperty("Accept", "*/*");
+            c.setRequestProperty("User-Agent", "GitLite");
+            int code = c.getResponseCode();
+            if (code < 200 || code >= 300) return false;
+            java.io.InputStream in = c.getInputStream();
+            byte[] buf = new byte[256];
+            int n = in.read(buf);
+            try { in.close(); } catch (Throwable ignored) { }
+            return n > 0;
+        } catch (Throwable t) {
+            return false;
+        } finally {
+            if (c != null) { try { c.disconnect(); } catch (Throwable ignored) { } }
+        }
     }
 
     /** 改一条通道的地址和名字（id 不变，所以用户选中的那条不会掉） */

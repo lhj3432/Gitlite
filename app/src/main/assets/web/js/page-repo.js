@@ -1156,7 +1156,7 @@
    *         而且 App 自己显示同一个文件走的就是这条，能看就说明能下；
    *   · raw.githubusercontent.com/{r}/{ref}/{path} —— 公开库最快的一条，
    *         后面还接着用户配的各条加速镜像。
-   * 原生按「contents → raw 直连 → raw 镜像」的顺序试，失败自动换下一条，
+   * 原生按「contents → 云速 → raw 直连 → raw 镜像」的顺序试，失败自动换下一条，
    * 下载列表里也有「更换通道」。令牌只发给 api.github.com，raw 与镜像不带。
    * ref 与 path 都按「路径段」编码，斜杠保留原样。
    * ------------------------------------------------------------ */
@@ -1166,6 +1166,15 @@
       encodePath(ref) + '/' + encodePath(fpath);
     var apiUrl = 'https://api.github.com/repos/' + repo.full_name + '/contents/' +
       encodePath(fpath) + '?ref=' + encodeURIComponent(ref);
+    /* 云速（jsdelivr）只认公开仓库：`/gh/{owner}/{repo}@{ref}/{path}`。
+       分支名里带斜杠时这条跳过 —— @ref 只吃一段，拼出来必然 404。
+       主机用 cdn.jsdelivr.net：fastly 那个子域对 /gh/ 会 301 回
+       raw.githubusercontent.com，等于绕回那条国内最容易断的路。 */
+    var cdnUrl = '';
+    if (!repo.private && ref.indexOf('/') < 0) {
+      cdnUrl = 'https://cdn.jsdelivr.net/gh/' + repo.full_name + '@' +
+        encodeURIComponent(ref) + '/' + encodePath(fpath);
+    }
 
     /* 令牌给 contents 接口用：私有库非它不可，公开库带着也不会出错（还能吃
        更高的限流额度）。原生侧走 raw / 镜像候选时会把凭据摘掉，所以这里
@@ -1179,7 +1188,7 @@
     /* 不传 category：仓库文件就落在 Download/GitLite/ 根下，
        以前传的是 'file'，会在下载目录里平白多出一层 file/ 子文件夹。 */
     if (window.Native && typeof window.Native.downloadRepoFile === 'function' &&
-        window.Native.downloadRepoFile(rawUrl, apiUrl, name, headers)) {
+        window.Native.downloadRepoFile(rawUrl, apiUrl, cdnUrl, name, headers)) {
       return;
     }
     /* 老桥（没有 downloadRepoFile）退到只给一条地址：私有库给 API，公开库给 raw */

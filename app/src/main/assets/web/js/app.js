@@ -1268,7 +1268,9 @@
               done = false;
             }
             if (!done) return UI.toast(window.I18n.t("保存失败：地址不合法，或与已有通道重复"));
-            UI.toast(isNew ? window.I18n.t('已新增通道') : window.I18n.t('已保存'));
+            /* 保存后让原生立刻实测一次：只写域名时 App 会先补 https，
+               但有些镜像只认 http —— 实测不通就自己换过来，别等用户下载失败才发现 */
+            try { if (NB.channelVerifyByPrefix) NB.channelVerifyByPrefix(prefix); } catch (e) { }
             /* 清单变了，旧成绩对不上号 —— 不在管理面板里偷偷起一轮：
                测速面板一打开本来就会按新清单重跑一轮，这里只需要把
                已经作废的旧成绩从缓存里去掉，免得首帧还显示着已删通道的数 */

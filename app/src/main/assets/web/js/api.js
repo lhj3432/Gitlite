@@ -710,11 +710,11 @@
      * 只有一个 headersJson 的通用入口表达不了。老桥没有这个方法时返回 false，
      * 调用方自己退回 downloadFile。
      */
-    downloadRepoFile: function (rawUrl, apiUrl, name, headers) {
+    downloadRepoFile: function (rawUrl, apiUrl, cdnUrl, name, headers) {
       var NB = window.NativeBridge;
       if (!(NB && typeof NB.downloadRepoFile === 'function')) return false;
       try {
-        NB.downloadRepoFile(rawUrl || '', apiUrl || '', name || 'download',
+        NB.downloadRepoFile(rawUrl || '', apiUrl || '', cdnUrl || '', name || 'download',
           headers ? JSON.stringify(headers) : null);
         return true;
       } catch (e) {
@@ -1894,7 +1894,7 @@
      * 拿输出的哈希对「设置 → 关于 → 源码指纹」里显示的那串，
      * 一致就说明手上的包确实来自这份源码。
      */
-    SRC_SHA256: '9b4b5714a6be8eb89bec5b21e85fab887ead4bfe77d95a8c5119ad0c37012640'
+    SRC_SHA256: '8403a7747a3aa50d2c4d2bffa965f64fc9c1dbf141a0d03cb93f8fc82b8281e4'
   };
 
   window.API = API;
