@@ -975,13 +975,19 @@
      */
     openDownloadSettings: function () {
       var NB = window.NativeBridge;
-      var tun = { slowKb: 200, keepRatio: 0.5, defaultKb: 200, defaultRatio: 0.5, minKb: 32, maxKb: 10240 };
+      var tun = { slowKb: 200, keepRatio: 0.5, defaultKb: 200, defaultRatio: 0.5, minKb: 32, maxKb: 10240,
+        graceSec: 5, defaultGraceSec: 5, minGraceSec: 2, maxGraceSec: 20 };
       try { tun = JSON.parse((NB && NB.getDlTuning ? NB.getDlTuning() : '') || '{}') || tun; } catch (e) {
      }
-      var state = { slowKb: Number(tun.slowKb) || 200, keepRatio: Number(tun.keepRatio) };
+      var state = {
+        slowKb: Number(tun.slowKb) || 200, keepRatio: Number(tun.keepRatio),
+        graceSec: Number(tun.graceSec) || 5
+      };
       if (!(state.keepRatio > 0)) state.keepRatio = 0.5;
       var minKb = Number(tun.minKb) || 32;
       var maxKb = Number(tun.maxKb) || 10240;
+      var minGrace = Number(tun.minGraceSec) || 2;
+      var maxGrace = Number(tun.maxGraceSec) || 20;
 
       /* 测速样本：原生侧默认是本项目的一个 Release 附件（speed-test.txt），
          这里允许换 —— 换的理由只有一个：「尺子」自己对你这边的网络不友好，
@@ -994,16 +1000,24 @@
          说明一长，行高就被撑到 100px 上下，一屏放不下三行 */
       var body =
         '<div class="ch-tip">' +
-        window.I18n.t("两个刻度改完立刻生效，不用重装：慢阈值默认 ") + (Number(tun.defaultKb) || 200) +
+        window.I18n.t("三个刻度改完立刻生效，不用重装：慢阈值默认 ") + (Number(tun.defaultKb) || 200) +
         window.I18n.t(" KB/s（") + minKb + '～' + maxKb + window.I18n.t("），进度保护比例默认 ") +
-        (Number(tun.defaultRatio) || 0.5) + window.I18n.t("（0.1～1）。") + '</div>' +
+        (Number(tun.defaultRatio) || 0.5) + window.I18n.t("（0.1～1），换道延时默认 ") +
+        (Number(tun.defaultGraceSec) || 5) + window.I18n.t(" 秒（") + minGrace + '～' + maxGrace +
+        window.I18n.t("）。") + '</div>' +
         '<div class="list">' +
         /* 数字框放在文字右侧：这两个刻度是「填个数」而不是「点一下进下一层」，
            一行里直接改完，少一次进出。行与数字框都取自共用件（UI.settingRow /
            UI.numBox），和「活动筛选」里的时间范围是同一套。 */
         UI.settingRow({
+          title: window.I18n.t('换道延时'),
+          desc: window.I18n.t('出首字节后观察这么久，仍慢才换道'),
+          control: UI.numBox({ id: 'ds-grace', value: state.graceSec, unit: window.I18n.t(' 秒'),
+            attrs: 'min="' + minGrace + '" max="' + maxGrace + '" inputmode="numeric"' })
+        }) +
+        UI.settingRow({
           title: window.I18n.t('慢阈值'),
-          desc: window.I18n.t('连续 3 秒都低于它就换道'),
+          desc: window.I18n.t('低于它连续几秒就换道'),
           control: UI.numBox({ id: 'ds-slow', value: state.slowKb, unit: 'KB/s',
             attrs: 'min="' + minKb + '" max="' + maxKb + '"' })
         }) +
@@ -1038,6 +1052,17 @@
 
           /* 两个数字框：失焦/回车校验，越界夹回范围并写回框里，
              不留「框里 50000、实际按 10240 跑」这种对不上的状态 */
+          var graceIn = root.querySelector('#ds-grace');
+          if (graceIn) graceIn.onchange = function () {
+            var v = Math.round(Number(graceIn.value));
+            if (!isFinite(v)) v = state.graceSec;
+            if (v < minGrace) v = minGrace;
+            if (v > maxGrace) v = maxGrace;
+            graceIn.value = v;
+            if (v === state.graceSec) return;
+            state.graceSec = v;
+            saveTune(window.I18n.t('换道延时已更新：') + v + window.I18n.t(' 秒'));
+          };
           var slowIn = root.querySelector('#ds-slow');
           if (slowIn) slowIn.onchange = function () {
             var v = Math.round(Number(slowIn.value));

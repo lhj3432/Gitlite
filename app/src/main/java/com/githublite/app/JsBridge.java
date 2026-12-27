@@ -5006,6 +5006,7 @@ public class JsBridge {
     private static volatile double sKeepRatio = DEFAULT_KEEP_RATIO;
     private static final String DL_SLOW_KEY = "dl_slow_bps";
     private static final String DL_KEEP_KEY = "dl_keep_ratio";
+    private static final String DL_GRACE_KEY = "dl_grace_ms";
 
     /** 当前慢阈值（字节/秒） */
     static long slowBps() { return sSlowBps; }
@@ -5017,20 +5018,29 @@ public class JsBridge {
     void refreshDlTuning() {
         long slow = DEFAULT_MIN_SPEED_BPS;
         double ratio = DEFAULT_KEEP_RATIO;
+        long grace = DEFAULT_GRACE_MS;
         try {
             android.content.SharedPreferences sp =
                     AppStore.prefs(activity, DL_PREFS);
             slow = sp.getLong(DL_SLOW_KEY, DEFAULT_MIN_SPEED_BPS);
             ratio = Double.longBitsToDouble(sp.getLong(DL_KEEP_KEY,
                     Double.doubleToRawLongBits(DEFAULT_KEEP_RATIO)));
+            grace = sp.getLong(DL_GRACE_KEY, DEFAULT_GRACE_MS);
         } catch (Throwable ignored) { }
         sSlowBps = clampSlowBps(slow);
         sKeepRatio = clampKeepRatio(ratio);
+        sGraceMs = clampGraceMs(grace);
     }
 
     /** 慢阈值允许 32KB/s ～ 10MB/s：再小等于永不判慢，再大等于什么都嫌慢 */
     private static long clampSlowBps(long v) {
         long lo = 32 * 1024L, hi = 10 * 1024 * 1024L;
+        return v < lo ? lo : (v > hi ? hi : v);
+    }
+
+    /** 换道延时允许 2 ～ 20 秒（存的是毫秒） */
+    private static long clampGraceMs(long v) {
+        long lo = GRACE_MIN_SEC * 1000L, hi = GRACE_MAX_SEC * 1000L;
         return v < lo ? lo : (v > hi ? hi : v);
     }
 
@@ -5041,7 +5051,7 @@ public class JsBridge {
     }
 
     /**
-     * 下载设置面板读当前两个设置。
+     * 下载设置面板读当前三个设置（慢阈值 / 进度保护比例 / 换道延时）。
      *
      * 单位上用 KB/s（用户看得懂，也不用担心 1024 的换算）：slowKb 是慢阈值，
      * keepRatio 是进度保护比例。slowBps 一并给出，省得前端再乘一次。
@@ -5058,6 +5068,10 @@ public class JsBridge {
             o.put("defaultRatio", DEFAULT_KEEP_RATIO);
             o.put("minKb", 32);
             o.put("maxKb", 10240);
+            o.put("graceSec", sGraceMs / 1000);
+            o.put("defaultGraceSec", DEFAULT_GRACE_MS / 1000);
+            o.put("minGraceSec", GRACE_MIN_SEC);
+            o.put("maxGraceSec", GRACE_MAX_SEC);
         } catch (Throwable ignored) { }
         return o.toString();
     }
@@ -5073,14 +5087,18 @@ public class JsBridge {
             JSONObject o = new JSONObject(json == null ? "{}" : json);
             final long slow = clampSlowBps((long) (o.optDouble("slowKb", 200) * 1024));
             final double ratio = clampKeepRatio(o.optDouble("keepRatio", DEFAULT_KEEP_RATIO));
+            final long grace = clampGraceMs((long) (o.optDouble("graceSec",
+                    DEFAULT_GRACE_MS / 1000.0) * 1000));
             try {
                 AppStore.prefs(activity, DL_PREFS).edit()
                         .putLong(DL_SLOW_KEY, slow)
                         .putLong(DL_KEEP_KEY, Double.doubleToRawLongBits(ratio))
+                        .putLong(DL_GRACE_KEY, grace)
                         .apply();
             } catch (Throwable ignored) { }
             sSlowBps = slow;
             sKeepRatio = ratio;
+            sGraceMs = grace;
         } catch (Throwable ignored) { }
     }
 
@@ -5111,12 +5129,23 @@ public class JsBridge {
      * 这个宽限期是从「第一个字节到达」那一刻起算的 —— 见 watchTick 里的
      * firstDataAt。所以它现在衡量的是「出过数据之后，允许低速多久才认账」。
      *
-     * 原来是 8 秒，后来压到 3 秒、再压到 2 秒。现在回到 **3 秒**：
-     * 阈值抬到 200KB/s 之后，刚出首字节那几秒速度本来就在爬坡
-     * （TCP 慢启动、镜像刚把文件从上游拉过来），太早开始计「慢」
-     * 会把一条好通道判死。3 秒之后仍然低于 200KB/s，才算真慢。
+     * 原来是 8 秒，后来压到 3 秒、再压到 2 秒，然后又回到 3 秒 ——
+     * 而 3 秒本身就偏早：镜像刚把文件从上游拉过来的那几秒，好通道也常在
+     * 几十 KB/s 上爬坡，于是被判死、白换一次道。
+     * 现在这项交给用户（「下载设置 → 换道延时」），**出厂 5 秒**。
      */
-    private static final long GRACE_MS = 3_000;
+    private static final long DEFAULT_GRACE_MS = 5_000;
+    /** 换道延时的允许范围（秒）：2～20，出厂 5 */
+    private static final int GRACE_MIN_SEC = 2;
+    private static final int GRACE_MAX_SEC = 20;
+    /**
+     * 当前生效的换道延时（毫秒）。默认 5 秒，**用户可在「下载设置」里改**。
+     *
+     * <p>这条是「出首字节之后，允许它低速多久才开始判慢」。以前写死 3 秒，
+     * 而 3 秒正好卡在镜像「先把文件从上游拉过来」的那段时间上：好通道也常
+     * 在前两三秒只有几十 KB/s，于是被判死、白白换道。改成可调、默认 5 秒。
+     */
+    private static volatile long sGraceMs = DEFAULT_GRACE_MS;
     /**
      * 出过数据之后，**一个字节都不进**超过这个时长就换道。
      *
@@ -5382,7 +5411,7 @@ public class JsBridge {
         /**
          * 第一个字节到达的时刻，0 = 还没出过数据。
          *
-         * 宽限期（GRACE_MS）从这一刻算起，而不是从入队时刻 startedAt 算起 ——
+         * 换道延时（sGraceMs）从这一刻算起，而不是从入队时刻 startedAt 算起 ——
          * 建连那几秒里 DownloadManager 在排队、握手、追 302，一个字节都没有
          * 属于正常，拿它当「慢」就会把好通道误切掉。
          */
@@ -6818,7 +6847,7 @@ public class JsBridge {
                                         long done, long total, long expected, long speed) {
         if (firstDataAt <= 0) return false;                  /* 还没出首字节：在建连，不是慢 */
         if (speed >= slowBps()) return false;
-        if (now - firstDataAt < GRACE_MS) return false;       /* 宽限期内不判 */
+        if (now - firstDataAt < sGraceMs) return false;      /* 换道延时期内不判 */
         if (strikes < SLOW_STRIKES) return false;
 
         /*
