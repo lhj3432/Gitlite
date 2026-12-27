@@ -41,6 +41,7 @@ final class AppStore {
 
     /** A：删了会出事的那棵（设置、令牌、用户自建数据） */
     static File dirA(Context ctx) {
+        /* @store-ok A 这棵树的定义处，规则本体 */
         File dir = new File(ctx.getApplicationContext().getFilesDir(), DIR_A);
         if (!dir.exists()) dir.mkdirs();
         return dir;
@@ -52,6 +53,7 @@ final class AppStore {
         File base = null;
         try { base = app.getExternalCacheDir(); } catch (Throwable ignored) { }
         if (base == null) base = app.getCacheDir();
+        /* @store-ok 定义处：B 这棵树本身就是规则的一部分 */
         File dir = new File(base, DIR_B);
         if (!dir.exists()) dir.mkdirs();
         return dir;
@@ -97,6 +99,7 @@ final class AppStore {
      */
     static void dropLegacyDirs(Context ctx) {
         Context app = ctx.getApplicationContext();
+        /* @store-ok 老位置清理：filesDir/apks 是 1.2.x 的 APK 中转目录，只删不读 */
         purge(new File(app.getFilesDir(), "apks"));
         try {
             File ext = app.getExternalFilesDir(null);
@@ -122,6 +125,7 @@ final class AppStore {
     static void sweepTmp(Context ctx) {
         Context app = ctx.getApplicationContext();
         sweepTmp1(dirA(app));
+        /* @store-ok 老位置清理：filesDir 根上的 .tmp 残骸（1.2.x 存的），只删 */
         sweepTmp1(app.getFilesDir());
     }
 

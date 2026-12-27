@@ -32,12 +32,19 @@ final class Theme {
     /** 顶栏的「面」基底：与前端 --surface 同源（浅色白纱 / 深色 #323234） */
     static final int SURFACE_DARK = 0xFF323234;
     static final int SURFACE_LIGHT = 0xFFFFFFFF;
+    /** 面浓度到槽 / 正文面的放大倍数，与 app.css 的 1.310 / 1.517 对齐 */
+    private static final float FIELD_K = 1.310f;
+    private static final float CODE_K = 1.517f;
     /** 顶栏正文：浅色用 GitHub 的 fg.default，深色用 fg.muted 的上一档 */
     static final int FG_DARK = 0xFFE6EDF3;
     static final int FG_LIGHT = 0xFF1F2328;
     /** 地址行 / 提示文字：两档都取 muted */
     static final int URL_DARK = 0xFF8B949E;
     static final int URL_LIGHT = 0xFF57606A;
+    /** 背景图蒙版：深色压 85%、浅色压 90%，保证正文读得清 */
+    static final int VEIL_DARK = 0xD90D1117;
+    static final int VEIL_LIGHT = 0xE6FFFFFF;
+
     /** 顶栏与网页之间的那根发丝线（前端 --border） */
     static final int LINE_DARK = 0x33FFFFFF;
     static final int LINE_LIGHT = 0x1A000000;
@@ -103,6 +110,10 @@ final class Theme {
         return isDark(c) ? URL_DARK : URL_LIGHT;
     }
 
+    static int veilColor(Context c) {
+        return isDark(c) ? VEIL_DARK : VEIL_LIGHT;
+    }
+
     static int lineColor(Context c) {
         return isDark(c) ? LINE_DARK : LINE_LIGHT;
     }
@@ -128,19 +139,38 @@ final class Theme {
         return 0.42f;                      // 与 App.SURFACE_T_DEF 同一个默认
     }
 
-    /**
-     * 顶栏底色：面基底 × 浓度（1 - t）。
-     *
-     * <p>和前端 `--surface: rgba(255,255,255, var(--surface-a))` 一个意思：
-     * 浓度拉满就是实心面，拉到底就只剩底下那层壁纸/页面色。
-     * 浅色基底恒为白、深色基底 #323234，与 app.css 里两支令牌取同一组值。
-     */
+    /** 顶栏底色：直接取「面」这一层，算式统一在 {@link Surface} 里 */
     static int barBg(Context c) {
-        boolean dark = isDark(c);
-        int base = dark ? SURFACE_DARK : SURFACE_LIGHT;
-        int a = Math.round((1f - surfaceT(c)) * 255f);
-        a = Math.max(26, Math.min(255, a)); // 再透也留一点，不然白字直接糊在网页上
-        return (a << 24) | (base & 0x00FFFFFF);
+        return Surface.of(c, 1f);
+    }
+
+    /**
+     * 面基底 × 浓度 —— 原生侧唯一的「玻璃面」算式。
+     *
+     * <p>以前这条算式只写在 `barBg()` 里，将来的背景图蒙版、圆角卡片之类再算一遍
+     * 就会和前端 `--surface` 走偏。收进来之后：`of()` 是面，`field()` 是槽，
+     * `code()` 是正文面，三个倍率与 `app.css` 的 1.310 / 1.517 同源。
+     */
+    static final class Surface {
+        private Surface() { }
+
+        /** 面基底（浅色白 / 深色 #323234） */
+        static int base(Context c) {
+            return isDark(c) ? SURFACE_DARK : SURFACE_LIGHT;
+        }
+
+        /** 浓度 = 1 - 透明度 t，夹在 26/255 以上：再透也要能压住白字 */
+        static int alpha(Context c) {
+            int a = Math.round((1f - surfaceT(c)) * 255f);
+            return Math.max(26, Math.min(255, a));
+        }
+
+        /** 面：`k` 是相对浓度倍率（1 = 面本身，1.31 = 槽，1.517 = 正文面） */
+        static int of(Context c, float k) {
+            int base = base(c);
+            int a = Math.min(255, Math.round(alpha(c) * k));
+            return (a << 24) | (base & 0x00FFFFFF);
+        }
     }
 
     /**

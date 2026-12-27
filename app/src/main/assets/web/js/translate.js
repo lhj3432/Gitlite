@@ -1126,7 +1126,14 @@
       var skipped = skips.get(p);
       if (skipped === undefined) { skipped = inSkip(n); skips.set(p, skipped); }
       if (skipped) continue;
-      var pr = protect(n.nodeValue);
+      /* 先做两件最便宜的判断（长度 / 是否目标语言），过了再跑 protect：
+         protect 是一串正则，整页几百个节点上都跑一遍很贵，而 GitHub 页面上
+         大半节点（日期、数字、已经中文的文案）在这两步就该出局。 */
+      var src = norm(n.nodeValue);
+      if (src.length < 2) continue;
+      var mix = scriptMixed(src);
+      if (!mix.letters || isTargetLanguage(src, mix)) continue;
+      var pr = protect(src);
       if (pr.text.length > BAIDU_MAX_CHARS) continue;       // 超长单节点不拆，留原文
       if (!needTranslate(pr.text)) continue;
       if (isOurOut(norm(pr.text))) continue;        // 页面重画时带回来的就是我们自己的译文
@@ -1137,7 +1144,7 @@
         top = r.top;
         if (!whole && !(r.bottom > -pad && r.top < vh + down)) continue;
       }
-      out.push({ node: n, text: pr.text, src: norm(n.nodeValue), tokens: pr.tokens,
+      out.push({ node: n, text: pr.text, src: src, tokens: pr.tokens,
         cls: classOf(pr.text, { md: !!ctxMd }), top: top });
     }
     out.sort(function (a, b) { return Math.abs(a.top - vh / 2) - Math.abs(b.top - vh / 2); });

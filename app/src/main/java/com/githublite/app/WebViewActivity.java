@@ -202,6 +202,9 @@ public class WebViewActivity extends Activity {
                 | android.text.InputType.TYPE_TEXT_VARIATION_URI);
         addr.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_GO
                 | android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI);
+        /* 地址一行、标题一行：长域名不再把标题挤成「Git…」。
+           地址本身用中间省略（尾部是路径，中间省掉最难认的部分最不影响判断）。 */
+        addr.setEllipsize(TextUtils.TruncateAt.MIDDLE);
         addr.setText(url);
         addr.setSelectAllOnFocus(true);
         addr.setOnFocusChangeListener((v, has) -> {
@@ -222,19 +225,15 @@ public class WebViewActivity extends Activity {
 
         bar1.addView(titles);
 
-        TextView external = new TextView(this);
-        external.setText("↗");
-        external.setTextColor(fg);
-        external.setTextSize(16);
-        external.setPadding(dp(16), dp(4), dp(4), dp(4));
-        external.setOnClickListener(v -> {
-            try {
-                Intent i = new Intent(Intent.ACTION_VIEW,
-                        android.net.Uri.parse(webView.getUrl()));
-                startActivity(i);
-            } catch (Exception ignored) { }
-        });
-        bar1.addView(external);
+        /* 顶栏只留「窗口动作 + 标题/地址」，右边那颗「↗ 外部打开」收进长按菜单：
+           它一天用不到一次，却常驻占着 40dp 的宽度 —— 长标题正是被它挤短的。
+           长按标题（或地址）就弹出「在系统浏览器打开 / 复制链接 / 重新加载」。 */
+        View.OnLongClickListener pageMenu = v -> {
+            showPageMenu();
+            return true;
+        };
+        titleView.setOnLongClickListener(pageMenu);
+        /* 地址栏不接管长按：那里系统自带的「选中/全选/粘贴」比我们的菜单更有用 */
 
         root.addView(bar1, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -677,7 +676,7 @@ public class WebViewActivity extends Activity {
             if (bmp == null) return null;
             android.graphics.drawable.Drawable img =
                     new android.graphics.drawable.BitmapDrawable(getResources(), bmp);
-            int scrim = Theme.isDark(this) ? 0xD90D1117 : 0xE6FFFFFF;
+            int scrim = Theme.veilColor(this);
             return new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{
                     img, new android.graphics.drawable.ColorDrawable(scrim)});
         } catch (Throwable t) {
@@ -687,6 +686,50 @@ public class WebViewActivity extends Activity {
 
     private int dp(float v) {
         return (int) (v * getResources().getDisplayMetrics().density + 0.5f);
+    }
+
+    /**
+     * 长按标题弹出的三件事。
+     *
+     * <p>原来「↗ 外部打开」是顶栏上一颗常驻按钮，代价是标题与地址每家少 40dp。
+     * 收进菜单后顶栏只剩「✕ ▾ 标题/地址」，长网址能多显示六七个字符；
+     * 顺手把「复制链接」和「重新加载」也放进来 —— 浏览器里这两件事本来就常做，
+     * 而顶栏上并没有它们的位置。
+     */
+    private void showPageMenu() {
+        if (webView == null) return;
+        final String url = webView.getUrl();
+        final boolean en = "en".equalsIgnoreCase(Theme.lang(this));
+        android.widget.PopupMenu m = new android.widget.PopupMenu(this, titleView);
+        m.getMenu().add(0, 1, 0, en ? "Open in browser" : "在系统浏览器打开");
+        m.getMenu().add(0, 2, 1, en ? "Copy link" : "复制链接");
+        m.getMenu().add(0, 3, 2, en ? "Reload" : "重新加载");
+        m.setOnMenuItemClickListener(item -> {
+            if (item.getItemId() == 1) {
+                try {
+                    startActivity(new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)));
+                } catch (Throwable ignored) { }
+                return true;
+            }
+            if (item.getItemId() == 2) {
+                try {
+                    android.content.ClipboardManager cm = (android.content.ClipboardManager)
+                            getSystemService(CLIPBOARD_SERVICE);
+                    if (cm != null && url != null) {
+                        cm.setPrimaryClip(android.content.ClipData.newPlainText("url", url));
+                        android.widget.Toast.makeText(this, en ? "Link copied" : "链接已复制",
+                                android.widget.Toast.LENGTH_SHORT).show();
+                    }
+                } catch (Throwable ignored) { }
+                return true;
+            }
+            if (item.getItemId() == 3) {
+                try { webView.reload(); } catch (Throwable ignored) { }
+                return true;
+            }
+            return false;
+        });
+        m.show();
     }
 
     /* ================= 最小化 / 回到浏览器 ================= */

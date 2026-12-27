@@ -1586,6 +1586,7 @@ public class JsBridge {
     static java.io.File backdropFile(android.content.Context c) {
         java.io.File f = new java.io.File(AppStore.dirA(c), "backdrop.jpg");
         try {
+            /* @store-ok 老位置迁移：1.3.x 之前壁纸存在 filesDir 根上，读到就搬进 A */
             java.io.File old = new java.io.File(c.getFilesDir(), "backdrop.jpg");
             if (old.isFile()) {
                 if (!f.exists()) {
