@@ -12,7 +12,12 @@
  *                   「invalid character 'x' at 行:列」，行号直接就是原文行号
  *   jsonl/ndjson    逐行当严格 JSON 查，行号换算成文件里的真实行号
  *   js/ts/java/c…   括号配对（跳过字符串、注释、模板串）
- *   html/xml        标签配对（跳过注释、CDATA、doctype、自闭合与空元素）
+ *   sh/bash/zsh     **shell 词法预处理**后再配括号：注释、单/双引号、反引号、
+ *                   heredoc 正文都先抹掉，case 分支那枚单飞的 `a)` 不算错
+ *   html/xml        标签配对（跳过注释、CDATA、doctype、自闭合与空元素；
+ *                   html 另跳过 script/style/textarea/title 正文 —— 那里面
+ *                   `a < b`、`'<div>'` 都是文本；可省结束标签（<li> <p> <td>…）
+ *                   按浏览器的隐式关闭处理，不再算「还没关」）
  *   yaml            缩进里不许出现制表符
  *   markdown        代码围栏 ``` 是否成对
  *   css/scss        括号配对（@media 这类块同样按括号算）
@@ -47,7 +52,10 @@
     if (ext === 'json') return 'json';
     if (ext === 'json5' || ext === 'jsonc') return 'json5';
     if (ext === 'jsonl' || ext === 'ndjson') return 'jsonl';
-    if (/^(js|jsx|mjs|cjs|ts|tsx|java|kt|kts|scala|groovy|go|rs|c|h|cpp|cc|cxx|hpp|hh|cs|m|mm|swift|php|py|rb|pl|pm|r|dart|sh|bash|zsh|ksh)$/.test(ext)) return 'code';
+    if (/^(js|jsx|mjs|cjs|ts|tsx|java|kt|kts|scala|groovy|go|rs|c|h|cpp|cc|cxx|hpp|hh|cs|m|mm|swift|php|py|rb|pl|pm|r|dart)$/.test(ext)) return 'code';
+    /* shell 不跟上面那组走：它的注释符、引号规则、case 分支都自成一套，
+       用通用括号配对必然误报（见下面 checkShell 的说明） */
+    if (/^(sh|bash|zsh|ksh)$/.test(ext)) return 'shell';
     if (ext === 'css' || ext === 'scss' || ext === 'sass' || ext === 'less') return 'css';
     if (/^(html|htm|xml|svg|vue|plist|xaml|xsl|xslt|rss|atom|hbs|mustache)$/.test(ext)) return 'xml';
     if (ext === 'yml' || ext === 'yaml') return 'yaml';
@@ -58,7 +66,7 @@
   /* 徽标上的语言名：中文界面要出中文，所以这里给的是键，
      渲染方再过一遍 I18n（英文包里 括号/标签 有对照，其余原样） */
   var KIND_LABEL = {
-    json: 'JSON', json5: 'JSON5', jsonl: 'JSON Lines', code: '括号配对', css: 'CSS',
+    json: 'JSON', json5: 'JSON5', jsonl: 'JSON Lines', code: '括号配对', shell: 'Shell', css: 'CSS',
     xml: '标签配对', yaml: 'YAML', markdown: 'Markdown'
   };
 
@@ -472,6 +480,160 @@
     return pass(kindName);
   }
 
+  /* ---------------- shell（sh / bash / zsh / ksh） ----------------
+   * 为什么不能跟 js 共用 checkBrackets：shell 里「括号」出现的地方太多，
+   * 通用配对只会在健康脚本上喊「没闭合」——
+   *   · `#` 是注释，注释里写「见 [README]」「用 (可选) 参数」都不算括号；
+   *   · `case $x in a) …;;` 的分支标签天生就是一枚**单飞的 `)`**；
+   *   · heredoc 正文（`<<EOF … EOF`）可以是任意文本，里面有啥都不该查；
+   *   · 双引号里 `"$( … "…" … )"` 会**重开一层引号**（shell 的规矩）：
+   *     `chk "x" "$(python3 -c "print(1)")"` 这种写法里，内层 " 关的是内层，
+   *     逐字配对一定跑偏 —— 实测自家 set-version.sh 就被判了「多出 ]」。
+   *
+   * 做法：按 shell 的真词法走一个小状态机 —— 代码 / 单引号 / 双引号 / 反引号
+   * 四个上下文，`$(` 从双引号里开一层代码上下文、遇到配对的 `)` 再回到双引号。
+   * 注释、引号内容、heredoc 正文都不参与配括号；`case` 分支的单飞 `)` 靠
+   * case/esac 计数放过。
+   *
+   * 取舍：`${ … }` 里的内容整段跳过（哪怕里面有引号）—— 宁可漏报一处，
+   * 也别给正常脚本报错。 */
+  function checkShell(text, kindName) {
+    var stack = [], line = 1, i = 0, n = text.length;
+    /* case 块进来时的括号栈深度：分支标签 `a)` 就出现在这个深度上，不算括号 */
+    var caseStack = [];
+    /* 上下文栈：code 是默认层；depth 记「进来时括号栈有多深」，
+       双引号里开出的 $( ) 就靠它认出「哪个 ) 是它的」*/
+    var frames = [{ t: 'code', depth: 0, line: 1 }];
+    function top() { return frames[frames.length - 1]; }
+
+    /** `#` 只有出现在词首才是注释：`a#b`、`\#` 都不是 */
+    function wordStart() {
+      var j = i - 1;
+      while (j >= 0 && (text.charAt(j) === ' ' || text.charAt(j) === '\t')) j--;
+      if (j < 0) return true;
+      var c = text.charAt(j);
+      return c !== '\\' && /[\s;|&(){}]/.test(c);
+    }
+    /** 从 `{` 跳到配对的 `}`（${ … } 整段跳过，返回 } 之后的下标） */
+    function skipBrace(from) {
+      var k = from, depth = 0;
+      while (k < n) {
+        var ch = text.charAt(k);
+        if (ch === '\\') { k += 2; continue; }
+        if (ch === '\n') line++;
+        if (ch === '{') depth++;
+        else if (ch === '}') { depth--; if (!depth) return k + 1; }
+        k++;
+      }
+      return n;
+    }
+
+    while (i < n) {
+      var c = text.charAt(i), f = top();
+
+      if (c === '\n') { line++; i++; continue; }
+
+      /* ---- 单引号：里面一切都是字面量（可以跨行） ---- */
+      if (f.t === 'sq') {
+        if (c === "'") { frames.pop(); i++; continue; }
+        i++; continue;
+      }
+      /* ---- 反引号命令替换：整段跳过 ---- */
+      if (f.t === 'bt') {
+        if (c === '`') { frames.pop(); i++; continue; }
+        i++; continue;
+      }
+      /* ---- 双引号：\ 转义；` 与 $( 会开新一层 ---- */
+      if (f.t === 'dq') {
+        if (c === '\\') { if (text.charAt(i + 1) === '\n') line++; i += 2; continue; }
+        if (c === '"') { frames.pop(); i++; continue; }
+        if (c === '`') { frames.push({ t: 'bt', depth: stack.length, line: line }); i++; continue; }
+        if (c === '$' && text.charAt(i + 1) === '(') {
+          frames.push({ t: 'code', depth: stack.length, close: ')', line: line });
+          i += 2; continue;
+        }
+        if (c === '$' && text.charAt(i + 1) === '{') { i = skipBrace(i + 1); continue; }
+        i++; continue;
+      }
+
+      /* ---- 代码层 ---- */
+      if (c === ' ' || c === '\t' || c === '\r') { i++; continue; }
+      if (c === '\\') { if (text.charAt(i + 1) === '\n') line++; i += 2; continue; }
+      if (c === '#' && wordStart()) {
+        while (i < n && text.charAt(i) !== '\n') i++;
+        continue;
+      }
+      if (c === "'") { frames.push({ t: 'sq', depth: stack.length, line: line }); i++; continue; }
+      if (c === '"') { frames.push({ t: 'dq', depth: stack.length, line: line }); i++; continue; }
+      if (c === '`') { frames.push({ t: 'bt', depth: stack.length, line: line }); i++; continue; }
+      if (c === '$' && text.charAt(i + 1) === '{') { i = skipBrace(i + 1); continue; }
+      /* `$(` 不必特判：$ 走普通字符，下一轮的 ( 照常进括号栈，`)` 自然配平 */
+
+      /* heredoc：<<EOF / <<-'EOF' —— 正文整段跳过（可以含任意括号、引号） */
+      if (c === '<' && text.charAt(i + 1) === '<') {
+        if (text.charAt(i + 2) === '<') { i += 3; continue; }      // here-string <<<
+        var hm = /^<<-?\s*(?:'([^']*)'|"([^"]*)"|([A-Za-z0-9_$.\-]+))/.exec(text.slice(i));
+        if (!hm) { i += 2; continue; }
+        var delim = hm[1] || hm[2] || hm[3];
+        var nlPos = text.indexOf('\n', i);
+        var body = nlPos < 0 ? null : new RegExp(
+          '^[ \t]*' + delim.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '[ \t]*\r?$', 'm'
+        ).exec(text.slice(nlPos + 1));
+        if (!body) { i = n; break; }        // 没收尾的 heredoc：不在这儿判，免得再报一处
+        var endPos = nlPos + 1 + body.index + body[0].length;
+        for (var k2 = i; k2 < endPos && k2 < n; k2++) if (text.charCodeAt(k2) === 10) line++;
+        i = endPos;
+        continue;
+      }
+
+      /* 关键字：只认 case / esac，用来放过 case 分支的单飞 ) */
+      if (/[A-Za-z_]/.test(c)) {
+        var st = i;
+        while (i < n && /[A-Za-z0-9_]/.test(text.charAt(i))) i++;
+        var w = text.slice(st, i);
+        var before = st > 0 ? text.charAt(st - 1) : '';
+        var after = i < n ? text.charAt(i) : '';
+        if (!/[A-Za-z0-9_$]/.test(before) && !/[A-Za-z0-9_$]/.test(after)) {
+          if (w === 'case') caseStack.push(stack.length);
+          else if (w === 'esac' && caseStack.length) caseStack.pop();
+        }
+        continue;
+      }
+
+      if (c === '(' || c === '[' || c === '{') { stack.push({ ch: c, line: line }); i++; continue; }
+      if (c === ')' || c === ']' || c === '}') {
+        /* 双引号里开出的 $( … )：这一枚 ) 是把上下文还回双引号，不进括号栈 */
+        if (c === ')' && f.close === ')' && stack.length === f.depth) {
+          frames.pop(); i++; continue;
+        }
+        /* case 分支的 `a)`：深度正好是 case 进来时的深度，当成标签而不是括号 */
+        if (c === ')' && caseStack.length && stack.length === caseStack[caseStack.length - 1]) {
+          i++; continue;
+        }
+        var tk = stack.pop();
+        if (!tk) {
+          return fail(kindName, line, 1, '多出 {c}', { c: '\u201c' + c + '\u201d' });
+        }
+        if (tk.ch !== CLOSE[c]) {
+          return fail(kindName, line, 1, '{c} 不配对（第{n}行）',
+            { c: '\u201c' + c + '\u201d', n: tk.line });
+        }
+        i++; continue;
+      }
+      i++;
+    }
+
+    /* 还挂在引号里：这是 shell 真会挂的错，报引号本身 */
+    for (var fi = frames.length - 1; fi > 0; fi--) {
+      if (frames[fi].t !== 'code') return fail(kindName, frames[fi].line, 1, '引号没闭合');
+    }
+    if (stack.length) {
+      var sk = stack[stack.length - 1];
+      return fail(kindName, sk.line, 1, '{c} 没闭合', { c: '\u201c' + sk.ch + '\u201d' });
+    }
+    return pass(kindName);
+  }
+
   /* ---------------- 标签配对（html/xml） ---------------- */
 
   var VOID_TAG = {
@@ -481,7 +643,30 @@
 
   function lineAt(text, idx) { return posToLineCol(text, idx).line; }
 
-  function checkTags(text, kindName) {
+  /* html 里这些元素的结束标签可以省（<ul><li>a<li>b</ul> 是合法文档），
+     浏览器遇到下一个同类/上级标签就自己关掉。严格按 XML 那套去配，
+     正常页面十有八九会被判「还没关」。 */
+  var OPTIONAL_END = {
+    p: 1, li: 1, dt: 1, dd: 1, td: 1, th: 1, tr: 1, thead: 1, tbody: 1, tfoot: 1,
+    option: 1, optgroup: 1, rt: 1, rp: 1, caption: 1, colgroup: 1
+  };
+  /* 开某个标签时，栈顶若是这些元素就先隐式关掉（同 OPTIONAL_END 一家人） */
+  var AUTO_CLOSE = {
+    li: { li: 1 }, p: { p: 1 },
+    dt: { dt: 1, dd: 1 }, dd: { dt: 1, dd: 1 },
+    td: { td: 1, th: 1 }, th: { td: 1, th: 1 },
+    tr: { tr: 1, td: 1, th: 1 },
+    thead: { tr: 1, td: 1, th: 1, tbody: 1, tfoot: 1 },
+    tbody: { tr: 1, td: 1, th: 1, tbody: 1, tfoot: 1 },
+    tfoot: { tr: 1, td: 1, th: 1, tbody: 1 },
+    option: { option: 1 }, optgroup: { optgroup: 1 },
+    rt: { rt: 1, rp: 1 }, rp: { rt: 1, rp: 1 }
+  };
+  /* 内容算「纯文本」的元素：里面的 `a < b`、`'<div>'` 都不是标签。
+     html 规范里这一段叫 raw text / RCDATA，浏览器压根不会在这一段里认标签。 */
+  var RAWTEXT = { script: 1, style: 1, textarea: 1, title: 1 };
+
+  function checkTags(text, kindName, html) {
     var re = /<!--[\s\S]*?(?:-->|$)|<!\[CDATA\[[\s\S]*?(?:\]\]>|$)|<![^>]*>|<\/([A-Za-z][\w:.-]*)\s*>|<([A-Za-z][\w:.-]*)((?:"[^"]*"|'[^']*'|[^>"'])*?)(\/?)>/g;
     var stack = [], m;
     while ((m = re.exec(text))) {
@@ -490,14 +675,30 @@
         var idx = -1;
         for (var k = stack.length - 1; k >= 0; k--) if (stack[k].name === name) { idx = k; break; }
         if (idx < 0) return fail(kindName, lineAt(text, m.index), 1, '{c} 缺开始标签', { c: '</' + name + '>' });
-        if (idx !== stack.length - 1) {
-          return fail(kindName, lineAt(text, m.index), 1, '{o} 还没关',
-            { o: '<' + stack[stack.length - 1].name + '>' });
+        /* 中间那几层如果全是「本来就可以不写结束标签」的（<li> 里套 <p>），
+           就当浏览器那样隐式关掉；只有真的漏了 <div> 这种才报 */
+        var bad = null;
+        for (var j = stack.length - 1; j > idx; j--) {
+          if (!(html && OPTIONAL_END[stack[j].name])) { bad = stack[j]; break; }
         }
-        stack.pop();
+        if (bad) return fail(kindName, lineAt(text, m.index), 1, '{o} 还没关',
+          { o: '<' + bad.name + '>' });
+        stack.length = idx;                 // idx 自身连同上面几层一起出栈
       } else if (m[2]) {
         var tn = m[2].toLowerCase();
         if (m[4] === '/' || VOID_TAG[tn]) continue;
+        /* html：script / style / textarea / title 的正文是纯文本 ——
+           整段跳到它的结束标签，里面的尖括号一律不认 */
+        if (html && RAWTEXT[tn]) {
+          var cm = new RegExp('</' + tn + '\\s*>', 'i').exec(text.slice(re.lastIndex));
+          if (!cm) return fail(kindName, lineAt(text, m.index), 1, '{c} 没闭合', { c: '<' + tn + '>' });
+          re.lastIndex = re.lastIndex + cm.index + cm[0].length;
+          continue;
+        }
+        if (html) {
+          var ac = AUTO_CLOSE[tn];
+          if (ac) while (stack.length && ac[stack[stack.length - 1].name]) stack.pop();
+        }
         stack.push({ name: tn, line: lineAt(text, m.index) });
       }
     }
@@ -556,7 +757,13 @@
       if (kind === 'json') return checkJSON(text);
       if (kind === 'json5') return checkJSON5(text);
       if (kind === 'jsonl') return checkJsonl(text);
-      if (kind === 'xml') return checkTags(text, 'xml');
+      /* html 家族按浏览器那套宽容规则查；xml/svg 仍走严格配对 */
+      if (kind === 'xml') {
+        var base = String(name || '').split('/').pop().toLowerCase();
+        var hext = base.indexOf('.') >= 0 ? base.split('.').pop() : base;
+        return checkTags(text, 'xml', /^(html|htm|shtml|vue|hbs|mustache)$/.test(hext));
+      }
+      if (kind === 'shell') return checkShell(text, 'shell');
       if (kind === 'yaml') return checkYaml(text);
       if (kind === 'markdown') return checkMarkdown(text);
       if (kind === 'code' && tooDense(text)) return { kind: '' };
