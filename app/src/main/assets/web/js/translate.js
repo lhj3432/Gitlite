@@ -33,10 +33,10 @@
   var KEY_BAIDU_KEY = 'gh_tr_baidu_key';
   var KEY_DEEPL = 'gh_tr_deepl_key';
   var KEY_DEEPL_HOST = 'gh_tr_deepl_host';
-  var KEY_DEEPL_DAILY = 'gh_tr_deepl_daily';   // 每日字符上限
-  var KEY_DEEPL_USED = 'gh_tr_deepl_used';     // { d:'2026-12-27', n:1234 }
-  var KEY_DEEPL_DEAD = 'gh_tr_deepl_dead';     // 456 当天标记
-  var KEY_MM_USED = 'gh_tr_mm_used';
+  var KEY_DEEPL_USED = 'gh_tr_deepl_used';     // { m:'2026-12', n:1234 } 本月已用
+  var KEY_DEEPL_DEAD = 'gh_tr_deepl_dead';     // 456 当月标记（服务端额度，不是本地限额）
+  var KEY_MM_USED = 'gh_tr_mm_used';           // { m:'2026-12', n:1234 }
+  var KEY_BAIDU_USED = 'gh_tr_baidu_used';     // { m:'2026-12', n:1234 }
   var KEY_OFF = 'gh_tr_off';                   // ['deepl'] 用户停用
   var KEY_MIG = 'gh_tr_v2';                    // 旧版清理由此只做一次
 
@@ -65,9 +65,10 @@
   var BAIDU_QPS_GAP = 115;    // 10 次/秒
   var DEEPL_MAX_CHARS = 3000;
   var DEEPL_MAX_ITEMS = 50;
-  var DEEPL_DAILY_DEFAULT = 100000;
-  var MM_MAX_BYTES = 500;
-  var MM_DAILY = 50000;
+  /* 额度：只统计、不拦。三家都不再按字符数掐断（用户要求「取消所有限额」），
+     这里唯一的用途是把本月用量显示给人看。MONTH_CAP 只是面板上的分母。 */
+  var MONTH_CAP = 1000000;
+  var MM_MAX_BYTES = 500;     // 单条查询的接口上限，不是额度
   var MM_MATCH_MIN = 0.5;
 
   var REQ_TIMEOUT = 8000;
@@ -448,27 +449,25 @@
     if (c.indexOf('pt') === 0) return c.indexOf('br') >= 0 ? 'PT-BR' : 'PT-PT';
     return c.split('-')[0].toUpperCase();
   }
-  function deeplDailyLimit() {
-    var v = prefGet(KEY_DEEPL_DAILY, DEEPL_DAILY_DEFAULT) | 0;
-    return v > 0 ? v : DEEPL_DAILY_DEFAULT;
+  /* 本月用量：只做统计。旧版存的是 { d:'2026-12-27' }，月份对不上自然归零。 */
+  function monthId() {
+    var d = new Date();
+    return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2);
   }
-  function dayUsed(key) {
-    var u = prefGet(key, null), d = today();
-    if (!u || u.d !== d || typeof u.n !== 'number') return 0;
+  function monthUsed(key) {
+    var u = prefGet(key, null), m = monthId();
+    if (!u || u.m !== m || typeof u.n !== 'number') return 0;
     return u.n;
   }
   function addUsed(key, n) {
     if (!n) return;
-    prefSet(key, { d: today(), n: dayUsed(key) + n });
+    prefSet(key, { m: monthId(), n: monthUsed(key) + n });
   }
-  function deeplSpent() { return dayUsed(KEY_DEEPL_USED); }
-  function deeplLeft() {
-    if (deeplDeadToday()) return 0;
-    var left = deeplDailyLimit() - deeplSpent();
-    return left > 0 ? left : 0;
-  }
-  function deeplDeadToday() { return prefGet(KEY_DEEPL_DEAD, '') === today(); }
-  function deeplMarkDead() { prefSet(KEY_DEEPL_DEAD, today()); }
+  function deeplSpent() { return monthUsed(KEY_DEEPL_USED); }
+  function baiduSpent() { return monthUsed(KEY_BAIDU_USED); }
+  function mmSpent() { return monthUsed(KEY_MM_USED); }
+  function deeplDeadMonth() { return prefGet(KEY_DEEPL_DEAD, '') === monthId(); }
+  function deeplMarkDead() { prefSet(KEY_DEEPL_DEAD, monthId()); }
   function deeplPost(body) {
     var key = deeplKey();
     if (!key) return Promise.reject(new Error(window.I18n.t('未填写 DeepL API Key')));
@@ -517,10 +516,6 @@
   }
 
   /* ================= MyMemory ================= */
-  function mmLeft() {
-    var left = MM_DAILY - dayUsed(KEY_MM_USED);
-    return left > 0 ? left : 0;
-  }
   function mmSource(text) {
     var map = { cjk: 'zh', kana: 'ja', hangul: 'ko', cyrillic: 'ru', arabic: 'ar',
       hebrew: 'he', thai: 'th', greek: 'el', devanagari: 'hi', latin: 'en' };
@@ -784,11 +779,8 @@
   function usable(k, u) {
     if (isOff(k)) return false;
     if (k === 'baidu') return !!(baiduAppid() && baiduKey());
-    if (k === 'deepl') {
-      if (!deeplKey() || deeplDeadToday()) return false;
-      return deeplLeft() >= (u ? Math.min(u.text.length, DEEPL_MAX_CHARS) : 1);
-    }
-    if (k === 'mymemory') return !!u && u.bytes <= MM_MAX_BYTES && mmLeft() >= u.bytes;
+    if (k === 'deepl') return !!deeplKey() && !deeplDeadMonth();
+    if (k === 'mymemory') return !!u && u.bytes <= MM_MAX_BYTES;   // 只受单条字节上限约束
     return false;
   }
   function engineFor(u) {
@@ -897,7 +889,10 @@
     return mapLimit(batches, 3, function (b) {
       if (seqAt !== state.seq) return null;
       var lines = b.map(function (u) { return u.text; });
+      var sent = 0;
+      for (var q = 0; q < lines.length; q++) sent += lines[q].length;
       return baiduBatch(lines).then(function (arr) {
+        addUsed(KEY_BAIDU_USED, sent);
         for (var i = 0; i < b.length; i++) {
           if (seqAt !== state.seq) break;
           if (!commitUnit(b[i], arr[i])) failUnit(b[i]);
@@ -938,7 +933,7 @@
   function runMymemory(units, seqAt) {
     return mapLimit(units, 4, function (u) {
       if (seqAt !== state.seq) return null;
-      if (u.bytes > MM_MAX_BYTES || mmLeft() < u.bytes) { failUnit(u); return null; }
+      if (u.bytes > MM_MAX_BYTES) { failUnit(u); return null; }
       return mmGet(u.text).then(function (dst) {
         addUsed(KEY_MM_USED, u.text.length);
         if (!commitUnit(u, dst)) failUnit(u);
@@ -1408,9 +1403,11 @@
     for (var i = 0; i < TARGETS.length; i++) if (TARGETS[i].key === k) return TARGETS[i];
     return TARGETS[0];
   }
+  /* 菜单行右侧：只放一个短数，明细在引擎面板里 */
   function usageText() {
-    var dl = deeplKey() ? deeplSpent() + '/' + deeplDailyLimit() : window.I18n.t('未填 Key');
-    return 'DeepL ' + dl + ' · MyMemory ' + dayUsed(KEY_MM_USED) + '/' + MM_DAILY;
+    var n = baiduSpent() + deeplSpent() + mmSpent();
+    if (!deeplKey() && !baiduAppid() && !n) return window.I18n.t('未配置');
+    return window.tf('本月已用 {n} 字符', { n: n });
   }
   function openMenu() {
     if (!window.UI || !UI.menu) return;
@@ -1443,18 +1440,20 @@
         setTimeout(manualTranslate, 80);
       });
   }
+  /* 面板里每家的第二行：密钥状态 + 本月用量（只统计，不拦） */
   function statusLine(k) {
     if (k === 'baidu') {
-      return baiduAppid() && baiduKey() ? window.I18n.t('已填 APP ID 与密钥')
-        : window.I18n.t('未填 APP ID 或密钥');
+      if (!(baiduAppid() && baiduKey())) return window.I18n.t('未填 APP ID 或密钥');
+      return window.I18n.t('已填 APP ID 与密钥') + ' · ' +
+        window.tf('月额度:{n}/{m}字符', { n: baiduSpent(), m: MONTH_CAP });
     }
     if (k === 'deepl') {
       if (!deeplKey()) return window.I18n.t('未填 Key');
-      if (deeplDeadToday()) return window.I18n.t('已填 Key') + ' · ' + window.I18n.t('今日额度已耗尽，长文本走百度');
+      if (deeplDeadMonth()) return window.I18n.t('已填 Key') + ' · ' + window.I18n.t('本月额度已用完，长文本走百度');
       return window.I18n.t('已填 Key') + ' · ' +
-        window.tf('今日已用 {n}/{m} 字符', { n: deeplSpent(), m: deeplDailyLimit() });
+        window.tf('月额度:{n}/{m}字符', { n: deeplSpent(), m: MONTH_CAP });
     }
-    return window.tf('今日已用 {n}/{m} 字符', { n: dayUsed(KEY_MM_USED), m: MM_DAILY });
+    return window.tf('本月已用额度:{n}字符', { n: mmSpent() });
   }
   function engineSheet() {
     if (!window.UI || !UI.sheet) return;
@@ -1472,12 +1471,13 @@
         (r.k === 'mymemory' ? '' : '<button class="btn sm" data-key="' + r.k + '">' + (r.k === 'deepl' ? 'Key' : 'APP ID') + '</button>') +
         '<button class="btn sm" data-off="' + r.k + '">' + (off ? window.I18n.t('启用') : window.I18n.t('停用')) + '</button>' +
         '</div>' +
-        '<div class="row-desc" style="margin:0">' + esc(r.role + ' · ' + statusLine(r.k)) + '</div>' +
+        '<div class="row-desc" style="margin:0">' + esc(r.role) + '</div>' +
+        '<div class="row-desc" style="margin:0;opacity:.72">' + esc(statusLine(r.k)) + '</div>' +
         '</div>';
     });
     html += '</div>';
     html += '<p class="muted tiny" style="margin:6px 2px 0">' +
-      esc(window.I18n.t('按内容分流：短标签与中等段落走百度；README / 长段落先走 DeepL，超出每日上限或失败回退百度；MyMemory 只在两者都失败且文本 ≤500 字节时兜底。')) +
+      esc(window.I18n.t('按内容分流：短标签与中等段落走百度；README / 长段落先走 DeepL，失败回退百度；MyMemory 只在两者都失败且文本 ≤500 字节时兜底。三家都不设字符上限，面板上的用量只做统计。')) +
       '</p>';
     UI.sheet({
       title: window.I18n.t('翻译引擎与密钥'), icon: 'gear', body: html,
@@ -1596,12 +1596,14 @@
   /* ================= 迁移 / 导出 / 初始化 ================= */
   function orderList() { return ['baidu', 'deepl', 'mymemory']; }
   function migrate() {
-    if (prefGet('gh_tr_v3', '') !== '1') {
-      /* 1.3.64：DeepL 默认日额 15000 → 100000。旧版把这个默认值写进过设置文件，
-         这里只抬「还是旧默认」的那一档，用户自己填过的数不动。 */
-      var old = prefGet(KEY_DEEPL_DAILY, '') | 0;
-      if (old > 0 && old <= 15000) prefDel(KEY_DEEPL_DAILY);
-      prefSet('gh_tr_v3', '1');
+    if (prefGet('gh_tr_v4', '') !== '1') {
+      /* 1.3.65：额度改成「只统计、不拦」。旧版那两个限额键和按天的用量记录
+         全部清掉（用量对象带 .d，月份对不上本来也会归零，这里只是不留垃圾）。 */
+      prefDel('gh_tr_deepl_daily');
+      prefDel('gh_tr_mm_quota');
+      prefDel(KEY_DEEPL_USED);
+      prefDel(KEY_MM_USED);
+      prefSet('gh_tr_v4', '1');
     }
     if (prefGet(KEY_MIG, '') === '1') return;
     for (var i = 0; i < LEGACY_KEYS.length; i++) prefDel(LEGACY_KEYS[i]);
@@ -1669,8 +1671,7 @@
     },
     _cache: cache,
     _usage: function () {
-      return { deepl: deeplSpent(), deeplLimit: deeplDailyLimit(),
-        mm: dayUsed(KEY_MM_USED), mmLimit: MM_DAILY };
+      return { baidu: baiduSpent(), deepl: deeplSpent(), mm: mmSpent(), cap: MONTH_CAP };
     }
   };
 
