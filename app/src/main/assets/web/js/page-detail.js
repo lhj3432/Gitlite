@@ -1340,178 +1340,194 @@
       host.innerHTML = '<div class="card flat" style="border:0">' + UI.skeleton(4) + '</div>';
       // 渲染纪元：响应比返回键慢时页面已换人，整份丢弃（见 Router.render 注释）
       var epoch = window.Router.viewEpoch;
-      Promise.all([
-        window.API.get('/repos/' + full + '/actions/runs/' + ctx.id),
-        window.API.get('/repos/' + full + '/actions/runs/' + ctx.id + '/jobs', { per_page: 100 }).catch(function () { return { data: { jobs: [] } }; }),
-        // 构建产物（APK 等）——官网在这个区域提供下载
-        // 失败时不静默变空数组，而是记一个标记：
-        // 「没有产物」和「没查到」是两件事，用户看到的提示必须不一样，
-        // 否则会在其实只是请求失败时，误以为这次运行没产出 APK。
-        window.API.get('/repos/' + full + '/actions/runs/' + ctx.id + '/artifacts', { per_page: 100 })
-          .catch(function (e) { return { data: { artifacts: [] }, __artFail: true }; })
-      ]).then(function (rs) {
-        if (epoch !== window.Router.viewEpoch) return;
-        var run = rs[0].data, jobs = (rs[1].data && rs[1].data.jobs) || [];
-        var artifacts = (rs[2].data && rs[2].data.artifacts) || [];
-        var artFail = !!(rs[2] && rs[2].__artFail);
-        var st = run.conclusion || run.status;
-        var color = st === 'success' ? 'var(--success)' : st === 'failure' ? 'var(--danger)' : 'var(--attention)';
-        host.innerHTML =
-          '<div class="detail-head">' +
+      /* 当前快照：轮询只更新它和页面上的状态位，不整页重绘 ——
+         整页重绘会把正在看的步骤日志收回去，滚动位置也丢。 */
+      var cur = { run: null, jobs: [], artifacts: [], artFail: false };
+      var rsCache = Object.create(null);
+      var rsDark = document.documentElement.getAttribute('data-theme') === 'dark';
+      var liveT = 0, liveBusy = false;
+
+      /* 官网在运行中会自己往下走：排队 → 运行中 → 成功/失败，作业和步骤
+         一条条点亮，产物在跑完后出现。以前这里是一张定格的快照，只能下拉重载。
+         现在只要 run.status 还在这些状态里，就每 5 秒自己看一眼。 */
+      var LIVE = { queued: 1, in_progress: 1, waiting: 1, requested: 1, pending: 1 };
+      function stOf(run) { return (run && (run.conclusion || run.status)) || ''; }
+      function isLive(run) { return !!(run && LIVE[run.status]); }
+      function stColor(s) {
+        return s === 'success' ? 'var(--success)' : s === 'failure' ? 'var(--danger)' : 'var(--attention)';
+      }
+      function stepColor(s) {
+        return s === 'success' ? 'var(--success)' : s === 'failure' ? 'var(--danger)'
+          : s === 'skipped' ? 'var(--fg-subtle)' : 'var(--attention)';
+      }
+      function bigIcon(s) {
+        return window.icon(s === 'success' ? 'check-circle-fill' : s === 'failure' ? 'x-circle-fill' : 'play', 15);
+      }
+      function smallIcon(s) {
+        return window.icon(s === 'success' ? 'check' : s === 'failure' ? 'x' : 'dot-fill', 13);
+      }
+
+      /* ---------- 结构 ---------- */
+      function headHtml() {
+        var run = cur.run, st = stOf(run);
+        return '<div class="detail-head">' +
           '<div class="detail-title" style="font-size:17px">' + U.esc(run.display_title || run.name) + '</div>' +
-          '<div class="detail-sub"><span style="color:' + color + '">' + window.icon(st === 'success' ? 'check-circle-fill' : st === 'failure' ? 'x-circle-fill' : 'play', 15) + '</span>' +
-          '<span>' + U.esc(st) + '</span><span>' + U.esc(run.name) + '</span>' +
+          '<div class="detail-sub"><span id="run-state" style="color:' + stColor(st) + '">' + bigIcon(st) + '</span>' +
+          '<span id="run-state-txt">' + U.esc(st) + '</span><span>' + U.esc(run.name) + '</span>' +
           '<span class="mono">' + U.esc((run.head_sha || '').substring(0, 7)) + '</span></div>' +
           '<div class="row-meta"><span>' + window.icon('git-branch', 13) + U.esc(run.head_branch) + '</span>' +
-          '<span>' + window.icon('clock', 13) + U.timeAgo(run.created_at) + '</span>' +
-          '<span>#' + run.run_number + '</span></div></div>' +
+          '<span>' + window.icon('clock', 13) + '<span id="run-ago">' + U.timeAgo(run.created_at) + '</span></span>' +
+          '<span>#' + run.run_number + '</span></div>' +
+          (isLive(run) ? '<div class="hint" id="live-hint">' + window.I18n.t('运行中，状态自动更新') + '</div>' : '') +
+          '</div>' +
           '<div class="rowflex mt8" style="gap:6px">' +
           '<button class="btn sm primary" data-runlogs="1">' + window.icon('terminal', 13) + ' 查看完整日志</button>' +
           '<button class="btn sm" data-runweb="' + U.esc(run.html_url || '') + '">' + window.icon('link-external', 13) + ' 网页</button>' +
-          '</div>' +
-          (jobs.length ? '<div class="section-title">' + window.icon('workflow', 14) + ' 作业</div><div class="list">' +
-            jobs.map(function (j) {
-              var s = j.conclusion || j.status;
-              var c = s === 'success' ? 'var(--success)' : s === 'failure' ? 'var(--danger)' : 'var(--attention)';
-              return '<div class="list-row static" style="flex-direction:column;align-items:stretch">' +
-                '<div class="rowflex"><span style="color:' + c + '">' + window.icon(s === 'success' ? 'check-circle-fill' : s === 'failure' ? 'x-circle-fill' : 'play', 15) + '</span>' +
-                '<span class="grow" style="font-weight:600">' + U.esc(j.name) + '</span>' +
-                '<span class="muted tiny">' + U.esc(dur(j.started_at, j.completed_at)) + '</span></div>' +
-                ((j.steps || []).length ? '<div class="rs-steps" style="margin-top:8px">' +
-                  '<div class="rs-cap">' + window.I18n.t('步骤') + ' (' + j.steps.length + ')' +
-                  '<span class="muted tiny">' + window.I18n.t('点步骤展开日志') + '</span></div>' +
-                  j.steps.map(function (s2, si) {
-                  var sc = s2.conclusion || s2.status;
-                  var cc = sc === 'success' ? 'var(--success)' : sc === 'failure' ? 'var(--danger)' : sc === 'skipped' ? 'var(--fg-subtle)' : 'var(--attention)';
-                  var key = U.esc(j.id) + ':' + si;
-                  return '<div class="rs-step" data-rsstep="' + key + '">' +
-                    '<button class="lg2-gh rs-head" data-rsopen="' + key + '">' +
-                      '<span class="lg2-caret">▸</span>' +
-                      '<span style="color:' + cc + '">' + window.icon(sc === 'success' ? 'check' : sc === 'failure' ? 'x' : 'dot-fill', 13) + '</span>' +
-                      '<span class="lg2-gname">' + U.esc(s2.name) + '</span>' +
-                      '<span class="lg2-gtime">' + U.esc(dur(s2.started_at, s2.completed_at)) + '</span>' +
-                      '<span class="lg2-gtime">' + U.esc(s2.number ? '#' + s2.number : '') + '</span>' +
-                    '</button>' +
-                    '<div class="rs-body lg2-lines" data-rsbody="' + key + '" style="display:none"></div>' +
-                  '</div>';
-                }).join('') + '</div>' : '') +
-                '<div class="rowflex mt8" style="gap:6px">' +
-                '<button class="btn sm" data-log="' + U.esc(j.id) + '">' + window.icon('terminal', 13) + ' 查看日志</button>' +
-                '<button class="btn sm" data-rsall="' + U.esc(j.id) + '">' + window.icon('unfold', 13) + ' 展开步骤日志</button>' +
-                (s === 'failure' || s === 'in_progress' ? '<button class="btn sm" data-rerun="' + j.id + '">重新运行</button>' : '') +
-                '<button class="btn sm" data-web="' + U.esc(j.html_url || run.html_url) + '">' + window.icon('link-external', 13) + ' 网页</button>' +
-                '</div>' +
-                '<div class="rs-allbox" data-rsallbox="' + U.esc(j.id) + '" style="display:none"></div>' +
-                '</div>';
-            }).join('') + '</div>' : UI.empty('workflow', window.I18n.t("暂无作业"), '')) +
+          '</div>';
+      }
 
-          /* ---- 构建产物（artifacts）：APK 就是从这里下载的 ---- */
-          artifactsBlock(artifacts, artFail);
+      function stepHtml(j, s2, si) {
+        var sc = s2.conclusion || s2.status;
+        var key = U.esc(j.id) + ':' + si;
+        return '<div class="rs-step" data-rsstep="' + key + '" data-st="' + U.esc(sc) + '">' +
+          '<button class="lg2-gh rs-head" data-rsopen="' + key + '">' +
+          '<span class="lg2-caret">▸</span>' +
+          '<span class="st-ico" style="color:' + stepColor(sc) + '">' + smallIcon(sc) + '</span>' +
+          '<span class="lg2-gname">' + U.esc(s2.name) + '</span>' +
+          '<span class="lg2-gtime" data-sdur="' + key + '">' + U.esc(dur(s2.started_at, s2.completed_at)) + '</span>' +
+          '<span class="lg2-gtime">' + U.esc(s2.number ? '#' + s2.number : '') + '</span>' +
+          '</button>' +
+          '<div class="rs-body lg2-lines" data-rsbody="' + key + '" style="display:none"></div>' +
+          '</div>';
+      }
+
+      function jobHtml(j) {
+        var s = j.conclusion || j.status;
+        var steps = j.steps || [];
+        return '<div class="list-row static" data-job="' + U.esc(j.id) + '" style="flex-direction:column;align-items:stretch">' +
+          '<div class="rowflex"><span class="job-ico" style="color:' + stColor(s) + '">' + bigIcon(s) + '</span>' +
+          '<span class="grow" style="font-weight:600">' + U.esc(j.name) + '</span>' +
+          '<span class="muted tiny job-dur">' + U.esc(dur(j.started_at, j.completed_at)) + '</span></div>' +
+          (steps.length ? '<div class="rs-steps" data-steps="' + steps.length + '" style="margin-top:8px">' +
+            '<div class="rs-cap">' + window.I18n.t('步骤') + ' (' + steps.length + ')' +
+            '<span class="muted tiny">' + window.I18n.t('点步骤展开日志') + '</span></div>' +
+            steps.map(function (s2, si) { return stepHtml(j, s2, si); }).join('') + '</div>' : '') +
+          '<div class="rowflex mt8" style="gap:6px">' +
+          '<button class="btn sm" data-log="' + U.esc(j.id) + '">' + window.icon('terminal', 13) + ' 查看日志</button>' +
+          '<button class="btn sm" data-rsall="' + U.esc(j.id) + '">' + window.icon('unfold', 13) + ' 展开步骤日志</button>' +
+          (s === 'failure' || s === 'in_progress' ? '<button class="btn sm" data-rerun="' + j.id + '">重新运行</button>' : '') +
+          '<button class="btn sm" data-web="' + U.esc(j.html_url || cur.run.html_url) + '">' + window.icon('link-external', 13) + ' 网页</button>' +
+          '</div>' +
+          '<div class="rs-allbox" data-rsallbox="' + U.esc(j.id) + '" style="display:none"></div>' +
+          '</div>';
+      }
+
+      function jobsHtml() {
+        if (!cur.jobs.length) return UI.empty('workflow', window.I18n.t("暂无作业"), '');
+        return '<div class="section-title">' + window.icon('workflow', 14) + ' 作业</div>' +
+          '<div class="list" id="joblist">' + cur.jobs.map(jobHtml).join('') + '</div>';
+      }
+
+      function paint() {
+        host.innerHTML = headHtml() + jobsHtml() +
+          '<div id="artbox">' + artifactsBlock(cur.artifacts, cur.artFail) + '</div>';
+        bindHeader();
+        bindJobs(host);
         bindArtifacts(host, full);
+      }
+
+      /* ---------- 日志（按 job 缓存，轮询不重取） ---------- */
+      function rsLoad(jid, cb) {
+        var c = rsCache[jid];
+        if (c && c.groups) { cb(c.groups, null); return; }
+        if (c && c.loading) { c.wait.push(cb); return; }
+        c = rsCache[jid] = { loading: true, groups: null, err: '', wait: [cb] };
+        var u = 'https://api.github.com/repos/' + full + '/actions/jobs/'
+          + encodeURIComponent(jid) + '/logs';
+        var fail = function (e) {
+          c.err = (e && e.message) || '读取日志失败'; c.loading = false;
+          c.wait.forEach(function (fn) { fn(null, c.err); }); c.wait = [];
+        };
+        try {
+          window.Native.fetchRunLogs(u).then(function (d) {
+            var gs = [];
+            ((d && d.files) || []).forEach(function (f) {
+              gs = gs.concat(lgParseGroups(f.text || ''));
+            });
+            if (!gs.length) { fail(new Error('日志是空的（可能已过期或被清理）')); return; }
+            c.groups = gs; c.loading = false;
+            c.wait.forEach(function (fn) { fn(gs, null); }); c.wait = [];
+          }).catch(fail);
+        } catch (e) { fail(e); }
+      }
+
+      function rsMatch(gs, name, idx) {
+        var n = String(name || '').toLowerCase(), exact = null, sub = null;
+        gs.forEach(function (g) {
+          if (g.auto) return;
+          var gn = String(g.name || '').toLowerCase();
+          if (!gn) return;
+          /* 先记精确同名，再记包含匹配 —— 否则「Runner Image」会被
+             「Runner Image Provisioner」抢走，定位到错的那一组 */
+          if (gn === n && !exact) exact = g;
+          else if (!sub && (gn.indexOf(n) >= 0 || n.indexOf(gn) >= 0)) sub = g;
+        });
+        var hit = exact || sub;
+        /* 名称对不上就按顺序兜底：官网里一个 step 常对应多个 ##[group]，
+           硬按名字找会大面积落空。再不行就给整份日志，绝不显示空白。 */
+        if (!hit) {
+          var named = gs.filter(function (g) { return !g.auto; });
+          hit = named[Math.min(idx, named.length - 1)] || gs[0] || null;
+        }
+        return hit;
+      }
+
+      function rsLinesHtml(g) {
+        if (!g) return '<div class="lg2-empty">' + window.I18n.t('这个步骤没有可显示的日志。') + '</div>';
+        return g.lines.map(function (ln) {
+          return '<div class="lg2-line"><span class="lg2-no">' + ln.no + '</span>' +
+            '<span class="lg2-tx">' + logAnsiHtml(ln.text, rsDark) + '</span></div>';
+        }).join('');
+      }
+
+      function rsGroupHtml(gs) {
+        return gs.map(function (g, gi) {
+          return '<div class="lg2-g" data-rsg="' + gi + '">' +
+            '<button class="lg2-gh" data-rsgopen="' + gi + '">' +
+            '<span class="lg2-caret">▾</span>' +
+            '<span class="lg2-gname">' + U.esc(g.name) + '</span>' +
+            '<span class="lg2-gtime">' + g.lines.length + ' ' + window.I18n.t('行') + '</span>' +
+            '</button>' +
+            '<div class="lg2-lines" data-rsglines="' + gi + '">' + rsLinesHtml(g) + '</div>' +
+            '</div>';
+        }).join('');
+      }
+
+      /* ---------- 绑定（每次重绘 / 局部重建后都调一遍；onclick 覆盖旧值） ---------- */
+      function bindHeader() {
         UI.$$('[data-runlogs]', host).forEach(function (b) {
           b.onclick = function () {
+            var run = cur.run;
             window.openRunLogs(full, 'run', ctx.id,
               run.display_title || run.name || window.I18n.t('运行日志'), run.html_url,
               { name: run.display_title || run.name,
-                conclusion: run.conclusion || run.status,
+                conclusion: stOf(run),
                 created_at: run.created_at, updated_at: run.updated_at,
                 started_at: run.run_started_at || run.created_at,
-                completed_at: run.updated_at, steps: (jobs[0] && jobs[0].steps) || null });
+                completed_at: run.updated_at, steps: (cur.jobs[0] && cur.jobs[0].steps) || null });
           };
         });
-        UI.$$('[data-web]', host).forEach(function (b) {
-          b.onclick = function () { window.openWeb(b.getAttribute('data-web')); };
+        UI.$$('[data-runweb]', host).forEach(function (b) {
+          b.onclick = function () { window.openWeb(b.getAttribute('data-runweb')); };
         });
-        UI.$$('[data-log]', host).forEach(function (b) {
-          b.onclick = function () {
-            var jid = b.getAttribute('data-log');
-            var j = jobs.filter(function (x) { return String(x.id) === jid; })[0];
-            window.openRunLogs(full, 'job', jid,
-              (j && j.name) || (window.I18n.t("作业 ") + String(jid)),
-              (j && j.html_url) || run.html_url, j || {});
-          };
-        });
-        /* ================= 详情页步骤就地展开（AJ25） =================
-         * 和官网一样：点某个步骤 → 就地展开它那段带行号的日志；
-         * 「展开步骤日志」→ 整份 job 日志按 ##[group] 渲染成可再折叠的块，
-         * 默认全部展开，等于用户要的「整体查看」。
-         * 日志只取一次（按 job 缓存），多个步骤共用同一份。
-         * ============================================================== */
-        ensureLgStyle();
-        var rsCache = Object.create(null);
-        var rsDark = document.documentElement.getAttribute('data-theme') === 'dark';
+      }
 
-        function rsLoad(jid, cb) {
-          var c = rsCache[jid];
-          if (c && c.groups) { cb(c.groups, null); return; }
-          if (c && c.loading) { c.wait.push(cb); return; }
-          c = rsCache[jid] = { loading: true, groups: null, err: '', wait: [cb] };
-          var u = 'https://api.github.com/repos/' + full + '/actions/jobs/'
-            + encodeURIComponent(jid) + '/logs';
-          var fail = function (e) {
-            c.err = (e && e.message) || '读取日志失败'; c.loading = false;
-            c.wait.forEach(function (fn) { fn(null, c.err); }); c.wait = [];
-          };
-          try {
-            window.Native.fetchRunLogs(u).then(function (d) {
-              var gs = [];
-              ((d && d.files) || []).forEach(function (f) {
-                gs = gs.concat(lgParseGroups(f.text || ''));
-              });
-              if (!gs.length) { fail(new Error('日志是空的（可能已过期或被清理）')); return; }
-              c.groups = gs; c.loading = false;
-              c.wait.forEach(function (fn) { fn(gs, null); }); c.wait = [];
-            }).catch(fail);
-          } catch (e) { fail(e); }
-        }
-
-        function rsMatch(gs, name, idx) {
-          var n = String(name || '').toLowerCase(), exact = null, sub = null;
-          gs.forEach(function (g) {
-            if (g.auto) return;
-            var gn = String(g.name || '').toLowerCase();
-            if (!gn) return;
-            /* 先记精确同名，再记包含匹配 —— 否则「Runner Image」会被
-               「Runner Image Provisioner」抢走，定位到错的那一组 */
-            if (gn === n && !exact) exact = g;
-            else if (!sub && (gn.indexOf(n) >= 0 || n.indexOf(gn) >= 0)) sub = g;
-          });
-          var hit = exact || sub;
-          /* 名称对不上就按顺序兜底：官网里一个 step 常对应多个 ##[group]，
-             硬按名字找会大面积落空。再不行就给整份日志，绝不显示空白。 */
-          if (!hit) {
-            var named = gs.filter(function (g) { return !g.auto; });
-            hit = named[Math.min(idx, named.length - 1)] || gs[0] || null;
-          }
-          return hit;
-        }
-
-        function rsLinesHtml(g) {
-          if (!g) return '<div class="lg2-empty">' + window.I18n.t('这个步骤没有可显示的日志。') + '</div>';
-          return g.lines.map(function (ln) {
-            return '<div class="lg2-line"><span class="lg2-no">' + ln.no + '</span>' +
-              '<span class="lg2-tx">' + logAnsiHtml(ln.text, rsDark) + '</span></div>';
-          }).join('');
-        }
-
-        function rsGroupHtml(gs) {
-          return gs.map(function (g, gi) {
-            return '<div class="lg2-g" data-rsg="' + gi + '">' +
-              '<button class="lg2-gh" data-rsgopen="' + gi + '">' +
-                '<span class="lg2-caret">▾</span>' +
-                '<span class="lg2-gname">' + U.esc(g.name) + '</span>' +
-                '<span class="lg2-gtime">' + g.lines.length + ' ' + window.I18n.t('行') + '</span>' +
-              '</button>' +
-              '<div class="lg2-lines" data-rsglines="' + gi + '">' + rsLinesHtml(g) + '</div>' +
-            '</div>';
-          }).join('');
-        }
-
-        UI.$$('[data-rsopen]', host).forEach(function (b) {
+      function bindJobs(root) {
+        UI.$$('[data-rsopen]', root).forEach(function (b) {
           b.onclick = function () {
             var key = b.getAttribute('data-rsopen');
             var parts = key.split(':'), jid = parts[0], si = parseInt(parts[1], 10) || 0;
-            var j = jobs.filter(function (x) { return String(x.id) === jid; })[0] || {};
+            var j = cur.jobs.filter(function (x) { return String(x.id) === jid; })[0] || {};
             var s2 = (j.steps || [])[si] || {};
             var body = UI.$('[data-rsbody="' + key + '"]', host);
             var caret = UI.$('.lg2-caret', b);
@@ -1537,7 +1553,7 @@
           };
         });
 
-        UI.$$('[data-rsall]', host).forEach(function (b) {
+        UI.$$('[data-rsall]', root).forEach(function (b) {
           b.onclick = function () {
             var jid = b.getAttribute('data-rsall');
             var box = UI.$('[data-rsallbox="' + jid + '"]', host);
@@ -1572,15 +1588,181 @@
           };
         });
 
-        UI.$$('[data-rerun]', host).forEach(function (b) {
+        UI.$$('[data-log]', root).forEach(function (b) {
+          b.onclick = function () {
+            var jid = b.getAttribute('data-log');
+            var j = cur.jobs.filter(function (x) { return String(x.id) === jid; })[0];
+            window.openRunLogs(full, 'job', jid,
+              (j && j.name) || (window.I18n.t("作业 ") + String(jid)),
+              (j && j.html_url) || cur.run.html_url, j || {});
+          };
+        });
+
+        UI.$$('[data-rerun]', root).forEach(function (b) {
           b.onclick = function () {
             window.API.post('/repos/' + full + '/actions/jobs/' + b.getAttribute('data-rerun') + '/rerun', {}).then(function () {
               UI.toast(window.I18n.t("已触发重新运行"));
             }).catch(function (e) { UI.toast(window.I18n.t('操作失败：') + e.message); });
           };
         });
+
+        UI.$$('[data-web]', root).forEach(function (b) {
+          b.onclick = function () { window.openWeb(b.getAttribute('data-web')); };
+        });
+      }
+
+      /* ---------- 就地更新（轮询回来只改状态位） ---------- */
+      function patch(run, jobs) {
+        var st = stOf(run);
+        var se = UI.$('#run-state', host);
+        if (se) { se.style.color = stColor(st); se.innerHTML = bigIcon(st); }
+        var stx = UI.$('#run-state-txt', host);
+        if (stx) stx.textContent = st;
+        var ago = UI.$('#run-ago', host);
+        if (ago) ago.textContent = U.timeAgo(run.created_at);
+        var hint = UI.$('#live-hint', host);
+        if (hint && !isLive(run) && hint.parentNode) hint.parentNode.removeChild(hint);
+
+        var list = UI.$('#joblist', host);
+        /* 刚开跑时 jobs 可能还是空的（调度器还没把作业挂出来）：等它出现 */
+        if (!list) {
+          if (!jobs.length) return;
+          cur.jobs = jobs;
+          paint();
+          return;
+        }
+        var rows = UI.$$('[data-job]', list);
+        /* 作业数变了（新作业被调度出来）：整块重建，比逐行对齐可靠 */
+        if (rows.length !== jobs.length) {
+          list.innerHTML = jobs.map(jobHtml).join('');
+          bindJobs(list);
+          return;
+        }
+        jobs.forEach(function (j) {
+          var row = UI.$('[data-job="' + j.id + '"]', list);
+          if (!row) return;
+          var s = j.conclusion || j.status;
+          var ico = UI.$('.job-ico', row);
+          if (ico) { ico.style.color = stColor(s); ico.innerHTML = bigIcon(s); }
+          var d = UI.$('.job-dur', row);
+          if (d) d.textContent = dur(j.started_at, j.completed_at);
+
+          var steps = j.steps || [];
+          var box = UI.$('.rs-steps', row);
+          var shown = box ? parseInt(box.getAttribute('data-steps'), 10) || 0 : 0;
+          /* 步骤是随着 job 开跑一条条出现的：数量一变就重建这一行
+             （顶多丢掉这一行正在展开的日志，其余行不受影响） */
+          if (shown !== steps.length) {
+            var tmp = document.createElement('div');
+            tmp.innerHTML = jobHtml(j);
+            var neo = tmp.firstChild;
+            if (neo && row.parentNode) row.parentNode.replaceChild(neo, row);
+            bindJobs(list);
+            return;
+          }
+          steps.forEach(function (s2, si) {
+            var key = String(j.id) + ':' + si;
+            var el = UI.$('[data-rsstep="' + key + '"]', row);
+            if (!el) return;
+            var sc = s2.conclusion || s2.status;
+            if (el.getAttribute('data-st') !== sc) {
+              el.setAttribute('data-st', sc);
+              var ic = UI.$('.st-ico', el);
+              if (ic) { ic.style.color = stepColor(sc); ic.innerHTML = smallIcon(sc); }
+            }
+            var du = UI.$('[data-sdur="' + key + '"]', el);
+            if (du) du.textContent = dur(s2.started_at, s2.completed_at);
+          });
+        });
+      }
+
+      function loadArtifacts() {
+        return window.API.get('/repos/' + full + '/actions/runs/' + ctx.id + '/artifacts',
+          { per_page: 100 }, { cache: 60000, revalidate: true }).then(function (r) {
+          cur.artifacts = (r.data && r.data.artifacts) || [];
+          cur.artFail = false;
+        }).catch(function () {
+          cur.artFail = true;
+        }).then(function () {
+          var box = UI.$('#artbox', host);
+          if (!box) return;
+          box.innerHTML = artifactsBlock(cur.artifacts, cur.artFail);
+          bindArtifacts(host, full);
+        });
+      }
+
+      /* ---------- 自动刷新 ---------- */
+      function stopLive() {
+        if (liveT) { clearInterval(liveT); liveT = 0; }
+        document.removeEventListener('visibilitychange', onVis);
+      }
+      function onVis() { if (!document.hidden) tick(); }
+      function startLive() {
+        if (liveT || !isLive(cur.run)) return;
+        liveT = setInterval(tick, 5000);
+        document.addEventListener('visibilitychange', onVis);
+      }
+      var failStreak = 0;
+      function tick() {
+        if (liveBusy || document.hidden) return;
+        /* 页面换了人 / 已经不在文档里：停表，别再白跑请求 */
+        if (epoch !== window.Router.viewEpoch || !host.isConnected || !UI.$('#run-state', host)) {
+          stopLive(); return;
+        }
+        liveBusy = true;
+        /* revalidate：每拍都真问一次，但带 If-None-Match ——
+           内容没变就是 304，不占配额、不传正文（见 api.js 条件请求那段）。
+           不这样写的话，每 5 秒一次全额请求，跑到半小时就把配额吃光。 */
+        Promise.all([
+          window.API.get('/repos/' + full + '/actions/runs/' + ctx.id, null, { cache: 60000, revalidate: true }),
+          window.API.get('/repos/' + full + '/actions/runs/' + ctx.id + '/jobs', { per_page: 100 }, { cache: 60000, revalidate: true })
+            .catch(function () { return { data: { jobs: cur.jobs } }; })
+        ]).then(function (rs) {
+          liveBusy = false; failStreak = 0;
+          if (epoch !== window.Router.viewEpoch) { stopLive(); return; }
+          if (rs[0] && rs[0].data) cur.run = rs[0].data;
+          var jobs = rs[1] && rs[1].data && rs[1].data.jobs;
+          if (jobs) cur.jobs = jobs;
+          patch(cur.run, cur.jobs);
+          if (!isLive(cur.run)) {
+            stopLive();
+            /* 跑完这一刻产物才出现：补拉一次，不用用户再下拉 */
+            loadArtifacts();
+          }
+        }).catch(function () {
+          liveBusy = false;
+          /* 连续失败就退避：5s → 10s → 20s，别在断网时每 5 秒撞一次 */
+          if (++failStreak >= 2 && liveT) {
+            clearInterval(liveT);
+            liveT = setInterval(tick, Math.min(30000, 5000 * Math.pow(2, Math.min(failStreak - 1, 3))));
+          }
+        });
+      }
+
+      /* ---------- 首次加载 ---------- */
+      Promise.all([
+        window.API.get('/repos/' + full + '/actions/runs/' + ctx.id),
+        window.API.get('/repos/' + full + '/actions/runs/' + ctx.id + '/jobs', { per_page: 100 }).catch(function () { return { data: { jobs: [] } }; }),
+        // 构建产物（APK 等）——官网在这个区域提供下载
+        // 失败时不静默变空数组，而是记一个标记：
+        // 「没有产物」和「没查到」是两件事，用户看到的提示必须不一样，
+        // 否则会在其实只是请求失败时，误以为这次运行没产出 APK。
+        window.API.get('/repos/' + full + '/actions/runs/' + ctx.id + '/artifacts', { per_page: 100 })
+          .catch(function (e) { return { data: { artifacts: [] }, __artFail: true }; })
+      ]).then(function (rs) {
+        if (epoch !== window.Router.viewEpoch) return;
+        cur.run = rs[0].data;
+        cur.jobs = (rs[1].data && rs[1].data.jobs) || [];
+        cur.artifacts = (rs[2].data && rs[2].data.artifacts) || [];
+        cur.artFail = !!(rs[2] && rs[2].__artFail);
+
+        ensureLgStyle();
+        paint();
+        startLive();
+
         window.App.setActions([{
           icon: 'kebab-horizontal', onClick: function () {
+            var run = cur.run;
             UI.menu(window.I18n.t('操作'), [
               { icon: 'terminal', label: window.I18n.t("查看完整日志"), key: 'logs' },
               { icon: 'sync', label: window.I18n.t("重新运行全部作业"), key: 'rerun' },
@@ -1592,16 +1774,16 @@
               if (k === 'logs') window.openRunLogs(full, 'run', ctx.id,
                 run.display_title || run.name || window.I18n.t('运行日志'), run.html_url,
                 { name: run.display_title || run.name,
-                  conclusion: run.conclusion || run.status,
+                  conclusion: stOf(run),
                   created_at: run.created_at, updated_at: run.updated_at,
                   started_at: run.run_started_at || run.created_at,
-                  completed_at: run.updated_at, steps: (jobs[0] && jobs[0].steps) || null });
+                  completed_at: run.updated_at, steps: (cur.jobs[0] && cur.jobs[0].steps) || null });
               if (k === 'rerun') window.API.post('/repos/' + full + '/actions/runs/' + ctx.id + '/rerun', {}).then(function () { UI.toast(window.I18n.t("已触发")); }).catch(function (e) { UI.toast(e.message); });
               if (k === 'cancel') window.API.post('/repos/' + full + '/actions/runs/' + ctx.id + '/cancel', {}).then(function () { UI.toast(window.I18n.t('已取消')); window.Router.reload(); }).catch(function (e) { UI.toast(e.message); });
               if (k === 'web') window.openWeb(run.html_url);
               if (k === 'del') {
                 /* 删除逻辑写在 page-repo.js 里（那边行尾的 ⋮ 也要用同一个函数）。
-                   正常两个文件是一起加载的，这里防御的是window.I18n.t("详情页先于仓库页就绪")
+                   正常两个文件是一起加载的，这里防御的是「详情页先于仓库页就绪」
                    这类极端情况——不判断的话点了就是毫无反应，看起来像卡死。 */
                 if (typeof window.actionsDeleteRun !== 'function') {
                   UI.toast(window.I18n.t("删除功能暂不可用，请回到仓库的 Actions 页再试"));

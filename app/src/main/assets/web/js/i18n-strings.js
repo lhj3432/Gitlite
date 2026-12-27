@@ -1236,6 +1236,7 @@
     "请求 ": "requested ",
     "贡献者": "Contributors",
     "运行中": "In progress",
+    "运行中，状态自动更新": "Running - updating live",
     "进行中": "In progress",
     "邀请 ": "Invite ",
     "里程碑": "Milestones",

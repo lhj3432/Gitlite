@@ -3000,6 +3000,45 @@
     var full = repo.full_name;
     var status = normStatus(ctx.query.status);
     var wf = normWf(ctx.query.wf);   // 选中的工作流 id 或文件名（空 = 全部）
+    var epoch = window.Router.viewEpoch;
+    var autoT = 0, secT = 0;
+
+    /* 官网这一页在运行中会自己往下走：列表状态从「排队」变「运行中」、再变
+       成功/失败，用时也一秒一秒往上加。以前这里是定格的，只能下拉重载。
+       有活着（queued / in_progress …）的运行记录时才轮询 —— 没有运行中的
+       记录就停表，别在没人跑的时候还一直发请求。 */
+    function isLiveRun(r) {
+      var st = r && r.status;
+      return st === 'queued' || st === 'in_progress' || st === 'waiting' || st === 'requested' || st === 'pending';
+    }
+    function elapsedText(a) {
+      if (!a) return '';
+      var s = Math.round((Date.now() - Date.parse(a)) / 1000);
+      if (!isFinite(s) || s < 0) return '';
+      if (s < 60) return s + 's';
+      var m = Math.floor(s / 60);
+      if (m < 60) return m + 'm' + (s % 60) + 's';
+      return Math.floor(m / 60) + 'h' + (m % 60) + 'm';
+    }
+    function stopAuto() {
+      if (autoT) { clearInterval(autoT); autoT = 0; }
+      if (secT) { clearInterval(secT); secT = 0; }
+    }
+    function armAuto(runs) {
+      var live = runs.filter(isLiveRun);
+      if (!live.length) { stopAuto(); return; }
+      if (!autoT) autoT = setInterval(function () {
+        if (document.hidden) return;
+        if (epoch !== window.Router.viewEpoch || !UI.$('#alist', box)) { stopAuto(); return; }
+        paint();
+      }, 8000);
+      if (!secT) secT = setInterval(function () {
+        if (document.hidden) return;
+        UI.$$('[data-elapsed]', box).forEach(function (el) {
+          el.textContent = elapsedText(el.getAttribute('data-elapsed'));
+        });
+      }, 1000);
+    }
 
     // 状态 / 工作流两个筛选都塞进 query，返回、分享链接都能还原
     function urlFor(st, w) {
@@ -3058,7 +3097,9 @@
       var ep = wf
         ? '/repos/' + full + '/actions/workflows/' + encodeURIComponent(wf) + '/runs'
         : '/repos/' + full + '/actions/runs';
-      return window.API.get(ep, p).then(function (r) {
+      /* revalidate：自动刷新每拍都真问一次，但带 If-None-Match ——
+         没变就是 304，不占配额（见 api.js 条件请求那段）。 */
+      return window.API.get(ep, p, { cache: 60000, revalidate: true }).then(function (r) {
         var runs = (r.data && r.data.workflow_runs) || [];
         var b = UI.$('#alist', box); if (!b) return;
         if (!runs.length) {
@@ -3068,6 +3109,7 @@
         }
         b.innerHTML = '<div class="list">' + runs.map(function (run) {
           var st = run.conclusion || run.status;
+          var live = isLiveRun(run);
           var color = st === 'success' ? 'var(--success)' : st === 'failure' ? 'var(--danger)' : st === 'in_progress' || st === 'queued' ? 'var(--attention)' : 'var(--fg-muted)';
           var ico = st === 'success' ? 'check-circle-fill' : st === 'failure' ? 'x-circle-fill' : st === 'in_progress' ? 'play' : st === 'cancelled' ? 'skip' : 'dot-fill';
           return '<button class="list-row" data-go="/' + U.esc(full) + '/actions/' + run.id + '">' +
@@ -3075,6 +3117,8 @@
             '<span class="row-main"><span class="row-title">' + U.esc(run.display_title || run.name) + '</span>' +
             '<span class="row-desc">' + U.esc(run.name || '') + ' · ' + U.esc(run.head_branch || '') + '</span>' +
             '<span class="row-meta"><span>' + U.timeAgo(run.created_at) + '</span>' +
+            (live ? '<span data-elapsed="' + U.esc(run.run_started_at || run.created_at) + '">' +
+              elapsedText(run.run_started_at || run.created_at) + '</span>' : '') +
             '<span class="mono">' + U.esc((run.head_sha || '').substring(0, 7)) + '</span>' +
             '<span># ' + run.run_number + '</span></span></span>' +
             (canRun ? '<span class="row-side"><span class="icon-btn" data-rmenu="' + run.id + '" role="button" aria-label="更多操作">' + window.icon('kebab-horizontal', 16) + '</span></span>' : '') +
@@ -3096,7 +3140,11 @@
           };
         });
         window.bindRepoCards(b);
-      }).catch(function (e) { var b = UI.$('#alist', box); if (b) b.innerHTML = UI.errorBox(e); });
+        armAuto(runs);
+      }).catch(function (e) {
+        var b = UI.$('#alist', box); if (b) b.innerHTML = UI.errorBox(e);
+        stopAuto();
+      });
     }
     return paint();
   }
