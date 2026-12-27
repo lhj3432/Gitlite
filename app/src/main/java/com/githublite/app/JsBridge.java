@@ -3574,7 +3574,7 @@ public class JsBridge {
                   改法：第一个字节到达前**永远不判慢**（那是在建连，不是慢），
                   一旦出过数据，就把 firstDataAt 定为当前时刻，
                   宽限期从这一刻起算。真正卡死的通道仍有兜底 —— 见下面的
-                  STALL_LIMIT（一个字都不进超过这个时长就换道），
+                  卡死超时（一个字都不进超过这个时长就换道），
                   所以不会出现「永远等着」。
                 */
                 if (t.firstDataAt == 0) {
@@ -3585,7 +3585,7 @@ public class JsBridge {
                           必须有这个出口：上面那句「没出数据就 continue」如果不配兜底，
                           一条永远连不通的通道会被永久豁免，任务就一直挂着，谁也不管。
                         */
-                        if (now - t.startedAt >= CONNECT_LIMIT) switchChannel(t, "连接超时");
+                        if (now - t.startedAt >= sConnectMs) switchChannel(t, "连接超时");
                         continue;
                     }
                     t.firstDataAt = now;
@@ -3607,13 +3607,13 @@ public class JsBridge {
                 long speed = dB * 1000L / dt;
 
                 /*
-                  一个字都不进超过 STALL_LIMIT：这是真卡死，立刻换道。
+                  一个字都不进超过卡死超时：这是真卡死，立刻换道。
                   它和「慢」是两回事 —— 慢至少还在动，卡死是一个字节都不来。
                   必须有这条兜底，否则「出过第一个字节之后就再也不判慢」，
                   遇到半死不活的通道会一直挂着。
                 */
                 if (dB <= 0) {
-                    if (now - t.stallAt >= STALL_LIMIT) switchChannel(t, "连接卡住");
+                    if (now - t.stallAt >= sStallMs) switchChannel(t, "连接卡住");
                     continue;
                 }
                 t.stallAt = now;
@@ -3653,8 +3653,25 @@ public class JsBridge {
                         : new ArrayList<>(resumeTasks.entrySet())) {
                     ResumeTask rt = e.getValue();
                     if (!rt.running || rt.slowGiveUp) continue;
-                    if (rt.done <= 0) continue;         /* 还没出首字节：建连期不算慢 */
                     long rnow = System.currentTimeMillis();
+                    /* 还没出首字节：这是建连期，既不算慢、也不算卡死 ——
+                       刚换道过来本来就该有一段「连接期」，拿它去判慢等于
+                       把刚接上的路又骂一遍。但得有出口：一条连不通的接力
+                       不能一直挂到 socket 超时，超过连接超时就让它让位。 */
+                    if (rt.done <= 0) {
+                        if (rnow - rt.startedAt < sConnectMs) continue;
+                        DlTask own = rt.owner;
+                        if (own != null && own.idx + 1 >= own.urls.size()) {
+                            rt.slowGiveUp = true;       /* 没有下一条了：安静等它连 */
+                            continue;
+                        }
+                        rt.running = false;
+                        ResumeDownloader.Handle hh = rt.handle;
+                        if (hh != null) hh.cancel();
+                        resumeTasks.remove(rt.id);
+                        resumeTakeoverFailed(rt, "连接超时");
+                        continue;
+                    }
                     if (rt.firstDataAt == 0) rt.firstDataAt = rnow;
                     if (rt.bps >= slowBps()) { rt.slowStrikes = 0; continue; }
                     if (!slowToSwitch(rnow, rt.firstDataAt, ++rt.slowStrikes,
@@ -3680,14 +3697,19 @@ public class JsBridge {
               一条 TCP 连上了、TLS 也握完了、然后**一个字节都不给**的通道，
               read 会一直挂到 45s 超时。用户看到的就是「明明早就超过换道阈值了，
               却迟迟不换」。这里每拍看一眼「最后一次有字节」的时刻，
-              超过 CONNECT_LIMIT 就直接掐掉连接、让读循环换下一条。
+              超过对应的超时就直接掐掉连接、让读循环换下一条。
             */
             if (!streamTasks.isEmpty()) {
                 for (StreamTask st : new ArrayList<>(streamTasks.values())) {
                     if (!st.running || st.canceled || st.switchReq) continue;
                     if (st.candIdx + 1 >= st.candCount) continue;   /* 没有下一条可换，别掐 */
-                    long idleFrom = st.lastDataAt > 0 ? st.lastDataAt : st.startedAt;
-                    if (now - idleFrom < CONNECT_LIMIT) continue;
+                    /* 两个窗口分开算：还没出过首字节 —— 这是「连不上」，看连接超时；
+                       出过数据又不动 —— 这是「半路断气」，看卡死超时。
+                       以前一律按连接超时，等于把用户调的卡死超时在这条路上废掉了。 */
+                    boolean notYet = st.lastDataAt <= 0;
+                    long idleFrom = notYet ? st.startedAt : st.lastDataAt;
+                    long limit = notYet ? sConnectMs : sStallMs;
+                    if (now - idleFrom < limit) continue;
                     st.autoSwitch = true;
                     st.switchReq = true;
                     java.net.HttpURLConnection conn = st.conn;
@@ -5007,6 +5029,8 @@ public class JsBridge {
     private static final String DL_SLOW_KEY = "dl_slow_bps";
     private static final String DL_KEEP_KEY = "dl_keep_ratio";
     private static final String DL_GRACE_KEY = "dl_grace_ms";
+    private static final String DL_CONNECT_KEY = "dl_connect_ms";
+    private static final String DL_STALL_KEY = "dl_stall_ms";
 
     /** 当前慢阈值（字节/秒） */
     static long slowBps() { return sSlowBps; }
@@ -5019,6 +5043,8 @@ public class JsBridge {
         long slow = DEFAULT_MIN_SPEED_BPS;
         double ratio = DEFAULT_KEEP_RATIO;
         long grace = DEFAULT_GRACE_MS;
+        long connect = DEFAULT_CONNECT_MS;
+        long stall = DEFAULT_STALL_MS;
         try {
             android.content.SharedPreferences sp =
                     AppStore.prefs(activity, DL_PREFS);
@@ -5026,15 +5052,30 @@ public class JsBridge {
             ratio = Double.longBitsToDouble(sp.getLong(DL_KEEP_KEY,
                     Double.doubleToRawLongBits(DEFAULT_KEEP_RATIO)));
             grace = sp.getLong(DL_GRACE_KEY, DEFAULT_GRACE_MS);
+            connect = sp.getLong(DL_CONNECT_KEY, DEFAULT_CONNECT_MS);
+            stall = sp.getLong(DL_STALL_KEY, DEFAULT_STALL_MS);
         } catch (Throwable ignored) { }
         sSlowBps = clampSlowBps(slow);
         sKeepRatio = clampKeepRatio(ratio);
         sGraceMs = clampGraceMs(grace);
+        sConnectMs = clampConnectMs(connect);
+        sStallMs = clampStallMs(stall);
     }
 
     /** 慢阈值允许 32KB/s ～ 10MB/s：再小等于永不判慢，再大等于什么都嫌慢 */
     private static long clampSlowBps(long v) {
         long lo = 32 * 1024L, hi = 10 * 1024 * 1024L;
+        return v < lo ? lo : (v > hi ? hi : v);
+    }
+
+    /** 连接超时 / 卡死超时都允许 3 ～ 30 秒（存的是毫秒） */
+    private static long clampConnectMs(long v) {
+        long lo = CONNECT_MIN_SEC * 1000L, hi = CONNECT_MAX_SEC * 1000L;
+        return v < lo ? lo : (v > hi ? hi : v);
+    }
+
+    private static long clampStallMs(long v) {
+        long lo = STALL_MIN_SEC * 1000L, hi = STALL_MAX_SEC * 1000L;
         return v < lo ? lo : (v > hi ? hi : v);
     }
 
@@ -5051,7 +5092,7 @@ public class JsBridge {
     }
 
     /**
-     * 下载设置面板读当前三个设置（慢阈值 / 进度保护比例 / 换道延时）。
+     * 下载设置面板读当前五个设置（慢阈值 / 进度保护比例 / 换道延时 / 连接超时 / 卡死超时）。
      *
      * 单位上用 KB/s（用户看得懂，也不用担心 1024 的换算）：slowKb 是慢阈值，
      * keepRatio 是进度保护比例。slowBps 一并给出，省得前端再乘一次。
@@ -5072,6 +5113,14 @@ public class JsBridge {
             o.put("defaultGraceSec", DEFAULT_GRACE_MS / 1000);
             o.put("minGraceSec", GRACE_MIN_SEC);
             o.put("maxGraceSec", GRACE_MAX_SEC);
+            o.put("connectSec", sConnectMs / 1000);
+            o.put("defaultConnectSec", DEFAULT_CONNECT_MS / 1000);
+            o.put("minConnectSec", CONNECT_MIN_SEC);
+            o.put("maxConnectSec", CONNECT_MAX_SEC);
+            o.put("stallSec", sStallMs / 1000);
+            o.put("defaultStallSec", DEFAULT_STALL_MS / 1000);
+            o.put("minStallSec", STALL_MIN_SEC);
+            o.put("maxStallSec", STALL_MAX_SEC);
         } catch (Throwable ignored) { }
         return o.toString();
     }
@@ -5089,16 +5138,24 @@ public class JsBridge {
             final double ratio = clampKeepRatio(o.optDouble("keepRatio", DEFAULT_KEEP_RATIO));
             final long grace = clampGraceMs((long) (o.optDouble("graceSec",
                     DEFAULT_GRACE_MS / 1000.0) * 1000));
+            final long connect = clampConnectMs((long) (o.optDouble("connectSec",
+                    DEFAULT_CONNECT_MS / 1000.0) * 1000));
+            final long stall = clampStallMs((long) (o.optDouble("stallSec",
+                    DEFAULT_STALL_MS / 1000.0) * 1000));
             try {
                 AppStore.prefs(activity, DL_PREFS).edit()
                         .putLong(DL_SLOW_KEY, slow)
                         .putLong(DL_KEEP_KEY, Double.doubleToRawLongBits(ratio))
                         .putLong(DL_GRACE_KEY, grace)
+                        .putLong(DL_CONNECT_KEY, connect)
+                        .putLong(DL_STALL_KEY, stall)
                         .apply();
             } catch (Throwable ignored) { }
             sSlowBps = slow;
             sKeepRatio = ratio;
             sGraceMs = grace;
+            sConnectMs = connect;
+            sStallMs = stall;
         } catch (Throwable ignored) { }
     }
 
@@ -5155,20 +5212,42 @@ public class JsBridge {
      * 5 秒是权衡 —— 出过数据的通道 5 秒一个字节都不进，基本就是断了；
      * 再长只是让用户干等（每条候选都要等一遍，等得越久越像「下载坏了」）。
      */
-    private static final long STALL_LIMIT = 5_000;
+    private static final long DEFAULT_STALL_MS = 5_000;
+    /** 卡死超时的允许范围（秒）：3～30，出厂 5 */
+    private static final int STALL_MIN_SEC = 3;
+    private static final int STALL_MAX_SEC = 30;
+    /**
+     * 当前生效的卡死超时（毫秒）。默认 5 秒，**用户可在「下载设置」里改**。
+     *
+     * <p>「出过数据、后来一个字节都不进」超过它就换道。它是「慢」的兜底：
+     * 慢还有救，卡死只能换。给用户可调的理由是联通的移动网络/弱 Wi-Fi
+     * 常有几秒的静默，5 秒换道会把一条其实活着的通道切掉。
+     */
+    private static volatile long sStallMs = DEFAULT_STALL_MS;
     /**
      * 从发车算起，多久还拿不到**第一个字节**就认定这条通道连不通。
      *
-     * 和 STALL_LIMIT 分工不同：
-     *   STALL_LIMIT    —— 出过数据、后来不动了（半路卡死），5 秒；
-     *   CONNECT_LIMIT  —— 从头到尾一个字节都没有（压根没连上），6 秒。
+     * 和卡死超时分工不同：
+     *   sStallMs   —— 出过数据、后来不动了（半路卡死），默认 5 秒；
+     *   sConnectMs —— 从头到尾一个字节都没有（压根没连上），默认 6 秒。
+     * 两者都可在「下载设置」里改，改动对所有通道、三条下载路径一起生效。
      *
      * 为什么是 6 秒：这条判定的成本是**每条候选都要等一遍**。一条候选
      * 晾上十秒，后面还有好几条，用户就干等着看进度条不动。而真能连上的
      * 通道（包括直连 GitHub）握手 + 302 一般在 1~3 秒内就出字节了；
      * 拖过 6 秒还没动静的，基本是死链或者被墙，早点让位更划算。
      */
-    private static final long CONNECT_LIMIT = 6_000;
+    private static final long DEFAULT_CONNECT_MS = 6_000;
+    /** 连接超时的允许范围（秒）：3～30，出厂 6 */
+    private static final int CONNECT_MIN_SEC = 3;
+    private static final int CONNECT_MAX_SEC = 30;
+    /**
+     * 当前生效的连接超时（毫秒）。默认 6 秒，**用户可在「下载设置」里改**。
+     *
+     * <p>每条通道**各自**从发车那一刻起算（换道会重置起点，见 startTask），
+     * 所以它是「这条通道多久内必须吐出第一个字节」，不是「整个任务总共等多久」。
+     */
+    private static volatile long sConnectMs = DEFAULT_CONNECT_MS;
 
     /**
      * 完成时「大小对不上多少才算坏包」。
@@ -5333,6 +5412,8 @@ public class JsBridge {
         final String expectedSha;
         final boolean autoInstall;
         final File target;
+        /** 这次接管的起点：连不上超时从这里算，换一条通道就是新的一次 */
+        final long startedAt = System.currentTimeMillis();
         volatile long done = 0;
         volatile long total = -1;
         volatile long bps = 0;
@@ -5417,7 +5498,7 @@ public class JsBridge {
          */
         long firstDataAt = 0;
         /**
-         * 上一次「有字节进账」的时刻，用来判真卡死（见 STALL_LIMIT）。
+         * 上一次「有字节进账」的时刻，用来判真卡死（见 sStallMs）。
          * 和 lastAt 的区别：lastAt 每轮都更新（用于算窗口速度），
          * 这个只在真的有字节进来时才更新。
          */

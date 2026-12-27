@@ -976,18 +976,25 @@
     openDownloadSettings: function () {
       var NB = window.NativeBridge;
       var tun = { slowKb: 200, keepRatio: 0.5, defaultKb: 200, defaultRatio: 0.5, minKb: 32, maxKb: 10240,
-        graceSec: 5, defaultGraceSec: 5, minGraceSec: 2, maxGraceSec: 20 };
+        graceSec: 5, defaultGraceSec: 5, minGraceSec: 2, maxGraceSec: 20,
+        connectSec: 6, defaultConnectSec: 6, minConnectSec: 3, maxConnectSec: 30,
+        stallSec: 5, defaultStallSec: 5, minStallSec: 3, maxStallSec: 30 };
       try { tun = JSON.parse((NB && NB.getDlTuning ? NB.getDlTuning() : '') || '{}') || tun; } catch (e) {
      }
       var state = {
         slowKb: Number(tun.slowKb) || 200, keepRatio: Number(tun.keepRatio),
-        graceSec: Number(tun.graceSec) || 5
+        graceSec: Number(tun.graceSec) || 5,
+        connectSec: Number(tun.connectSec) || 6, stallSec: Number(tun.stallSec) || 5
       };
       if (!(state.keepRatio > 0)) state.keepRatio = 0.5;
       var minKb = Number(tun.minKb) || 32;
       var maxKb = Number(tun.maxKb) || 10240;
       var minGrace = Number(tun.minGraceSec) || 2;
       var maxGrace = Number(tun.maxGraceSec) || 20;
+      var minConn = Number(tun.minConnectSec) || 3;
+      var maxConn = Number(tun.maxConnectSec) || 30;
+      var minStall = Number(tun.minStallSec) || 3;
+      var maxStall = Number(tun.maxStallSec) || 30;
 
       /* 测速样本：原生侧默认是本项目的一个 Release 附件（speed-test.txt），
          这里允许换 —— 换的理由只有一个：「尺子」自己对你这边的网络不友好，
@@ -1000,11 +1007,13 @@
          说明一长，行高就被撑到 100px 上下，一屏放不下三行 */
       var body =
         '<div class="ch-tip">' +
-        window.I18n.t("三个刻度改完立刻生效，不用重装：慢阈值默认 ") + (Number(tun.defaultKb) || 200) +
-        window.I18n.t(" KB/s（") + minKb + '～' + maxKb + window.I18n.t("），进度保护比例默认 ") +
-        (Number(tun.defaultRatio) || 0.5) + window.I18n.t("（0.1～1），换道延时默认 ") +
+        window.I18n.t("五项改完立刻生效、对所有通道一起生效：慢阈值 ") + (Number(tun.defaultKb) || 200) +
+        window.I18n.t(" KB/s（") + minKb + '～' + maxKb + window.I18n.t("）、进度保护 ") +
+        (Number(tun.defaultRatio) || 0.5) + window.I18n.t("（0.1～1）、换道延时 ") +
         (Number(tun.defaultGraceSec) || 5) + window.I18n.t(" 秒（") + minGrace + '～' + maxGrace +
-        window.I18n.t("）。") + '</div>' +
+        window.I18n.t("）、连接超时 ") + (Number(tun.defaultConnectSec) || 6) +
+        window.I18n.t(" 秒、卡死超时 ") + (Number(tun.defaultStallSec) || 5) +
+        window.I18n.t(" 秒（后两项 ") + minConn + '～' + maxConn + window.I18n.t("）。") + '</div>' +
         '<div class="list">' +
         /* 数字框放在文字右侧：这两个刻度是「填个数」而不是「点一下进下一层」，
            一行里直接改完，少一次进出。行与数字框都取自共用件（UI.settingRow /
@@ -1026,6 +1035,21 @@
           desc: window.I18n.t('过半后仍高于「慢阈值 × 此值」就不换道'),
           control: UI.numBox({ id: 'ds-keep', value: state.keepRatio, inputmode: 'decimal', unit: '×',
             attrs: 'step="0.1" min="0.1" max="1"' })
+        }) +
+        /* 下面两项是「连不上」和「半路断气」—— 与「慢」分开。
+           刚换到一条新通道时一律先当成连接期：没出首字节之前不判慢，
+           只受这里的连接超时管。 */
+        UI.settingRow({
+          title: window.I18n.t('连接超时'),
+          desc: window.I18n.t('这条通道这么久还没出首字节就换下一条'),
+          control: UI.numBox({ id: 'ds-conn', value: state.connectSec, unit: window.I18n.t(' 秒'),
+            attrs: 'min="' + minConn + '" max="' + maxConn + '" inputmode="numeric"' })
+        }) +
+        UI.settingRow({
+          title: window.I18n.t('卡死超时'),
+          desc: window.I18n.t('出过数据后这么久一个字节不进就换道'),
+          control: UI.numBox({ id: 'ds-stall', value: state.stallSec, unit: window.I18n.t(' 秒'),
+            attrs: 'min="' + minStall + '" max="' + maxStall + '" inputmode="numeric"' })
         }) + '</div>' +
         /* 样本地址是一整条 URL，放行右会挤成两行 —— 单独一块 field，失焦即存 */
         '<div class="section"></div>' +
@@ -1052,17 +1076,24 @@
 
           /* 两个数字框：失焦/回车校验，越界夹回范围并写回框里，
              不留「框里 50000、实际按 10240 跑」这种对不上的状态 */
-          var graceIn = root.querySelector('#ds-grace');
-          if (graceIn) graceIn.onchange = function () {
-            var v = Math.round(Number(graceIn.value));
-            if (!isFinite(v)) v = state.graceSec;
-            if (v < minGrace) v = minGrace;
-            if (v > maxGrace) v = maxGrace;
-            graceIn.value = v;
-            if (v === state.graceSec) return;
-            state.graceSec = v;
-            saveTune(window.I18n.t('换道延时已更新：') + v + window.I18n.t(' 秒'));
+          /* 三个秒数框共用一套校验：整数、越界夹回、夹完写回框里、变了才存 */
+          var bindSec = function (sel, key, min, max, msgPrefix) {
+            var el = root.querySelector(sel);
+            if (!el) return;
+            el.onchange = function () {
+              var v = Math.round(Number(el.value));
+              if (!isFinite(v)) v = state[key];
+              if (v < min) v = min;
+              if (v > max) v = max;
+              el.value = v;
+              if (v === state[key]) return;
+              state[key] = v;
+              saveTune(msgPrefix + v + window.I18n.t(' 秒'));
+            };
           };
+          bindSec('#ds-grace', 'graceSec', minGrace, maxGrace, window.I18n.t('换道延时已更新：'));
+          bindSec('#ds-conn', 'connectSec', minConn, maxConn, window.I18n.t('连接超时已更新：'));
+          bindSec('#ds-stall', 'stallSec', minStall, maxStall, window.I18n.t('卡死超时已更新：'));
           var slowIn = root.querySelector('#ds-slow');
           if (slowIn) slowIn.onchange = function () {
             var v = Math.round(Number(slowIn.value));
