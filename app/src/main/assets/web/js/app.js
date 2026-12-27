@@ -181,7 +181,14 @@
     syncBackdrop: function (dataUrl) {
       try {
         if (!dataUrl || typeof dataUrl !== 'string') return;
-        var stamp = dataUrl.length + ':' + dataUrl.slice(-24);
+        /* 指纹取「长度 + 头 + 中 + 尾」三段：只看长度和尾巴的话，同一尺寸、
+           同一压缩参数导出的两张不同壁纸，base64 尾巴可能撞上（都是 '=' 补位
+           附近的常量），于是换图被误判成没换、原生那份还是旧的。三段取样
+           成本是几次 slice，不会慢。 */
+        var n = dataUrl.length;
+        var stamp = n + ':' + dataUrl.slice(0, 24) + '|' +
+                    dataUrl.slice((n / 2) | 0, ((n / 2) | 0) + 16) + '|' +
+                    dataUrl.slice(-24);
         if (window.Store.get('bgSync') === stamp) return;
         var nb = window.NativeBridge;
         if (!nb || typeof nb.setBackdrop !== 'function') return;

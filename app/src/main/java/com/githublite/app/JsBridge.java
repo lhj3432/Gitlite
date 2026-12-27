@@ -1549,14 +1549,23 @@ public class JsBridge {
         java.io.File f = new java.io.File(AppStore.dirA(c), "backdrop.jpg");
         try {
             java.io.File old = new java.io.File(c.getFilesDir(), "backdrop.jpg");
-            if (!f.exists() && old.isFile()) {
-                if (!old.renameTo(f)) {
-                    try (java.io.FileInputStream in = new java.io.FileInputStream(old);
-                         java.io.FileOutputStream out = new java.io.FileOutputStream(f)) {
-                        byte[] buf = new byte[8192];
-                        int n;
-                        while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+            if (old.isFile()) {
+                if (!f.exists()) {
+                    /* A 里还没有：搬过来。同一分区 rename，不留第二份 */
+                    if (!old.renameTo(f)) {
+                        try (java.io.FileInputStream in = new java.io.FileInputStream(old);
+                             java.io.FileOutputStream out = new java.io.FileOutputStream(f)) {
+                            byte[] buf = new byte[8192];
+                            int n;
+                            while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                        }
+                        //noinspection ResultOfMethodCallIgnored
+                        old.delete();
                     }
+                } else {
+                    /* A 里已有（换过图 / 已迁移过）：老位置那份是废稿，必须删掉。
+                       不删的话它一直占着几百 KB，而且「恢复默认背景」删掉 A 之后，
+                       下次读又会把这份陈旧的搬回来 —— 壁纸自己复活。 */
                     //noinspection ResultOfMethodCallIgnored
                     old.delete();
                 }
@@ -1564,6 +1573,15 @@ public class JsBridge {
         } catch (Throwable ignored) { }
         return f;
     }
+
+    /**
+     * 背景图写入串行锁。
+     *
+     * <p>{@code setBackdrop} 走的是线程池：连点两次换图，两个任务会同时往
+     * 同一个 {@code backdrop.jpg.tmp} 里写，字节互相插花，最后 rename 出来的
+     * 是一张坏图。加锁后按到达顺序写，后一次自然覆盖前一次。
+     */
+    private static final Object BG_LOCK = new Object();
 
     /**
      * 把设置页那张背景图存一份到原生。
@@ -1586,15 +1604,32 @@ public class JsBridge {
             try {
                 byte[] raw = android.util.Base64.decode(b64, android.util.Base64.DEFAULT);
                 if (raw == null || raw.length == 0 || raw.length > 6 * 1024 * 1024) return;
-                java.io.File f = backdropFile(activity);
-                java.io.File tmp = new java.io.File(f.getPath() + ".tmp");
-                try (java.io.FileOutputStream out = new java.io.FileOutputStream(tmp)) {
-                    out.write(raw);
+                synchronized (BG_LOCK) {
+                    java.io.File f = backdropFile(activity);
+                    java.io.File tmp = new java.io.File(f.getPath() + ".tmp");
+                    try (java.io.FileOutputStream out = new java.io.FileOutputStream(tmp)) {
+                        out.write(raw);
+                        out.flush();
+                        out.getFD().sync();
+                    }
+                    if (tmp.length() != raw.length) { //noinspection ResultOfMethodCallIgnored
+                        tmp.delete();
+                        return;
+                    }
+                    /* 直接 rename 盖过去（同一分区是原子的），不再“先删后改”：
+                       旧的那样在两步之间有一段没有壁纸的空窗，rename 失败还会
+                       把原来那张弄丢。失败才退回覆盖写。 */
+                    if (!tmp.renameTo(f)) {
+                        try (java.io.FileInputStream in = new java.io.FileInputStream(tmp);
+                             java.io.FileOutputStream out = new java.io.FileOutputStream(f)) {
+                            byte[] buf = new byte[8192];
+                            int n;
+                            while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                        }
+                        //noinspection ResultOfMethodCallIgnored
+                        tmp.delete();
+                    }
                 }
-                if (f.exists()) //noinspection ResultOfMethodCallIgnored
-                    f.delete();
-                //noinspection ResultOfMethodCallIgnored
-                tmp.renameTo(f);
             } catch (Throwable t) { }
         });
     }
@@ -1603,11 +1638,18 @@ public class JsBridge {
     @JavascriptInterface
     public void clearBackdrop() {
         pool.execute(() -> {
-            try {
-                java.io.File f = backdropFile(activity);
-                if (f.exists()) //noinspection ResultOfMethodCallIgnored
-                    f.delete();
-            } catch (Throwable ignored) { }
+            synchronized (BG_LOCK) {
+                try {
+                    java.io.File f = backdropFile(activity);
+                    if (f.exists()) //noinspection ResultOfMethodCallIgnored
+                        f.delete();
+                    /* 半截的 .tmp 也一并收掉：正好在写入中被“恢复默认”时，
+                       rename 完成后会留个孤儿 */
+                    java.io.File tmp = new java.io.File(f.getPath() + ".tmp");
+                    if (tmp.exists()) //noinspection ResultOfMethodCallIgnored
+                        tmp.delete();
+                } catch (Throwable ignored) { }
+            }
         });
     }
 
