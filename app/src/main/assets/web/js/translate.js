@@ -511,12 +511,19 @@
     });
   }
   var usageTryAt = 0;
-  /* 面板打开时顺手刷一次；30 秒内不重复请求，失败静默 */
-  function refreshDeeplUsage(force) {
+  /* 打开面板就问一次 DeepL 官方用量：5 秒内不重复问（刚关又开不算），
+     成没成都用 toast 说一声 —— 用户点了面板就该知道同步结果。 */
+  function refreshDeeplUsage() {
     if (!deeplKey()) return Promise.resolve(null);
-    if (!force && Date.now() - usageTryAt < 30000) return Promise.resolve(null);
+    if (Date.now() - usageTryAt < 5000) return Promise.resolve(null);
     usageTryAt = Date.now();
-    return deeplUsageFetch().catch(function () { return null; });
+    return deeplUsageFetch().then(function (v) {
+      toast(window.I18n.t('额度已同步'));
+      return v;
+    }, function () {
+      toast(window.I18n.t('额度同步失败，显示本地记账'));
+      return null;
+    });
   }
 
   function deeplPost(body) {
@@ -1538,7 +1545,7 @@
     });
     html += '</div>';
     html += '<p class="muted tiny" style="margin:6px 2px 0">' +
-      esc(window.I18n.t('按内容分流：短标签与中等段落走百度；README / 长段落先走 DeepL，失败回退百度；MyMemory 只在两者都失败且文本 ≤500 字节时兜底。三家都不设字符上限，面板上的用量只做统计；服务端报额度用完只停当天，隔天自动恢复。')) +
+      esc(window.I18n.t('服务端报额度用完只停当天，隔天自动恢复。')) +
       '</p>';
     UI.sheet({
       title: window.I18n.t('翻译引擎与密钥'), icon: 'gear', body: html,
