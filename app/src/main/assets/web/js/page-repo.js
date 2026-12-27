@@ -1266,7 +1266,12 @@
       if (k === 'open') {
         return window.Router.go(refUrl(repo, isDir ? 'tree' : 'blob', path, ref));
       }
-      if (k === 'edit') return startInlineEdit(repo, ref, path, o.box);
+      if (k === 'edit') {
+        /* 与双击内容同一条路：先进就地改字，改完「下一步」再进提交页。
+           拿不到可编辑的代码行（图片、渲染态 Markdown 等）才退回整页编辑。 */
+        if (startQuickEdit(repo, ref, path, o.box, null, o.getText)) return null;
+        return startInlineEdit(repo, ref, path, o.box);
+      }
       if (k === 'copy') {
         /* 正在看内容时手里就有原文，不再白跑一趟；从列表里唤起时才去取 */
         var txt = o.getText ? o.getText() : null;
@@ -4251,11 +4256,13 @@
    * 换成一个同字体同背景的 textarea；工具条上临时加「取消 / 提交更改」。
    * 取消时把原来的 .code-lines 节点放回，零请求、瞬间回到查看态。
    * ============================================================ */
+  /** 就地改字。返回 true 表示「已经接管」（开编了，或已经给过提示）；
+      false 表示这里没有可编辑的正文，调用方可以退回整页编辑。 */
   function startQuickEdit(repo, ref, path, box, e, getRaw) {
-    if (!window.Session.isLogin) return UI.toast(window.I18n.t('请先登录'));
-    if (!canPush(repo)) return UI.toast(window.I18n.t('没有该仓库的写入权限'));
+    if (!window.Session.isLogin) { UI.toast(window.I18n.t('请先登录')); return true; }
+    if (!canPush(repo)) { UI.toast(window.I18n.t('没有该仓库的写入权限')); return true; }
     var host = UI.$('#fbody', box);
-    if (!host) return;
+    if (!host) return false;
     if (e && e.preventDefault) e.preventDefault();
     try { window.getSelection().removeAllRanges(); } catch (err) {
     }
@@ -4264,11 +4271,10 @@
     /* md 渲染态没有代码行：先切到「源码」态，再走同一套就地编辑。 */
     if (!linesEl) {
       var srcBtn = UI.$('button[data-mdv="code"]', host);
-      if (srcBtn) {
-        srcBtn.click();
-        setTimeout(function () { startQuickEdit(repo, ref, path, box, null, getRaw); }, 0);
-      }
-      return;
+      if (!srcBtn) return false;
+      srcBtn.click();
+      setTimeout(function () { startQuickEdit(repo, ref, path, box, null, getRaw); }, 0);
+      return true;
     }
 
     var name = path.split('/').pop();
@@ -4428,6 +4434,7 @@
        260ms 那次是等键盘动画结束（app.js 里那套 --kb 也是按这个节奏量的）。 */
     UI.editReveal(ta, at);
     setTimeout(function () { if (ta.parentNode) UI.editReveal(ta, at); }, 260);
+    return true;   /* 已接管：调用方（菜单「编辑」）不要再退回整页编辑 */
   }
 
   /** 文件「编辑」页。preset 是就地编辑那边「下一步」带过来的当前内容：
@@ -4450,7 +4457,7 @@
         UI.loading(false);
         var f = rs[0];
         if (!f) return UI.toast(window.I18n.t('这个文件超过 1MB 或是二进制，无法在线编辑'));
-        paintInlineEditor(repo, ref, path, box, f, rs[1]);
+        paintInlineEditor(repo, ref, path, box, f, rs[1], !!preset);
       })
       .catch(function (e) {
         UI.loading(false);
@@ -4458,7 +4465,7 @@
       });
   }
 
-  function paintInlineEditor(repo, ref, path, box, f, branches) {
+  function paintInlineEditor(repo, ref, path, box, f, branches, hideBody) {
     var host = UI.$('#fbody', box);
     if (!host) return;
     var name = path.split('/').pop();
@@ -4466,30 +4473,42 @@
     host.setAttribute('data-inline', '1');
     /* 编辑页同样算编辑态：底栏让位，整屏留给编辑器和键盘 */
     document.documentElement.setAttribute('data-editing', '1');
+
+    /* hideBody：从「就地改字 → 下一步」过来时，内容已经在上一屏改完了，
+       这一页只剩「提交到哪个分支 + 提交信息」。再把整段正文铺一遍，
+       只会让人以为要改第二遍，还得滚过几屏代码才够得着提交按钮。 */
+    var editorHtml = hideBody ? '' : (
+      '<div class="editor' + (isCodeWrap() ? ' wrap' : '') + '" id="ie-ed" style="font-size:var(--code-font, 13px)">' +
+        '<div class="ed-hl" aria-hidden="true"><div class="ed-inner" id="ie-hl"></div></div>' +
+        '<textarea class="ed-ta" id="ie-body" spellcheck="false" autocomplete="off" autocapitalize="off" autocorrect="off"></textarea>' +
+      '</div>');
+
     host.innerHTML =
       '<div class="inline-edit" style="padding:10px 12px">' +
         '<div class="field"><label>' + window.I18n.t('提交到分支') + '</label>' +
           branchSelectHtml('ie-branch', branches, ref) +
           '<div class="hint">' + window.I18n.t('换成本仓库其他分支就能把改动提交过去；当前分支以外的分支需要有写权限。') + '</div></div>' +
         '<div class="field"><label>' + window.I18n.t('提交信息') + ' <span style="color:var(--danger)">*</span></label>' +
-          UI.input({ id: 'ie-msg', placeholder: 'Update ' + name }) + '</div>' +
+          UI.input({ id: 'ie-msg', placeholder: 'Update ' + name }) +
+          (hideBody ? '<div class="hint">' + window.I18n.t('内容已在上一屏改好，这里只确认分支与提交信息。') + '</div>' : '') +
+        '</div>' +
+        /* 不铺正文时，「多大一版」这一行提到按钮上面：先看清提交的是什么，再按提交 */
+        (hideBody ? '<div class="hint" id="ie-stat"></div>' : '') +
         '<div class="rowflex" style="justify-content:flex-end;gap:8px;margin-bottom:6px">' +
-          '<button class="btn sm" id="ie-wrap"></button>' +
+          (hideBody ? '' : '<button class="btn sm" id="ie-wrap"></button>') +
           '<button class="btn sm" id="ie-cancel">' + window.I18n.t('取消') + '</button>' +
           '<button class="btn sm primary" id="ie-save">' + window.I18n.t('提交更改') + '</button>' +
         '</div>' +
-        '<div class="editor' + (isCodeWrap() ? ' wrap' : '') + '" id="ie-ed" style="font-size:var(--code-font, 13px)">' +
-          '<div class="ed-hl" aria-hidden="true"><div class="ed-inner" id="ie-hl"></div></div>' +
-          '<textarea class="ed-ta" id="ie-body" spellcheck="false" autocomplete="off" autocapitalize="off" autocorrect="off"></textarea>' +
-        '</div>' +
-        '<div class="hint" id="ie-stat"></div>' +
+        editorHtml +
+        (hideBody ? '' : '<div class="hint" id="ie-stat"></div>') +
       '</div>';
 
-    var ta = UI.$('#ie-body', host);
-    var hl = UI.$('#ie-hl', host);
-    var edEl = UI.$('#ie-ed', host);
-    var wbtn = UI.$('#ie-wrap', host);
+    var ta = hideBody ? null : UI.$('#ie-body', host);
+    var hl = hideBody ? null : UI.$('#ie-hl', host);
+    var edEl = hideBody ? null : UI.$('#ie-ed', host);
+    var wbtn = hideBody ? null : UI.$('#ie-wrap', host);
     var stat = UI.$('#ie-stat', host);
+
     function syncScroll() {
       hl.style.transform = 'translate(' + (-ta.scrollLeft) + 'px,' + (-ta.scrollTop) + 'px)';
     }
@@ -4497,11 +4516,13 @@
       hl.innerHTML = codeRowsHtml(highlightLines(ta.value, name));
       syncScroll();
     }
-    function updStat() {
-      var v = ta.value;
-      stat.textContent = v.split('\n').length + window.I18n.t(' 行 · ') + U.bytes(v.length) +
-        (v === text ? window.I18n.t(' · 未修改') : '');
+    /* 不显示正文时，这一行改成「这一版内容有多大」—— 让人知道提交的是什么，
+       又不用再看一遍代码 */
+    function statText(v) {
+      return v.split('\n').length + window.I18n.t(' 行 · ') + U.bytes(v.length) +
+        (hideBody ? window.I18n.t(' · 已修改') : (v === text ? window.I18n.t(' · 未修改') : ''));
     }
+    function updStat() { stat.textContent = statText(hideBody ? text : ta.value); }
     function paintWrap() {
       var on = isCodeWrap();
       edEl.classList.toggle('wrap', on);
@@ -4509,25 +4530,28 @@
       wbtn.innerHTML = window.icon('three-bars', 13) + ' ' +
         (on ? window.I18n.t('不换行') : window.I18n.t('自动换行'));
     }
-    ta.value = text;
-    paintWrap();
-    renderHl();
+    if (!hideBody) {
+      ta.value = text;
+      paintWrap();
+      renderHl();
+      var hlTimer = null;
+      ta.oninput = function () {
+        updStat();
+        if (hlTimer) clearTimeout(hlTimer);
+        hlTimer = setTimeout(renderHl, 150);
+      };
+      ta.onscroll = syncScroll;
+      wbtn.onclick = function () { setCodeWrap(!isCodeWrap()); paintWrap(); renderHl(); };
+    }
     updStat();
-    var hlTimer = null;
-    ta.oninput = function () {
-      updStat();
-      if (hlTimer) clearTimeout(hlTimer);
-      hlTimer = setTimeout(renderHl, 150);
-    };
-    ta.onscroll = syncScroll;
-    wbtn.onclick = function () { setCodeWrap(!isCodeWrap()); paintWrap(); renderHl(); };
 
     UI.$('#ie-cancel', host).onclick = function () { window.Router.reload(); };
     UI.$('#ie-save', host).onclick = function () {
       var msg = UI.$('#ie-msg', host).value.trim() || ('Update ' + path);
       var branch = UI.$('#ie-branch', host).value || repo.default_branch;
-      var content = ta.value;
-      if (content === text && branch === ref) return UI.toast(window.I18n.t('内容没有变化'));
+      var content = hideBody ? text : ta.value;
+      /* 内容在上一屏已经确认改过了，这里只可能「换分支」；不再拿内容比对拦人 */
+      if (!hideBody && content === text && branch === ref) return UI.toast(window.I18n.t('内容没有变化'));
       UI.loading(true);
       var payload = { message: msg, content: b64(content), branch: branch };
       var getSha = branch === ref
@@ -4549,8 +4573,8 @@
           (e.status === 422 ? window.I18n.t('无写入权限或内容与分支不匹配') : e.message));
       });
     };
-    try { ta.focus(); ta.setSelectionRange(0, 0); } catch (e) {
-    }
+    if (ta) { try { ta.focus(); ta.setSelectionRange(0, 0); } catch (e) {
+    } }
   }
 
   /** 新建文件：从目录页的「＋」进入，dirpath 决定默认落在哪个目录 */

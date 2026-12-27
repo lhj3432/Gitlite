@@ -1343,6 +1343,8 @@
     "{o} 还没关": "{o} still open",
     "缩进用了 Tab": "tab in indent",
     "``` 没闭合": "``` never closed",
+    "内容已在上一屏改好，这里只确认分支与提交信息。": "Content is already edited above — just confirm the branch and the commit message.",
+    " · 已修改": " · edited",
     "标签": "Labels",
     "标记": "Mark",
     "检查": "Checks",
