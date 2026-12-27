@@ -844,6 +844,16 @@ html[data-editing="1"] #view { padding-bottom: 24px; }
 .comment.plain .bubble { border: 0; }
 .comment.plain .bubble-body { padding: 12px 0 0; }
 
+/* 文件页的 md 渲染稿：外面那层是 .card.flat 的玻璃（见 page-repo.js 的 paintRender），
+   这里只负责留白与「只留上下两道发丝线」—— 通栏版贴着屏幕左右边，
+   再画左右边框就成了屏幕边缘的两条竖线。 */
+.md-sheet {
+  padding: 14px 16px 8px;
+  border-left: 0; border-right: 0;
+}
+/* 卡片里最后一段的距离由 .md > *:last-child 抹平，这里补回一截呼吸 */
+.md-sheet .md > *:last-child { margin-bottom: 6px; }
+
 /* Markdown 正文 */
 .md { font-size: 14px; line-height: 1.62; word-break: break-word; }
 .md > *:first-child { margin-top: 0; }

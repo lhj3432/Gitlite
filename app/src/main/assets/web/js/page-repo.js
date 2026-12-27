@@ -1900,9 +1900,15 @@
       });
     }
     function paintRender() {
-      /* .md 自带的是排版，不带外边距（README 卡片的外壳才是 .card）；
-         文件页没有那层壳，得自己留白，否则正文贴着边缘。 */
-      body.innerHTML = bar + '<div id="mdv" style="padding:14px"></div>';
+      /* .md 自带的是排版，不带底 —— README 那边有 .card 兜着，文件页没有：
+         正文原来直接摊在 #view 的画布上（--canvas 是一片实色 + 色晕，不跟
+         「全局透明度」走）。结果是同一份 md，在 README 里能透、点进文件页
+         就成了一块不动的底 —— 拖设置里那根滑块，页面上只有代码块和表格在变。
+         这里补一层与 .card 同款的玻璃面：底色、模糊、发丝线全走
+         --surface 那组令牌，材质和透明度从此跟其它页面一致。
+         flat 是通栏版（不带左右留白和圆角）——「源码」那半边本来就是通栏的，
+         渲染这半边要也做成内缩卡片的话，一按「源码 / 渲染」整块内容会横向跳 16px。 */
+      body.innerHTML = bar + '<div class="card flat md-sheet"><div id="mdv"></div></div>';
       /* path 原样传给渲染器：相对图片要按这份文档自己的目录去补 raw 地址，
          和官网在 Preview 里显示这张图用的是同一条路。 */
       window.MD.mount(UI.$('#mdv', body), text, { repo: repo.full_name, ref: ref, path: path });
