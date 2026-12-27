@@ -554,6 +554,7 @@
     "邀请已发出，等 ": "Invitation sent, waiting for ",
     "重新运行全部作业": "Re-run all jobs",
     " · 等待网络": " · waiting for network",
+    " · 等连接超时": " \u00b7 waiting for connect timeout",
     " 个没传成功：": " failed to upload: ",
     " 个附件 · ": " assets · ",
     " 中删除附件「": "\" from ",

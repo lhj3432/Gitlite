@@ -3422,6 +3422,7 @@ public class JsBridge {
         */
         t.firstDataAt = 0;
         t.stallAt = 0;
+        t.switchDue = 0;          /* 发车即清：这是新通道，旧通道的待换作废 */
         downloads.put(id, t);
         if (t.autoInstall) autoInstalls.add(id);
         expectedShas.put(id, t.expectedSha);
@@ -3525,6 +3526,17 @@ public class JsBridge {
                 /* 换道中：旧任务已摘掉、新任务还没发车，它的 DM id 已经作废。
                    不跳过就会拿作废的状态再判一次「慢 / 卡死」，触发二次换道。 */
                 if (t.switching) continue;
+                /* 连接期内失败，正等着这条通道的连接期满：期间不做任何其它判定
+                   （它已经失败了，再判慢/判卡死没有意义） */
+                if (t.switchDue > 0) {
+                    if (now < t.switchDue) continue;
+                    String w = (t.switchWhy == null || t.switchWhy.isEmpty())
+                            ? "下载失败" : t.switchWhy;
+                    long b = t.switchBytes;
+                    t.switchDue = 0;
+                    switchChannel(t, w, b, true);
+                    continue;
+                }
                 long status = -1, sofar = -1, dmTotal = -1;
                 int dmReason = 0;
                 android.database.Cursor c = null;
@@ -3982,6 +3994,7 @@ public class JsBridge {
      *   试试」），停在最后一条时他想要的显然是「从头再走一圈」，不是按钮消失。
      */
     private void switchChannel(DlTask t, String why, long bytes, boolean quiet, boolean wrap) {
+        t.switchDue = 0;              /* 真换了：待换标记一律作废（手动换也走这条） */
         DownloadManager dm = (DownloadManager) activity.getSystemService(Context.DOWNLOAD_SERVICE);
         /* ── 先把「已经拿到多少字节」问出来，再摘掉这个下载 ──
            摘掉之后 DownloadManager 就查不到了，顺序不能反。 */
@@ -4774,6 +4787,9 @@ public class JsBridge {
             } catch (Throwable t) {
                 reason = t.getMessage() == null ? "连不上" : t.getMessage();
                 usedChannel = DownloadChannels.channelKey(cand);
+                /* 这条候选到底吐过字节没有 —— 失败前读到的量要留下来判「连接期」，
+                   下面 st.done = 0 会把它抹掉 */
+                long gotCand = st.done;
                 st.done = 0;
                 /* 用户点了换道：这不是失败 —— 不管是读循环看到的标志，
                    还是被 disconnect() 打断的 read，都按「手动更换」记账，
@@ -4790,9 +4806,21 @@ public class JsBridge {
                     ci = -1;                 /* for 的 ci++ 会把它变回 0 */
                     continue;
                 }
+                /* 一个字节都没拿到就失败：等这条候选的连接期满再换下一条。
+                   和 DownloadManager 那条路同一条规矩（见 DlTask.switchDue）——
+                   这种失败来得太快，不拦一下就是「一秒一跳」把通道全走完。 */
+                if (gotCand <= 0 && ci + 1 < cands.size()) {
+                    sleepUntil((st.candAt > 0 ? st.candAt : st.startedAt) + sConnectMs, st);
+                }
                 continue;
             }
-            if (n <= 0) { reason = "内容是空的"; continue; }
+            if (n <= 0) {
+                reason = "内容是空的";
+                if (ci + 1 < cands.size()) {
+                    sleepUntil((st.candAt > 0 ? st.candAt : st.startedAt) + sConnectMs, st);
+                }
+                continue;
+            }
             /* 免费代理偶尔会「200 + 一张 HTML 错误页」。大小对不上很难查，
                但文件头骗不了人 —— 认不出来的当这条通道失败，换下一条。 */
             if (!looksLikeFile(tmp, name)) {
@@ -5517,6 +5545,23 @@ public class JsBridge {
 
         /** 给下载管理页算实时速度用（DownloadManager 本身不报速度） */
         final SpeedMeter meter = new SpeedMeter();
+
+        /* ── 「连接期内失败不立刻跳」用到的三个字段 ──────────────────────
+           一条通道在**一个字节都没拿到**的情况下失败，多半是它压根没接上
+           （域名没了、被墙、代理网关直接回错）。这种失败来得很快 —— 两三毫秒
+           到一两秒 —— 以前立刻换下一条，于是十几条通道在一秒一跳里被走完，
+           用户看到的就是「刚换道又换」，而设置里的连接超时一点用都没有：
+           失败不是超时，压根轮不到超时判定。
+
+           现在这类失败先记在这儿：等到这条通道的连接期满（startedAt + 连接超时）
+           再真换。等的是「它还有没有机会」，不是白等 —— 连接期本来就是
+           用户自己定的「给它这么久」。
+
+           有字节进来之后再失败（半路断、文件不完整）不在此列：那已经有结论了，
+           立刻换，不拖。 */
+        volatile long switchDue = 0;
+        volatile String switchWhy = "";
+        volatile long switchBytes = -1;
 
         /**
          * 能不能手动换道：只要不止一条通道就行。
@@ -6679,6 +6724,8 @@ public class JsBridge {
                     o.put("speed", t.meter.sample(sofar));
                     /* 还有下一条通道才让前端显示「更换通道」按钮 */
                     o.put("sw", t.canSwitch() ? 1 : 0);
+                    /* 正在等这条通道的连接期满（零字节失败后不立刻跳）*/
+                    o.put("wait", t.switchDue > 0 ? 1 : 0);
                     arr.put(o);
                 } catch (Throwable ignored) { } finally {
                     if (c != null) c.close();
@@ -6981,6 +7028,37 @@ public class JsBridge {
         return false;
     }
 
+    /**
+     * 零字节失败 → 挂起，等这条通道的连接期满再换。
+     *
+     * @return true 表示已经挂上了（调用方别立刻换道），false 表示可以直接换
+     *         （连接期已过 / 没有下一条可换 / 已过了等待）。
+     */
+    private boolean holdInConnectWindow(DlTask t, String why, long bytes) {
+        if (!t.canSwitch()) return false;           /* 没得换，等也没用 */
+        long now = System.currentTimeMillis();
+        long due = t.startedAt + sConnectMs;
+        if (now >= due) return false;               /* 连接期已经过去了，照常换 */
+        t.switchDue = due;
+        t.switchWhy = why;
+        t.switchBytes = bytes;
+        return true;
+    }
+
+    /** 睡到某个时刻（可被取消打断）；只用于下载线程，别在 UI 线程上叫 */
+    private static void sleepUntil(long deadline, StreamTask st) {
+        while (true) {
+            long left = deadline - System.currentTimeMillis();
+            if (left <= 0) return;
+            if (st != null && (st.canceled || st.switchReq)) return;
+            try {
+                Thread.sleep(Math.min(left, 200));
+            } catch (Throwable e) {
+                return;
+            }
+        }
+    }
+
     private static boolean slowToSwitch(long now, long firstDataAt, int strikes,
                                         long done, long total, long expected, long speed) {
         if (firstDataAt <= 0) return false;                  /* 还没出首字节：在建连，不是慢 */
@@ -7067,6 +7145,10 @@ public class JsBridge {
             if (c != null) c.close();
         }
         if (!ok) {
+            /* 一个字节都没拿到就失败了 —— 先把这条通道的连接期等满再换。
+               理由见 DlTask.switchDue：这种失败是「没接上」，不是「下得慢」，
+               而它来得比任何超时都快，不放宽一下就会一秒一跳走完全部通道。 */
+            if (bytes <= 0 && holdInConnectWindow(t, "下载失败", bytes)) return;
             /* 失败：还有备选通道就再试一次，全部试完才落历史 */
             switchChannel(t, "下载失败", bytes, isQuickGiveUp(t));
             return;

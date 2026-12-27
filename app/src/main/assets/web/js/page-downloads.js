@@ -165,6 +165,9 @@
     var failed = t.status === STATUS_FAILED;
     if (paused) desc += window.I18n.t(" · 等待网络");
     if (failed) desc += window.I18n.t(" · 失败");
+    /* 零字节失败之后不立刻跳通道，而是在这条通道上把「连接超时」等满 ——
+       让用户看见这段等待，而不是以为程序卡了 */
+    if (t.wait) desc += window.I18n.t(" · 等连接超时");
     /* 只有还剩别的通道时才给「更换通道」——没有下一条的按钮点了也没用 */
     var swBtn = t.sw ? '<span class="row-act" data-switch="' + t.id + '" title="' +
       window.I18n.t('更换通道') + '">' + window.icon('sync', 16) + '</span>' : '';
