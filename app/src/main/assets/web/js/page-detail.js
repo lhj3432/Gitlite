@@ -1349,7 +1349,7 @@
 
       /* 官网在运行中会自己往下走：排队 → 运行中 → 成功/失败，作业和步骤
          一条条点亮，产物在跑完后出现。以前这里是一张定格的快照，只能下拉重载。
-         现在只要 run.status 还在这些状态里，就每 5 秒自己看一眼。 */
+         现在只要 run.status 还在这些状态里，就每 3 秒自己看一眼。 */
       var LIVE = { queued: 1, in_progress: 1, waiting: 1, requested: 1, pending: 1 };
       function stOf(run) { return (run && (run.conclusion || run.status)) || ''; }
       function isLive(run) { return !!(run && LIVE[run.status]); }
@@ -1699,7 +1699,7 @@
       function onVis() { if (!document.hidden) tick(); }
       function startLive() {
         if (liveT || !isLive(cur.run)) return;
-        liveT = setInterval(tick, 5000);
+        liveT = setInterval(tick, 3000);
         document.addEventListener('visibilitychange', onVis);
       }
       var failStreak = 0;
@@ -1712,7 +1712,7 @@
         liveBusy = true;
         /* revalidate：每拍都真问一次，但带 If-None-Match ——
            内容没变就是 304，不占配额、不传正文（见 api.js 条件请求那段）。
-           不这样写的话，每 5 秒一次全额请求，跑到半小时就把配额吃光。 */
+           不这样写的话，每 3 秒一次全额请求，跑到半小时就把配额吃光。 */
         Promise.all([
           window.API.get('/repos/' + full + '/actions/runs/' + ctx.id, null, { cache: 60000, revalidate: true }),
           window.API.get('/repos/' + full + '/actions/runs/' + ctx.id + '/jobs', { per_page: 100 }, { cache: 60000, revalidate: true })
@@ -1731,10 +1731,10 @@
           }
         }).catch(function () {
           liveBusy = false;
-          /* 连续失败就退避：5s → 10s → 20s，别在断网时每 5 秒撞一次 */
+          /* 连续失败就退避：3s → 6s → 12s，别在断网时每 3 秒撞一次 */
           if (++failStreak >= 2 && liveT) {
             clearInterval(liveT);
-            liveT = setInterval(tick, Math.min(30000, 5000 * Math.pow(2, Math.min(failStreak - 1, 3))));
+            liveT = setInterval(tick, Math.min(30000, 3000 * Math.pow(2, Math.min(failStreak - 1, 3))));
           }
         });
       }

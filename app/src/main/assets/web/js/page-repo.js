@@ -3027,11 +3027,13 @@
     function armAuto(runs) {
       var live = runs.filter(isLiveRun);
       if (!live.length) { stopAuto(); return; }
+      /* 列表：5 秒重画一次（状态、颜色、用时）；另有一个 1 秒一跳的本地
+         计时器只改「已用时」那几个字，不发请求。 */
       if (!autoT) autoT = setInterval(function () {
         if (document.hidden) return;
         if (epoch !== window.Router.viewEpoch || !UI.$('#alist', box)) { stopAuto(); return; }
         paint();
-      }, 8000);
+      }, 5000);
       if (!secT) secT = setInterval(function () {
         if (document.hidden) return;
         UI.$$('[data-elapsed]', box).forEach(function (el) {
