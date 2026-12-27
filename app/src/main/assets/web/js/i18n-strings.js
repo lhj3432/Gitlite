@@ -1558,6 +1558,7 @@
     "这一档还没有挑过项目": "Nothing picked in this tab yet",
     "选择一个工作流，然后指定在哪个分支上构建。": "Pick a workflow, then choose the branch to build from.",
     "翻译引擎与密钥": "Translation engines & keys",
+    "有 {n} 段没翻成，原文先留着": "{n} block(s) could not be translated; original text kept",
     "这一页没有需要翻译的内容": "Nothing to translate on this page",
     "按内容分流：短标签与中等段落走百度；README / 长段落先走 DeepL，超出每日上限或失败回退百度；MyMemory 只在两者都失败且文本 ≤500 字节时兜底。": "Content-based routing: short labels and mid-size paragraphs go to Baidu; READMEs / long paragraphs go to DeepL first, falling back to Baidu when the daily cap is hit or the call fails; MyMemory is a last resort when both fail and the text is under 500 bytes.",
     "主力：短标签与中等段落": "Primary: short labels and mid-size paragraphs",

@@ -729,6 +729,7 @@
   }
   function clearCache(silent) {
     cache = {}; cacheCount = 0; cacheDirty = false;
+    resetTries();
     try {
       if (window.NativeBridge && typeof window.NativeBridge.trCacheClear === 'function') {
         window.NativeBridge.trCacheClear();
@@ -799,10 +800,52 @@
     return '';
   }
 
+  function keyOf(u) { return u.cls + '|' + u.text; }
+  /* 冷却：值存「到什么时候为止」的时间戳，不是开始时间 —— 失败退避用 60 秒，
+     原地重画的死循环要按得更久。 */
+  function setCool(k, ms) { state.cool[k] = Date.now() + (ms || COOL_MS); }
+  function cooled(u) {
+    var t = state.cool[keyOf(u)];
+    return t && Date.now() < t;
+  }
+
   /* ================= 落地 ================= */
-  var state = { seq: 1, busy: false, done: false, nodes: [], okCount: 0, used: {}, silent: true };
+  /* 同一段文字最多试几轮、每轮隔多久 —— 没有这两个数，一段一直翻不成的文字会
+     被 pump 每 1.5 秒重排一次队列，看着就是「同一段内容反复翻译、转个不停」。 */
+  var MAX_TRIES = 2, RETRY_BASE = 1500, RETRY_MAX = 8000;
+  /* 放弃之后冷却多久：页面每变一次都会重新采集，不冷却的话同一段翻不成的
+     文字会在「采集 → 试两轮 → 放弃 → 再采集」里无限转下去。 */
+  var COOL_MS = 60000;
+  var state = { seq: 1, busy: false, done: false, nodes: [], okCount: 0, used: {}, silent: true,
+    tries: {}, flying: {}, cool: {}, giveUp: 0,
+    manual: false,      /* 用户手动翻的这一批还没结束（自动开关关着也要让它落地） */
+    recent: {},         /* key → {t0,n}：同一段文字最近几秒落地了多少次 */
+    outs: {}, outN: 0 } /* 我们产出的译文（识别「重画回来的已经是译文」） */
+
+  /* 落地次数看门狗：原地重画的页面会出现「重画 → 采集 → 落地 → 又重画」，
+     同一段文字在十秒里被反复写上十来次 —— 用户看到的就是「这段内容一直在反复翻译」。
+     同一个 key 六秒内落地超过 4 次就按下去 5 分钟（这段文字留原文，页面不再抖）。
+     正常页面不会踩到：一页里重复十遍的同一句话是一个单元、只落地一次。 */
+  /* 我们产出的译文样本：页面被整块重画时，重画用的 HTML 里可能已经带上译文，
+     再翻一遍就会叠成「中:中:…」。采集时先认一下这个表。 */
+  function rememberOut(s) {
+    if (!s) return;
+    state.outs[s] = 1;
+    if (++state.outN > 3000) { state.outs = {}; state.outs[s] = 1; state.outN = 1; }
+  }
+  function isOurOut(s) { return !!state.outs[s]; }
+
+  var APPLY_WIN = 6000, APPLY_MAX = 4;
+  function bumpApply(k) {
+    var now = Date.now(), r = state.recent[k];
+    if (!r || now - r.t0 > APPLY_WIN) { state.recent[k] = { t0: now, n: 1 }; return false; }
+    r.n++;
+    if (r.n > APPLY_MAX) { setCool(k, 300000); state.recent[k] = null; return true; }
+    return false;
+  }
 
   function applyNodes(u, out) {
+    if (bumpApply(keyOf(u))) return;      // 同一段几秒内重复落地几十次：判定原地重画循环
     for (var i = 0; i < u.nodes.length; i++) {
       var n = u.nodes[i];
       if (!n || n.__tr_done) continue;
@@ -826,6 +869,7 @@
     if (norm(out) === norm(u.src)) return false;
     if (looksLikeNotice(out, u.src)) return false;
     u.out = out;
+    rememberOut(norm(out));
     cacheSet(ck(u.eng, u.text), out);
     if (u.nodes && u.nodes.length) applyNodes(u, out);
     state.used[u.eng] = (state.used[u.eng] || 0) + 1;
@@ -925,13 +969,16 @@
           if (hitEng) {
             u.eng = hitEng;
             u.out = hit;
+            rememberOut(norm(hit));
             if (u.nodes && u.nodes.length) applyNodes(u, hit);
             state.used[hitEng] = (state.used[hitEng] || 0) + 1;
             state.okCount++;
             continue;
           }
+          if ((u.att || 0) >= 2) continue;      // 一次 pump 里同一段最多发两回
           var k = engineFor(u);
           if (!k) continue;
+          u.att = (u.att || 0) + 1;
           groups[k].push(u);
         }
         var jobs = [];
@@ -1002,6 +1049,7 @@
       var pr = protect(n.nodeValue);
       if (pr.text.length > BAIDU_MAX_CHARS) continue;       // 超长单节点不拆，留原文
       if (!needTranslate(pr.text)) continue;
+      if (isOurOut(norm(pr.text))) continue;        // 页面重画时带回来的就是我们自己的译文
       var top = 0;
       if (p && p.getBoundingClientRect) {
         var r = rects.get(p);
@@ -1037,6 +1085,13 @@
 
   function enqueue(units) {
     if (!units || !units.length) return;
+    /* 正在翻的（state.flying）和已经试满次数的（state.tries ≥ MAX_TRIES）不再进队：
+       页面每变一次都会重新 collect，不拦的话同一段文字会同时挂三四份请求。 */
+    units = units.filter(function (u) {
+      var k = keyOf(u);
+      return !state.flying[k] && (state.tries[k] || 0) < MAX_TRIES && !cooled(u);
+    });
+    if (!units.length) return;
     var waiting = {};
     for (var i = 0; i < queue.length; i++) waiting[queue[i].cls + '|' + queue[i].text] = queue[i];
     for (var j = 0; j < units.length; j++) {
@@ -1056,15 +1111,28 @@
     var seqAt = state.seq;
     var batch = queue;
     queue = [];
+    batch.forEach(function (u) { state.flying[keyOf(u)] = 1; });
     routeUnits(batch, seqAt).then(function (units) {
       pumping = false;
       setBusy(false);
+      units.forEach(function (u) { delete state.flying[keyOf(u)]; });
       if (seqAt !== state.seq) return;
-      var left = units.filter(function (u) { return u.out == null && u.ci < 99; });
+      /* 没翻成的：记一轮次数，够了就放弃（留原文），别无限重排。 */
+      var left = [], wait = 0;
+      units.forEach(function (u) {
+        if (u.out != null) return;
+        if (u.ci >= 99) { setCool(keyOf(u)); return; }
+        var k = keyOf(u);
+        var n = (state.tries[k] || 0) + 1;
+        state.tries[k] = n;
+        if (n >= MAX_TRIES) { u.ci = 99; setCool(k); state.giveUp++; return; }
+        left.push(u);
+        wait = Math.min(RETRY_BASE * n, RETRY_MAX);
+      });
       if (left.length) {
         queue = queue.concat(left);
         if (!pumpTimer) {
-          pumpTimer = setTimeout(function () { pumpTimer = 0; pump(); }, 1500);
+          pumpTimer = setTimeout(function () { pumpTimer = 0; pump(); }, wait || RETRY_BASE);
         }
         return;
       }
@@ -1075,6 +1143,7 @@
 
   function finish(seqAt) {
     if (seqAt !== state.seq) return;
+    state.manual = false;
     if (!state.okCount) { t0 = 0; return; }
     state.done = true;
     var ms = Date.now() - (t0 || Date.now());
@@ -1083,9 +1152,14 @@
     var name = who.length > 1 ? window.I18n.t('多引擎协作')
       : who.length === 1 ? engLabel(who[0]) : window.I18n.t('缓存');
     if (state.silent) return;
+    state.silent = true;        // 只弹一次：自动补翻不再重复提示
     toast(window.tf('已翻译 {n} 段 · {s} 秒 · {engine}', {
       n: state.okCount, s: Math.max(0.1, ms / 1000).toFixed(1), engine: name
     }));
+    if (state.giveUp) {
+      state.giveUp = 0;
+      toast(window.tf('有 {n} 段没翻成，原文先留着', { n: state.giveUp }));
+    }
   }
 
   /* ================= 页面集成 ================= */
@@ -1108,6 +1182,41 @@
     return makeUnits(all.concat(rest));
   }
 
+  /* 页面原地重画后会调 refresh（UI.noticeRefresh）。这里必须过两道闸：
+     ① 自动翻译关着、也没有正在手动翻的批次 —— 什么都不做；
+        （原来这里不看开关，关了自动翻译，列表一重画就又翻一遍）
+     ② 同一组内容 4 秒内刷新到第 3 次 —— 按住 10 秒，掐死「重画↔翻译」的循环。 */
+  var rfTimer = 0, rfSig = '', rfAt = 0, rfHits = 0, rfHoldUntil = 0;
+
+  function refresh() {
+    if (!prefGet(KEY_AUTO, false) && !state.manual) return;
+    if (rfTimer) return;
+    rfTimer = setTimeout(function () {
+      rfTimer = 0;
+      doRefresh();
+    }, 120);
+  }
+
+  function doRefresh() {
+    if (!prefGet(KEY_AUTO, false) && !state.manual) return;
+    var now = Date.now();
+    if (now < rfHoldUntil) return;
+    var units = collectNew();
+    if (!units.length) return;
+    var sig = units.map(keyOf).join('\u0001');
+    if (sig === rfSig && now - rfAt < 4000) {
+      if (++rfHits >= 2) {                  // 同一组内容 4 秒里第 3 次
+        rfHoldUntil = now + 10000;
+        rfHits = 0; rfSig = '';
+        return;
+      }
+    } else {
+      rfHits = 0;
+    }
+    rfSig = sig; rfAt = now;
+    enqueue(units);
+  }
+
   var watchTimer = 0;
   function schedule(ms) {
     if (watchTimer) return;
@@ -1121,12 +1230,14 @@
 
   function manualTranslate() {
     state.silent = false;
+    state.manual = true;
     var units = collectNew();
     if (!units.length) { toast(window.I18n.t('这一页没有需要翻译的内容')); return; }
     enqueue(units);
   }
 
   function restoreAll(silent) {
+    state.manual = false;
     state.seq++;
     setBusy(false);
     pumping = false; queue = [];
@@ -1141,10 +1252,24 @@
         if (p && p.getAttribute && p.getAttribute('data-translated') === 'true') p.removeAttribute('data-translated');
       } catch (e) { }
     }
+    /* 原地重画过的节点换了替身，标记留在旧父元素上：整页扫一遍清掉 */
+    try {
+      var mark = pageRoot().querySelectorAll('[data-translated="true"]');
+      for (var j = 0; j < mark.length; j++) mark[j].removeAttribute('data-translated');
+    } catch (e) { }
     state.nodes = [];
     state.okCount = 0; state.done = false; state.used = {}; t0 = 0;
+    resetTries();
     flushCache();
     if (n && !silent) toast(window.I18n.t('已还原原文'));
+  }
+
+  function resetTries() {
+    state.tries = {};
+    state.flying = {};
+    state.cool = {};
+    state.giveUp = 0;
+    if (pumpTimer) { clearTimeout(pumpTimer); pumpTimer = 0; }
   }
 
   function onRoute() {
@@ -1153,6 +1278,7 @@
     pumping = false; queue = [];
     if (pumpTimer) { clearTimeout(pumpTimer); pumpTimer = 0; }
     state.nodes = []; state.okCount = 0; state.done = false; state.used = {}; t0 = 0;
+    resetTries();
     flushCache();
     if (prefGet(KEY_AUTO, false)) autoTranslate(3);
   }
@@ -1243,7 +1369,6 @@
     bind(btn);
   }
   function toggle() {
-    if (state.busy && prefGet(KEY_AUTO, false)) { toast(window.I18n.t('正在翻译，稍等一下')); return; }
     if (prefGet(KEY_AUTO, false)) {
       prefSet(KEY_AUTO, false);
       restoreAll();
@@ -1483,21 +1608,20 @@
     patchHistory();
     watchView();
     watchScroll();
-    setTimeout(function () {
-      var units = collectNew();
-      if (units.length) enqueue(units);
-    }, 120);
-    if (prefGet(KEY_AUTO, false)) autoTranslate(3);
+    if (prefGet(KEY_AUTO, false)) {
+      setTimeout(function () {
+        var units = collectNew();
+        if (units.length) enqueue(units);
+      }, 120);
+      autoTranslate(3);
+    }
   }
 
   window.GhTranslator = {
     translate: manualTranslate,
     restore: function () { restoreAll(); },
     toggle: toggle,
-    refresh: function () {
-      var units = collectNew();
-      if (units.length) enqueue(units);
-    },
+    refresh: function () { refresh(); },
     menu: openMenu,
     chooseEngine: engineSheet,
     manage: engineSheet,

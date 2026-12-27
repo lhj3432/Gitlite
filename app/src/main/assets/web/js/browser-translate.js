@@ -64,6 +64,10 @@
   var restTimer = 0;
   var scanTimer = 0;
   var io = null;
+  var applyN = {};             // 文本 → {t0,n}：同一段文字最近落地了几次
+  var applyCool = {};          // 文本 → 到什么时候为止不再翻（页面会自己重画的就别翻了）
+  var outSet = {};             // 我们产出的译文：整块重画回来的别当新内容再翻一遍
+  var APPLY_WIN = 6000, APPLY_MAX = 4, APPLY_HOLD = 300000;
 
   /* ---------------- 文本筛选 ---------------- */
   function okText(s) {
@@ -95,6 +99,8 @@
     if (tracked.has(node)) return false;
     var s = node.nodeValue;
     if (!okText(s)) return false;
+    if (applyCool[s.trim()] > Date.now()) return false;
+    if (outSet[s.trim()]) return false;
     tracked.add(node);
     recs.push({ node: node, text: s.trim(), orig: s, at: Date.now(), sent: false });
     observe(node);
@@ -189,11 +195,20 @@
     var tail = m ? m[3] : '';
     try {
       node.nodeValue = head + text + tail;
+      outSet[(head + text + tail).trim()] = 1;
       /* 规则要求：已翻节点标 data-translated="true"，下次采集不再处理 */
       var p = node.parentElement;
       if (p && p.childNodes && p.childNodes.length === 1) p.setAttribute('data-translated', 'true');
       return true;
     } catch (e) { return false; }
+  }
+
+  /* 同一段文字六秒内落地超过 4 次：页面在把译文重画回原文（React/Vue 那种），
+     再翻也只是陪着它抖，直接按住 5 分钟。 */
+  function bumpText(t) {
+    var now = Date.now(), r = applyN[t];
+    if (!r || now - r.t0 > APPLY_WIN) { applyN[t] = { t0: now, n: 1 }; return; }
+    if (++r.n > APPLY_MAX) { applyCool[t] = now + APPLY_HOLD; applyN[t] = null; }
   }
 
   function kick() {
@@ -218,8 +233,10 @@
       }
       if (arr && arr.length === b.length) {
         for (var i = 0; i < b.length; i++) {
+          if (applyCool[b[i].text] > Date.now()) continue;   // 这段一直被打回去，别再碰
           if (arr[i] && arr[i] !== b[i].text && put(b[i].node, arr[i], b[i].orig)) {
             jobs.push({ node: b[i].node, orig: b[i].orig });
+            bumpText(b[i].text);
           }
         }
       } else {
@@ -240,6 +257,11 @@
         tracked.delete(jobs[i].node);
       } catch (e) { }
     }
+    /* 页面被重画过的节点已经不在 jobs 里，标记还挂在它们的父元素上：整页扫一遍清掉 */
+    try {
+      var left = document.querySelectorAll('[data-translated="true"]');
+      for (var j = 0; j < left.length; j++) left[j].removeAttribute('data-translated');
+    } catch (e) { }
     jobs = [];
     recs = [];
     tracked = new WeakSet();
