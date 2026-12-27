@@ -20,8 +20,8 @@
  *   · MyMemory 只在百度与 DeepL 都失败、且文本 ≤500 字节时兜底，
  *     匿名 50000 字符/天用完即停，低匹配分不落 DOM。
  *
- * 内置浏览器那份注入脚本（browser-translate.js）只负责采集与落地，
- * 文字经原生转到这里 —— 引擎选择 / 限速 / 占位符 / 缓存只有这一份实现。
+ * 只在应用自己的页面里跑：内置浏览器的整页翻译已经整块移除，
+ * 引擎选择 / 限速 / 占位符 / 缓存只有这一份实现。
  * ============================================================ */
 (function () {
   'use strict';
@@ -889,7 +889,7 @@
      文字会在「采集 → 试两轮 → 放弃 → 再采集」里无限转下去。 */
   var COOL_MS = 60000;
   var state = {
-    lastEngines: [], seq: 1, busy: false, done: false, nodes: [], okCount: 0, used: {}, silent: true,
+    seq: 1, busy: false, done: false, nodes: [], okCount: 0, used: {}, silent: true,
     tries: {}, flying: {}, cool: {}, giveUp: 0,
     manual: false,      /* 用户手动翻的这一批还没结束（自动开关关着也要让它落地） */
     recent: {},         /* key → {t0,n}：同一段文字最近几秒落地了多少次 */
@@ -1679,35 +1679,17 @@
     });
   }
 
-  /* ================= 内置浏览器：纯文本进、译文出 ================= */
-  function translateTexts(texts) {
-    var units = [];
-    for (var i = 0; i < texts.length; i++) {
-      var pr = protect(texts[i]);
-      units.push({ text: pr.text, src: norm(texts[i]), tokens: pr.tokens,
-        cls: classOf(pr.text, null), bytes: utf8len(pr.text), nodes: [], ci: 0, eng: '', out: null });
-    }
-    state.lastEngines = [];
-    /* 内置浏览器没有自己的「页」：不带 seq，主界面那边重画也不会把这一批作废 */
-    return routeUnits(units).then(function () {
-      for (var j = 0; j < units.length; j++) {
-        if (units[j].out != null && units[j].eng) state.lastEngines.push(units[j].eng);
-      }
-      return units.map(function (u) { return u.out != null ? u.out : u.src; });
-    });
-  }
-
   /* ================= 迁移 / 导出 / 初始化 ================= */
   function orderList() { return ['baidu', 'deepl', 'mymemory']; }
   function migrate() {
-    if (prefGet('gh_tr_v4', '') !== '1') {
-      /* 1.3.65：额度改成「只统计、不拦」。旧版那两个限额键和按天的用量记录
-         全部清掉（用量对象带 .d，月份对不上本来也会归零，这里只是不留垃圾）。 */
-      prefDel('gh_tr_deepl_daily');
-      prefDel('gh_tr_mm_quota');
-      prefDel(KEY_DEEPL_USED);
-      prefDel(KEY_MM_USED);
-      prefSet('gh_tr_v4', '1');
+    if (prefGet('gh_tr_v5', '') !== '1') {
+      /* 1.3.65 起额度「只统计、不拦」，1.3.73 收尾：只清真正没用的旧键。
+         注意别再删 KEY_DEEPL_USED / KEY_MM_USED —— 那是当前还在用的本月记账，
+         早先在这里一起删过，等于把正在用的数当垃圾清了。 */
+      prefDel('gh_tr_deepl_daily');     // 1.3.64 的「每日额度」计数
+      prefDel('gh_tr_mm_quota');        // 更早的 MyMemory 配额键
+      prefDel('gh_tr_v4');              // 上一轮迁移标记，任务已完成
+      prefSet('gh_tr_v5', '1');
     }
     if (prefGet(KEY_MIG, '') === '1') return;
     for (var i = 0; i < LEGACY_KEYS.length; i++) prefDel(LEGACY_KEYS[i]);
@@ -1757,31 +1739,6 @@
         ? deeplPost('text=hello&target_lang=' + encodeURIComponent(deeplLang(TO) || 'ZH-HANS')).then(function () { return { engine: 'deepl', ok: true }; }, function () { return { engine: 'deepl', ok: false }; })
         : Promise.resolve({ engine: 'deepl', ok: false }));
       return Promise.all(out);
-    },
-    /* 内置浏览器的一批正文：翻完把译文和「这一批是谁翻的」一起交回去。
-       引擎名给浏览器那边弹一次提示用 —— 用户点「译」之后总分不清是自己填的
-       Key 在干活，还是已经悄悄退到 MyMemory 兜底了。 */
-    browserBatch: function (batchId, texts) {
-      function done(arr, engines) {
-        var nb = window.NativeBridge;
-        try {
-          if (nb && typeof nb.trBrowserResult2 === 'function') {
-            nb.trBrowserResult2(batchId, JSON.stringify(arr), JSON.stringify(engines || []));
-          } else if (nb && typeof nb.trBrowserResult === 'function') {
-            nb.trBrowserResult(batchId, JSON.stringify(arr));
-          }
-        } catch (e) { }
-      }
-      if (!Array.isArray(texts) || !texts.length) { done([], []); return; }
-      translateTexts(texts).then(function (arr) {
-        var m = {}, list = [];
-        for (var i = 0; i < state.lastEngines.length; i++) {
-          var k = state.lastEngines[i];
-          if (!k || m[k]) continue;
-          m[k] = 1; list.push(k);
-        }
-        done(arr, list);
-      }, function () { done(texts.map(function (t) { return t; }), []); });
     },
     /* 设置页那一行要的元信息（沿用旧接口名，page-user.js 不用改） */
     _order: function () { return orderList().filter(function (k) { return !isOff(k); }).concat(offList()); },

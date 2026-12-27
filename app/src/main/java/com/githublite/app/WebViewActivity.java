@@ -50,8 +50,8 @@ public class WebViewActivity extends Activity {
      * 「前缀 + 地址」，再拿它生成候选就套娃了。 */
     private String originUrl;
 
-    /* ---------------- 整页翻译 ---------------- */
-    /** 正在打开的那一页（JsBridge 把译文送回来时要找它）。同时只可能有一个。 */
+    /* ---------------- 当前页 ----------------
+     * 正在打开的那一页（主界面要叫它回前台时就找这个）。同时只可能有一个。 */
     private static volatile WebViewActivity CURRENT;
 
     /* ---------------- 最小化到应用 ----------------
@@ -67,23 +67,17 @@ public class WebViewActivity extends Activity {
     public static boolean isSuspended() {
         return suspended && CURRENT != null;
     }
-    /** 注入脚本的正文（assets 里读一次，之后复用） */
-    private static String injected;
     /** 配色适配脚本正文（同上） */
     private static String fit;
     /** 新窗口链接脚本正文（同上） */
     private static String links;
     private static String fpjs;      // 首帧护栏（browser-firstpaint.js）
     private static String cleanjs;   // 浮窗/广告过滤（browser-cleanup.js）
-    private TextView trBtn;
 
     /* ---------------- 页面基底 ---------------- */
     /** 用户设置的背景图 + 主题蒙版；没有图就是 null（退回纯色） */
     private android.graphics.drawable.Drawable backdrop;
 
-    static WebViewActivity current() {
-        return CURRENT;
-    }
     /** 候选链：直连 + 各条通道前缀，顺序即「先试谁」 */
     private java.util.List<String> chain;
     private int chainAt;
@@ -228,17 +222,6 @@ public class WebViewActivity extends Activity {
 
         bar1.addView(titles);
 
-        /* 整页翻译：点了把这一页的正文翻成设置里的目标语言，再点一次还原。
-           翻译本身在主界面那份 translate.js 里做（引擎/Key/顺序只有一份实现），
-           这里只负责收集正文、送回译文（见 assets/web/js/browser-translate.js）。 */
-        trBtn = new TextView(this);
-        trBtn.setTextColor(fg);
-        trBtn.setTextSize(14);
-        trBtn.setPadding(dp(12), dp(4), dp(4), dp(4));
-        trBtn.setOnClickListener(v -> toggleTranslate());
-        setTrState(false);          // 默认「译」，不带底色
-        bar1.addView(trBtn);
-
         TextView external = new TextView(this);
         external.setText("↗");
         external.setTextColor(fg);
@@ -274,7 +257,6 @@ public class WebViewActivity extends Activity {
         /* 整套配置收在 makeWebView() 里：渲染进程被回收之后要按同一套规格
          * 再做一个顶上去，写两遍必然某一边漏一样。 */
         webView = makeWebView();
-        webView.addJavascriptInterface(new TrBridge(), "GitLiteTr");
 
         wrap = new FrameLayout(this);
         /* 崩溃重建时 makeWebView() 里会自己刷一遍，首次进来这里还没有它。
@@ -470,13 +452,6 @@ public class WebViewActivity extends Activity {
             @Override
             public void onPageStarted(WebView view, String u, android.graphics.Bitmap favicon) {
                 guardFirstPaint(view);
-                /* 整页翻译脚本也在这里先注入一次（《翻译规则》「注入时机」：
-                   onPageStarted + onPageFinished）。脚本自己等 DOMContentLoaded、
-                   自带哨兵，提前注入不会抢首帧，重复注入也不叠加。 */
-                String tr = injectScript();
-                if (!tr.isEmpty()) {
-                    try { view.evaluateJavascript(tr, null); } catch (Throwable ignored) { }
-                }
             }
 
             /** 第一帧可以显示了：万一 onPageStarted 那次注入没赶上（重定向换了
@@ -491,10 +466,6 @@ public class WebViewActivity extends Activity {
                 if (addr != null && !addr.hasFocus()) addr.setText(u);
                 // 记下来：崩溃重建时要回到当时正在看的那一页，而不是最初的地址
                 if (!TextUtils.isEmpty(u)) currentUrl = u;
-                /* 新的一页：注入整页翻译脚本，并把按钮复位成「译」。
-                   每个文档都要注入一次（站内跳转换了文档，上一份脚本就没了）。 */
-                setTrState(false);
-                trEngineTold = false;
                 injectAll(view);
             }
         });
@@ -552,23 +523,13 @@ public class WebViewActivity extends Activity {
         return true;
     }
 
-    /* ================= 整页翻译 ================= */
-
-    /** assets 里那份注入脚本，只读一次 */
-    private String injectScript() {
-        if (injected == null) injected = readAsset("web/js/browser-translate.js");
-        return injected;
-    }
-
     /**
-     * 页面加载完成后统一注入：整页翻译、配色适配、「新窗口链接收回当前页」。
+     * 页面加载完成后统一注入：配色适配、「新窗口链接收回当前页」、浮窗过滤。
      *
-     * <p>三份都写在 assets 里，各管一件事；换页（站内跳转）会换文档，
+     * <p>两份都写在 assets 里，各管一件事；换页（站内跳转）会换文档，
      * 所以每个 onPageFinished 都要再来一遍。脚本自己带哨兵，重复注入不叠加。
      */
     private void injectAll(WebView view) {
-        String js = injectScript();
-        if (!js.isEmpty()) view.evaluateJavascript(js, null);
         String fit = fitScript();
         if (!fit.isEmpty()) {
             view.evaluateJavascript(fit, null);
@@ -684,141 +645,8 @@ public class WebViewActivity extends Activity {
         } catch (Throwable ignored) { }
     }
 
-    /**
-     * 「译 / 原」：一次翻整页，再点一次还原。
-     *
-     * <p>以前这里只发一句 `if(window.__glTr)window.__glTr.toggle()` 就完了：
-     * 页面还没注入（onPageFinished 没到、换页途中、脚本被 CSP 之类挡掉）时
-     * `__glTr` 根本不存在，那个 if 静静跳过 —— 表现就是「点了没反应」，
-     * 而且按钮文字也不动，用户完全不知道发生了什么。
-     *
-     * <p>现在三件事：先改按钮（点了立刻有反馈）→ 注入并调 toggle
-     * → 回执确认 `__glTr` 真的在（不在就补注入重试一次，仍不行给一句人话）。
-     */
-    private void toggleTranslate() {
-        if (webView == null) return;
-        final boolean want = !trOn;
-        setTrState(want);           // 点了就有反应，不等页面回执
-        runToggle(want, 1);
-    }
-
-    private void runToggle(final boolean want, final int attempt) {
-        final WebView v = webView;
-        if (v == null) return;
-        String js = injectScript();
-        if (!js.isEmpty()) v.evaluateJavascript(js, null);
-        v.evaluateJavascript("(function(){try{if(window.__glTr){window.__glTr.toggle();"
-                + "return 'ok';}}catch(e){}return 'no';})()", value -> {
-            boolean ok = value != null && value.contains("ok");
-            if (ok || !want) return;
-            if (attempt < 2) {
-                if (webView != null) webView.postDelayed(() -> runToggle(want, attempt + 1), 320);
-                return;
-            }
-            setTrState(false);
-            android.widget.Toast.makeText(this, "这一页暂时翻不了：翻译脚本没装上，重新加载页面再试",
-                    android.widget.Toast.LENGTH_SHORT).show();
-        });
-    }
-
     /** 顶栏容器：onResume 时按最新的主题/透明度重刷一次配色 */
     private LinearLayout bar1;
-    /** 翻译当前是开还是关：重刷配色时要把底色也一起带上 */
-    private boolean trOn = false;
-
-    /** 这一页已经报过「用哪个引擎」的提示没有：一次就够，不必每批都弹 */
-    private boolean trEngineTold = false;
-
-    /**
-     * translate.js 算完的译文送到页面里落地（由 JsBridge.trBrowserResult 调）。
-     *
-     * <p>{@code enginesJson} 是这一批实际干活的引擎（`["baidu"]`），空数组表示一条都没翻成。
-     * 第一批发回来时弹一次提示：让用户当场知道是自己填的 Key 在翻，
-     * 还是已经退到 MyMemory 兜底 —— 以前这块完全没提示，很容易误判成「Key 没被用上」。
-     */
-    void deliverTranslation(String batchId, String resultsJson, String enginesJson) {
-        if (webView == null || batchId == null) return;
-        if (!trEngineTold) {
-            trEngineTold = true;
-            String tip = engineTip(enginesJson);
-            if (tip != null) {
-                runOnUiThread(() -> android.widget.Toast.makeText(this, tip,
-                        android.widget.Toast.LENGTH_SHORT).show());
-            }
-        }
-        final String js = "window.__glApply&&window.__glApply("
-                + org.json.JSONObject.quote(batchId) + ","
-                + (resultsJson == null || resultsJson.isEmpty() ? "[]" : resultsJson) + ")";
-        runOnUiThread(() -> {
-            if (webView != null) {
-                try { webView.evaluateJavascript(js, null); } catch (Throwable ignored) { }
-            }
-        });
-    }
-
-    /** 把 `["baidu"]` 翻成人话：`整页翻译 · 百度` / `整页翻译没翻成，检查引擎密钥` */
-    private String engineTip(String enginesJson) {
-        String names = "";
-        try {
-            org.json.JSONArray a = new org.json.JSONArray(enginesJson == null ? "[]" : enginesJson);
-            for (int i = 0; i < a.length(); i++) {
-                String k = a.optString(i, "");
-                String n;
-                if ("baidu".equals(k)) n = "百度";
-                else if ("deepl".equals(k)) n = "DeepL";
-                else if ("mymemory".equals(k)) n = "MyMemory";
-                else continue;
-                names = names.isEmpty() ? n : names + " / " + n;
-            }
-        } catch (Throwable ignored) { }
-        if (names.isEmpty()) return null;      // 这一批没有成果：不弹（多半是还在排队）
-        return "整页翻译 · " + names;
-    }
-
-    /** 页面里的 GitLiteTr：请求翻译 / 上报状态 */
-    private final class TrBridge {
-        @android.webkit.JavascriptInterface
-        public void request(final String id, final String textsJson) {
-            JsBridge b = JsBridge.live();
-            if (b == null) return;          // 主界面没了：这一批就当失败，页面留原文
-            b.trBrowserBatch(id, textsJson);
-        }
-
-        @android.webkit.JavascriptInterface
-        public void state(final String st) {
-            runOnUiThread(() -> {
-                if ("empty".equals(st)) {
-                    setTrState(false);
-                    android.widget.Toast.makeText(WebViewActivity.this,
-                            "这一页没有可翻的正文", android.widget.Toast.LENGTH_SHORT).show();
-                } else if ("fail".equals(st)) {
-                    /* 按钮状态交给页面自己收（它还在重试/已停），这里只说一句为什么没变化 */
-                    android.widget.Toast.makeText(WebViewActivity.this,
-                            "没翻成：引擎没返回译文，检查密钥或额度",
-                            android.widget.Toast.LENGTH_SHORT).show();
-                } else {
-                    setTrState("on".equals(st));
-                }
-            });
-        }
-    }
-
-    /**
-     * 翻译按钮的开关外观：关着是「译」、透明底；开着是「原」，带一层浅底。
-     *
-     * <p>只改文字的话「这一页翻了没翻」要靠读字猜 —— 加上底色，一眼能看出状态。
-     * 底色跟着顶栏走：深色顶栏压白 20%，浅色顶栏压黑 8%（白底上再压白就看不见了）。
-     */
-    private void setTrState(boolean on) {
-        trOn = on;
-        if (trBtn == null) return;
-        trBtn.setText(on ? ("en".equalsIgnoreCase(Theme.lang(this)) ? "EN" : "原")
-                : ("en".equalsIgnoreCase(Theme.lang(this)) ? "TR" : "译"));
-        android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable();
-        g.setCornerRadius(dp(10));
-        g.setColor(on ? (Theme.isDark(this) ? 0x33FFFFFF : 0x14000000) : 0x00000000);
-        trBtn.setBackground(g);
-    }
 
     /* ================= 页面基底（背景图） ================= */
 
@@ -910,7 +738,6 @@ public class WebViewActivity extends Activity {
             final int url = Theme.urlColor(this);
             paintBarText(bar1, fg, url);
             if (addr != null) addr.setHintTextColor(url);
-            setTrState(trOn);
         } catch (Throwable ignored) { }
 
     }

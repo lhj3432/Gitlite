@@ -1,3 +1,28 @@
+# GitLite v1.3.73（移除内置浏览器整页翻译 + 清一批失效键）
+
+> 版本 1.3.73 / 1003073。整块拆掉：顶栏「译」按钮、注入脚本、三位一体的原生桥，一个不留。顺手修掉一处「迁移脚本会把正在用的本月记账当垃圾清掉」的隐患。
+
+| 移除项 | 位置 |
+| --- | --- |
+| 顶栏「译 / 原」按钮 + 开关外观 | `WebViewActivity`（`trBtn`、`setTrState`、`toggleTranslate`、`runToggle`） |
+| 页面注入脚本 | `assets/web/js/browser-translate.js`（文件删除，374 行） |
+| 原生桥 | `WebViewActivity.TrBridge`、`JsBridge.trBrowserBatch / trBrowserResult / trBrowserResult2`、`deliverTranslation`、`engineTip` |
+| 引擎层入口 | `translate.js` 的 `browserBatch()`、`state.lastEngines`、`translateTexts()` |
+| 注入点 | `onPageStarted` / `injectAll` 里的翻译脚本注入、`addJavascriptInterface(TrBridge)` |
+
+应用内页面的翻译（`GhTranslator`：引擎面板、自动翻译、额度统计、缓存）**完全保留**，只是不再有「内置浏览器整页翻译」这个入口。
+
+## 失效键清理
+
+- `translate.js` 的迁移标记从 `gh_tr_v4` 升到 `gh_tr_v5`：只删真正没用的 `gh_tr_deepl_daily`（1.3.64 的日额度）、`gh_tr_mm_quota`，以及已完成使命的 `gh_tr_v4`。
+  **修掉一处隐患**：原代码在 `gh_tr_v4` 未置位时会把 `gh_tr_deepl_used` / `gh_tr_mm_used` 一起删——那是当前仍在用的本月记账，等于把正在用的数当垃圾清。
+- 删掉删完翻译入口后没人再用的 `WebViewActivity.current()`。
+
+## 验证
+
+- 构建通过，包内前端「核对 36 个文件，0 个有问题」（少一份 `browser-translate.js`）；APK 961 206 字节（上版 972 178，少 10.9 KB）；`unzip` 里已无 `browser-translate`。
+- `qa-tr-settings`（引擎面板 / 额度 / 同步提示）`errs: []`；`ui11` 八页中英冒烟 `ERR: []`；验签证书与历版一致。
+
 # GitLite v1.3.72（内置浏览器「译」按钮点了没反应）
 
 > 版本 1.3.72 / 1003072。根子在两处：页面那边刚开翻就被自己通知回「关」，原生这边 `__glTr` 还没注入就被 `if` 静默跳过。

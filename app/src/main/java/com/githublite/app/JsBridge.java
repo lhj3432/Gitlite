@@ -1511,36 +1511,6 @@ public class JsBridge {
         } catch (Throwable ignored) { }
     }
 
-    /* ---------------- 整页翻译（内置浏览器用） ---------------- */
-
-    /**
-     * 把内置浏览器收来的一批文本转给主界面的 translate.js。
-     *
-     * <p>引擎、Key、顺序、冷却、失败接力都只有那一份实现（`GhTranslator`），
-     * 这里只做搬运：文字从浏览器来 → 主界面算 → 结果原路回去
-     * （见 {@link #trBrowserResult}）。
-     */
-    void trBrowserBatch(final String batchId, final String textsJson) {
-        if (batchId == null || textsJson == null) return;
-        runJs("(function(){try{var t=window.GhTranslator;"
-                + "if(t&&t.browserBatch)t.browserBatch(" + JSONObject.quote(batchId) + ","
-                + textsJson + ");}catch(e){}})()");
-    }
-
-    /** translate.js 把译文交回来：转给正在打开的那一页内置浏览器 */
-    @JavascriptInterface
-    public void trBrowserResult(String batchId, String resultsJson) {
-        WebViewActivity page = WebViewActivity.current();
-        if (page != null) page.deliverTranslation(batchId, resultsJson, null);
-    }
-
-    /** 同上，多带一份「这一批是谁翻的」（`["baidu"]`），浏览器那边据此弹一次提示 */
-    @JavascriptInterface
-    public void trBrowserResult2(String batchId, String resultsJson, String enginesJson) {
-        WebViewActivity page = WebViewActivity.current();
-        if (page != null) page.deliverTranslation(batchId, resultsJson, enginesJson);
-    }
-
     /* ---------------- 译文缓存（B 目录） ----------------
      * 《翻译规则》里「缓存目录必须符合 A B 规则」：译文缓存是「删了没事」的
      * 东西，所以落 B（{@code externalCacheDir/b/tr/cache.json}）。清缓存整棵 B
