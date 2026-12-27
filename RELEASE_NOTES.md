@@ -1,3 +1,42 @@
+# GitLite v1.3.85（真因找到：中转目录 b/stage 被清缓存删掉，写入 ENOENT 被当成「通道失败」）
+
+> 版本 1.3.85 / 1003085。
+
+1.3.84 的详情弹窗一开，真因立刻显形。用户拿到的流水是：
+
+```
+· 官方接口：…/cache/b/stage/asset-…-README.md: open failed: ENOENT (No such file or directory)
+· raw 直连：Connection reset
+· 1：…/cache/b/stage/asset-…-README.md: open failed: ENOENT
+· 2：HTTP 429
+· 3：…/cache/b/stage/asset-…-README.md: open failed: ENOENT
+```
+
+三条候选报的是**同一个本地路径**、同一种错 —— 这不是通道的问题，是**中转目录不存在**：
+
+- `stageDir()` 实现是 `new File(AppStore.dirB(activity), "stage")`，而 `dirB()` 只建 `b` 这一层，
+  `b/stage` 是子目录，从来没人创建（只有换道续传那条支路里顺手 mkdirs 过）。
+- 而「清缓存」按 A/B 规则把 **B 的内容整棵删掉、只留目录本身**，`b/stage` 就此消失；
+  之后所有「自己写文件」的下载（仓库文件、小附件）都在 `new FileOutputStream(tmp)` 这一步
+  抛 ENOENT —— 此时 HTTP 早就是 200、字节也拿到了。
+- 更糟的是它被记成「这条通道失败」，于是应用乖乖换下一条、再换下一条，最终结论是
+  「5 条通道都试过了」。用户看到的是「地址不对 / 通道不支持」，实际是本地没地方落笔。
+
+## 改动
+
+1. `AppStore.dirBStage(ctx)`：按需创建 `b/stage`，`isDirectory()` 自检；
+   外置缓存不可写时退到内部 `cache/b/stage`。
+2. `JsBridge.stageDir()` 改用它；`ApkProvider.dir()`（B/apks）同样按需创建 ——
+   清缓存后第一次装包也会踩同一个坑。
+3. `openOut(File)`：开写前建父目录；仍 ENOENT 就补建一次再试；再失败才报，
+   并且报的是「写不了中转文件（存储或权限）」，不再把本地裸路径混进通道流水里。
+
+## 验证
+
+- 构建通过，双锁 `1.3.85 / 1003085`；前端 36 文件 0 问题；存储体检 0 违规；
+  证书 `d824a1d4…1dd88` 与历版一致；
+- 包 976 846 字节，SHA-256 `d1d921541423ccff4afb71197aa43ca40becfa2b5a73812561bcf1296bd0a5ec`。
+
 # GitLite v1.3.84（下载失败详情换成可滚动弹窗，不再被 Toast 掐成两行）
 
 > 版本 1.3.84 / 1003084。

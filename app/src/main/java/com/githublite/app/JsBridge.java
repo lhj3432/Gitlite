@@ -4421,6 +4421,31 @@ public class JsBridge {
      * 带签名的对象存储）就摘掉 —— 这是唯一能同时照顾「私有仓库要令牌」和
      * 「签名地址不能带令牌」的走法，和 Actions 日志用的是同一套判断。
      */
+    /**
+     * 打开中转文件准备写。
+     *
+     * 这里以前直接 `new FileOutputStream(out)`：中转目录（B/stage）一旦不在，
+     * 就抛 `open failed: ENOENT`，而它在候选流水里被记成「这条通道失败」——
+     * 明明 HTTP 200、字节都拿到了，却当通道的错。清缓存之后必踩（见
+     * AppStore.dirBStage 的说明）。
+     * 现在：开写前建父目录；仍然 ENOENT 就补建一次再试；再失败才报，
+     * 并明确写成「写不了中转文件」而不是丢一个裸路径出去。
+     */
+    private static java.io.OutputStream openOut(File out) throws java.io.IOException {
+        File dir = out.getParentFile();
+        if (dir != null && !dir.isDirectory()) dir.mkdirs();
+        try {
+            return new java.io.FileOutputStream(out);
+        } catch (java.io.FileNotFoundException e) {
+            if (dir != null && !dir.isDirectory()) dir.mkdirs();
+            try {
+                return new java.io.FileOutputStream(out);
+            } catch (java.io.FileNotFoundException e2) {
+                throw new java.io.IOException("写不了中转文件（存储或权限）");
+            }
+        }
+    }
+
     private long streamAssetTo(String urlStr, java.util.Map<String, String> headers, File out,
                                StreamTask st)
             throws Exception {
@@ -4482,7 +4507,7 @@ public class JsBridge {
             long spAt = 0, spBytes = 0, firstAt = 0;
             int strikes = 0;
             try (java.io.InputStream in = c.getInputStream();
-                 java.io.OutputStream fos = new java.io.FileOutputStream(out)) {
+                 java.io.OutputStream fos = openOut(out)) {
                 byte[] buf = new byte[64 * 1024];
                 int n;
                 while ((n = in.read(buf)) > 0) {
@@ -8912,9 +8937,9 @@ public class JsBridge {
         return ApkProvider.dir(activity);
     }
 
-    /** 下载中转目录（B/stage：.part / .meta 这类下完就没用的残骸） */
+    /** 下载中转目录（B/stage：.part / .meta 这类下完就没用的残骸，按需创建） */
     private File stageDir() {
-        return new File(AppStore.dirB(activity), "stage");
+        return AppStore.dirBStage(activity);
     }
 
     /** WebView 自己的数据目录（缓存 + 本地存储都在里面） */

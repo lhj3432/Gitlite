@@ -28,7 +28,11 @@ public class ApkProvider extends ContentProvider {
 
     /** 中转目录本体：B/apks（原来是 filesDir/apks，属「可删」的那一类） */
     static File dir(android.content.Context c) {
-        return new File(AppStore.dirB(c), DIR);
+        File d = new File(AppStore.dirB(c), DIR);
+        /* 同样按需创建：清缓存会把 B 的内容整棵删掉，只留 b 本身，
+           之后第一次装包写中转副本就会 ENOENT。 */
+        if (!d.isDirectory()) d.mkdirs();
+        return d;
     }
 
     static Uri uriFor(String authority, String fileName) {

@@ -59,6 +59,26 @@ final class AppStore {
         return dir;
     }
 
+    /**
+     * B/stage：下载中转目录（.part / .meta / 流式下载的半成品）。
+     *
+     * ⚠️ 必须**按需创建并自检**：`dirB()` 只建 `b` 这一层，`b/stage` 是子目录。
+     * 以前各调用点直接 `new File(stageDir(), name)` 就去写 —— 清缓存把 B 的
+     * 内容整棵删掉（只留 b 本身）之后，`b/stage` 就再也不存在了，于是所有
+     * 走「自己写文件」那条路的下载（仓库文件、附件小文件）全部报
+     * `open failed: ENOENT`，而 HTTP 明明是 200 —— 用户看到的是「通道全都失败」。
+     * 外置缓存不可写时（外部存储挂载异常）退到内部 cache 下的 b/stage。
+     */
+    static File dirBStage(Context ctx) {
+        File base = dirB(ctx);
+        File s = new File(base, "stage");
+        if (!s.isDirectory() && !s.mkdirs()) {
+            s = new File(ctx.getCacheDir(), DIR_B + "/stage");
+            if (!s.isDirectory()) s.mkdirs();
+        }
+        return s;
+    }
+
     /** 一份 A 目录里的设置文件（<name>.json），同名共用一个实例 */
     static SharedPreferences prefs(Context ctx, String name) {
         return prefs(ctx, name, true);
