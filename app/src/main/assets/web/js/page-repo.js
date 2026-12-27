@@ -2036,6 +2036,8 @@
         var t = e.target;
         if (t && t.closest && (t.closest('button') || t.closest('a') ||
             t.closest('input') || t.closest('textarea') || t.closest('select'))) return;
+        /* Markdown 渲染态里的双击是在选正文里的字（代码块也一样），不该整个文件变编辑框 */
+        if (t && t.closest && t.closest('#mdv')) return;
         startQuickEdit(repo, ref, path, box, e, function () { return rawText; });
       });
     }
@@ -4267,11 +4269,22 @@
     try { window.getSelection().removeAllRanges(); } catch (err) {
     }
 
-    var linesEl = UI.$('.code-lines', host);
-    /* md 渲染态没有代码行：先切到「源码」态，再走同一套就地编辑。 */
+    /* Markdown 渲染态里，正文里每个代码块也是 .code-lines（带行号），
+       但那只是文件里的一小段。要是在那儿接管，整份文件会被塞进那个代码块的位置：
+       看到的还是周围的排版，光标却按整份文件算行 —— 点哪儿都对不上。
+       所以渲染态一律当成「没有代码行」，先切「源码」再进编辑。 */
+    /* data-md-back：这一次的「源码」是我们替他切的 —— 切完 #mdv 就没了，
+       重入时靠它记住「取消要退回渲染稿」 */
+    var mdView = !!UI.$('#mdv', host);
+    /* 这一次的「源码」是我们替他切的：切完 #mdv 就没了，重入时靠它记住
+       「取消要退回渲染稿」。注意它只影响取消，不影响下面找代码行 ——
+       源码态里那枚「源码」按钮已经没接回调，再点只会原地打转。 */
+    var inMdRender = mdView || host.getAttribute('data-md-back') === '1';
+    var linesEl = mdView ? null : UI.$('.code-lines', host);
     if (!linesEl) {
-      var srcBtn = UI.$('button[data-mdv="code"]', host);
+      var srcBtn = mdView ? UI.$('button[data-mdv="code"]', host) : null;
       if (!srcBtn) return false;
+      host.setAttribute('data-md-back', '1');
       srcBtn.click();
       setTimeout(function () { startQuickEdit(repo, ref, path, box, null, getRaw); }, 0);
       return true;
@@ -4394,6 +4407,13 @@
       if (save.parentNode) save.parentNode.removeChild(save);
       host.removeAttribute('data-quick');
       if (!host.getAttribute('data-inline')) document.documentElement.removeAttribute('data-editing');
+      /* 「源码」是我们替他切的（他本来在看渲染稿）：取消就回到渲染稿，
+         不要把人丢在一个他从没点过的源码页上 */
+      if (inMdRender) {
+        host.removeAttribute('data-md-back');
+        var back = UI.$('button[data-mdv="render"]', host);
+        if (back) back.click();
+      }
     }
     cancel.onclick = function () { restore(null); };
 
