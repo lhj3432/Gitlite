@@ -37,6 +37,8 @@
   var KEY_DEEPL_DEAD = 'gh_tr_deepl_dead';     // 456 当天标记
   var KEY_BAIDU_DEAD = 'gh_tr_baidu_dead';     // 54004 当天标记
   var KEY_MM_DEAD = 'gh_tr_mm_dead';           // 免费额度用完 当天标记
+  var KEY_DEEPL_USAGE = 'gh_tr_deepl_usage';   // { at:ts, n, cap } 来自官方 /v2/usage
+  var KEY_DEEPL_PERIOD = 'gh_tr_deepl_period';
   var KEY_MM_USED = 'gh_tr_mm_used';           // { m:'2026-12', n:1234 }
   var KEY_BAIDU_USED = 'gh_tr_baidu_used';     // { m:'2026-12', n:1234 }
   var KEY_OFF = 'gh_tr_off';                   // ['deepl'] 用户停用
@@ -466,6 +468,21 @@
     prefSet(key, { m: monthId(), n: monthUsed(key) + n });
   }
   function deeplSpent() { return monthUsed(KEY_DEEPL_USED); }
+  /* DeepL 有官方用量接口：拿到就以服务端为准，拿不到退回本地账 */
+  function deeplUsageCache() {
+    var u = prefGet(KEY_DEEPL_USAGE, null);
+    if (!u || typeof u.n !== 'number' || typeof u.cap !== 'number') return null;
+    if (!(u.at > 0) || Date.now() - u.at > 86400000) return null;   // 超过一天作废，回落本地账
+    return u;
+  }
+  function deeplSpentView() {
+    var u = deeplUsageCache();
+    return u ? u.n : deeplSpent();
+  }
+  function deeplCapView() {
+    var u = deeplUsageCache();
+    return u && u.cap > 0 ? u.cap : MONTH_CAP;
+  }
   function baiduSpent() { return monthUsed(KEY_BAIDU_USED); }
   function mmSpent() { return monthUsed(KEY_MM_USED); }
   /* 服务端说「额度用完了」只封当天。各家计费周期的起始日不一样，
@@ -473,6 +490,35 @@
   var DEAD_KEYS = { baidu: KEY_BAIDU_DEAD, deepl: KEY_DEEPL_DEAD, mymemory: KEY_MM_DEAD };
   function deadToday(k) { return prefGet(DEAD_KEYS[k], '') === today(); }
   function markDead(k) { prefSet(DEAD_KEYS[k], today()); }
+  /* GET /v2/usage：只回 character_count / character_limit（Free 与 Pro Classic），
+     成功就用它覆盖本地账，顺带记下账单周期起止。 */
+  function deeplUsageFetch() {
+    var key = deeplKey();
+    if (!key) return Promise.reject(new Error(window.I18n.t('未填写 DeepL API Key')));
+    return rawRequest('GET', deeplHost() + '/v2/usage', null, {
+      'Authorization': 'DeepL-Auth-Key ' + key
+    }).then(function (res) {
+      if (res.status !== 200) throw new Error('DeepL usage HTTP ' + res.status);
+      var d = null;
+      try { d = JSON.parse(String(res.body || '')); } catch (e) { d = null; }
+      if (!d || typeof d.character_count !== 'number') throw new Error(window.I18n.t('DeepL 用量接口返回异常'));
+      var cap = typeof d.character_limit === 'number' && d.character_limit > 0 ? d.character_limit : MONTH_CAP;
+      prefSet(KEY_DEEPL_USAGE, { at: Date.now(), n: d.character_count, cap: cap });
+      prefSet(KEY_DEEPL_USED, { m: monthId(), n: d.character_count });   // 本地账对齐服务端
+      if (typeof d.billing_period_end === 'string') prefSet(KEY_DEEPL_PERIOD, d.billing_period_end);
+      if (d.character_count >= cap) markDead('deepl');                  // 已经满了就别再去撞 456
+      return { n: d.character_count, cap: cap };
+    });
+  }
+  var usageTryAt = 0;
+  /* 面板打开时顺手刷一次；30 秒内不重复请求，失败静默 */
+  function refreshDeeplUsage(force) {
+    if (!deeplKey()) return Promise.resolve(null);
+    if (!force && Date.now() - usageTryAt < 30000) return Promise.resolve(null);
+    usageTryAt = Date.now();
+    return deeplUsageFetch().catch(function () { return null; });
+  }
+
   function deeplPost(body) {
     var key = deeplKey();
     if (!key) return Promise.reject(new Error(window.I18n.t('未填写 DeepL API Key')));
@@ -1418,7 +1464,7 @@
   }
   /* 菜单行右侧：只放一个短数，明细在引擎面板里 */
   function usageText() {
-    var n = baiduSpent() + deeplSpent() + mmSpent();
+    var n = baiduSpent() + deeplSpentView() + mmSpent();
     if (!deeplKey() && !baiduAppid() && !n) return window.I18n.t('未配置');
     return window.tf('本月已用 {n} 字符', { n: n });
   }
@@ -1463,7 +1509,7 @@
     }
     if (k === 'deepl') {
       if (!deeplKey()) return window.I18n.t('未填 Key');
-      var dq = window.tf('月额度:{n}/{m}字符', { n: deeplSpent(), m: MONTH_CAP });
+      var dq = window.tf('月额度:{n}/{m}字符', { n: deeplSpentView(), m: deeplCapView() });
       return window.I18n.t('已填 Key') + ' · ' + dq +
         (deadToday('deepl') ? ' · ' + window.I18n.t('今日额度已用完，长文本走百度') : '');
     }
@@ -1487,7 +1533,7 @@
         '<button class="btn sm" data-off="' + r.k + '">' + (off ? window.I18n.t('启用') : window.I18n.t('停用')) + '</button>' +
         '</div>' +
         '<div class="row-desc" style="margin:0">' + esc(r.role) + '</div>' +
-        '<div class="row-desc" style="margin:0;opacity:.72">' + esc(statusLine(r.k)) + '</div>' +
+        '<div class="row-desc" style="margin:0;opacity:.72" data-trstat="' + r.k + '">' + esc(statusLine(r.k)) + '</div>' +
         '</div>';
     });
     html += '</div>';
@@ -1497,6 +1543,14 @@
     UI.sheet({
       title: window.I18n.t('翻译引擎与密钥'), icon: 'gear', body: html,
       onMount: function (bodyEl) {
+        /* 打开面板顺便问一次 DeepL 官方用量；拿到了就地把这行改成服务端真数 */
+        refreshDeeplUsage().then(function (v) {
+          if (!v) return;
+          try {
+            var el = bodyEl.querySelector('[data-trstat="deepl"]');
+            if (el) el.textContent = statusLine('deepl');
+          } catch (e) { }
+        });
         bodyEl.onclick = function (ev) {
           var t = ev.target;
           while (t && t !== bodyEl && t.tagName !== 'BUTTON') t = t.parentNode;
@@ -1686,7 +1740,9 @@
     },
     _cache: cache,
     _usage: function () {
-      return { baidu: baiduSpent(), deepl: deeplSpent(), mm: mmSpent(), cap: MONTH_CAP };
+      var u = deeplUsageCache();
+      return { baidu: baiduSpent(), deepl: deeplSpentView(), mm: mmSpent(), cap: MONTH_CAP,
+        deeplCap: deeplCapView(), deeplLive: !!u };
     }
   };
 
