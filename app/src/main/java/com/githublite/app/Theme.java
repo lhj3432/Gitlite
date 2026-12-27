@@ -29,12 +29,18 @@ final class Theme {
     /** 页面底色：深色取 github.com 自己的 --bgColor-default，浅色纯白 */
     static final int PAGE_DARK = 0xFF0D1117;
     static final int PAGE_LIGHT = 0xFFFFFFFF;
-    /** 内置浏览器顶栏：深色用 GitHub 深色卡面，浅色沿用原来的 #1F2328 */
-    static final int BAR_DARK = 0xFF161B22;
-    static final int BAR_LIGHT = 0xFF1F2328;
-    /** 顶栏第二行的地址文字 */
+    /** 顶栏的「面」基底：与前端 --surface 同源（浅色白纱 / 深色 #323234） */
+    static final int SURFACE_DARK = 0xFF323234;
+    static final int SURFACE_LIGHT = 0xFFFFFFFF;
+    /** 顶栏正文：浅色用 GitHub 的 fg.default，深色用 fg.muted 的上一档 */
+    static final int FG_DARK = 0xFFE6EDF3;
+    static final int FG_LIGHT = 0xFF1F2328;
+    /** 地址行 / 提示文字：两档都取 muted */
     static final int URL_DARK = 0xFF8B949E;
-    static final int URL_LIGHT = 0xFFB0B7BF;
+    static final int URL_LIGHT = 0xFF57606A;
+    /** 顶栏与网页之间的那根发丝线（前端 --border） */
+    static final int LINE_DARK = 0x33FFFFFF;
+    static final int LINE_LIGHT = 0x1A000000;
 
     private Theme() {
     }
@@ -89,12 +95,52 @@ final class Theme {
         return isDark(c) ? PAGE_DARK : PAGE_LIGHT;
     }
 
-    static int barBg(Context c) {
-        return isDark(c) ? BAR_DARK : BAR_LIGHT;
+    static int fgColor(Context c) {
+        return isDark(c) ? FG_DARK : FG_LIGHT;
     }
 
     static int urlColor(Context c) {
         return isDark(c) ? URL_DARK : URL_LIGHT;
+    }
+
+    static int lineColor(Context c) {
+        return isDark(c) ? LINE_DARK : LINE_LIGHT;
+    }
+
+    /**
+     * 全局透明度（设置页那根滑块）的原始值 t：0 = 完全不透明，1 = 完全透明。
+     *
+     * <p>前端存在 `gh_settings` 的 `surface_t`；老存档是倍率 `surface_k`（1 = 老默认），
+     * 换算规则与 `app.js` 的 `surfaceT()` 逐字一致 —— 两个页面读同一个数，
+     * 不能各算各的，否则前端 42% 而浏览器顶栏 58%。
+     */
+    static float surfaceT(Context c) {
+        try {
+            SharedPreferences sp = AppStore.prefs(c, PREFS);
+            String raw = sp.getString(SETTINGS_KEY, null);
+            org.json.JSONObject o = (raw == null || raw.isEmpty())
+                    ? new org.json.JSONObject() : new org.json.JSONObject(raw);
+            float t = (float) o.optDouble("surface_t", Double.NaN);
+            if (!Float.isNaN(t)) return Math.min(1f, Math.max(0f, t));
+            float k = (float) o.optDouble("surface_k", Double.NaN);
+            if (!Float.isNaN(k) && k > 0) return Math.min(1f, Math.max(0f, 1f - 0.58f * k));
+        } catch (Throwable ignored) { }
+        return 0.42f;                      // 与 App.SURFACE_T_DEF 同一个默认
+    }
+
+    /**
+     * 顶栏底色：面基底 × 浓度（1 - t）。
+     *
+     * <p>和前端 `--surface: rgba(255,255,255, var(--surface-a))` 一个意思：
+     * 浓度拉满就是实心面，拉到底就只剩底下那层壁纸/页面色。
+     * 浅色基底恒为白、深色基底 #323234，与 app.css 里两支令牌取同一组值。
+     */
+    static int barBg(Context c) {
+        boolean dark = isDark(c);
+        int base = dark ? SURFACE_DARK : SURFACE_LIGHT;
+        int a = Math.round((1f - surfaceT(c)) * 255f);
+        a = Math.max(26, Math.min(255, a)); // 再透也留一点，不然白字直接糊在网页上
+        return (a << 24) | (base & 0x00FFFFFF);
     }
 
     /**

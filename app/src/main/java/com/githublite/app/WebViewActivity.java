@@ -147,7 +147,13 @@ public class WebViewActivity extends Activity {
         if (backdrop != null) root.setBackground(backdrop);
         else root.setBackgroundColor(pageBg);
 
-        LinearLayout bar1 = new LinearLayout(this);
+        /* 顶栏配色全部走 Theme：主题（深浅）+「全局透明度」一起决定它长什么样。
+           以前这里写死 BAR_DARK，浅色主题下也压一条深色条，和主界面完全两个世界。 */
+        final int fg = Theme.fgColor(this);
+        final boolean darkUi = Theme.isDark(this);
+        final String lang = Theme.lang(this);
+
+        bar1 = new LinearLayout(this);
         bar1.setOrientation(LinearLayout.HORIZONTAL);
         bar1.setGravity(Gravity.CENTER_VERTICAL);
         bar1.setBackgroundColor(Theme.barBg(this));
@@ -156,7 +162,7 @@ public class WebViewActivity extends Activity {
 
         TextView close = new TextView(this);
         close.setText("✕");
-        close.setTextColor(Color.WHITE);
+        close.setTextColor(fg);
         close.setTextSize(18);
         close.setPadding(dp(8), dp(4), dp(16), dp(4));
         close.setOnClickListener(v -> closeToApp());
@@ -167,7 +173,7 @@ public class WebViewActivity extends Activity {
            页面停在原处，回来时滚动位置和输入过的内容都还在。 */
         TextView mini = new TextView(this);
         mini.setText("▾");
-        mini.setTextColor(Color.WHITE);
+        mini.setTextColor(fg);
         mini.setTextSize(18);
         mini.setPadding(dp(10), dp(2), dp(10), dp(6));
         mini.setContentDescription("最小化");
@@ -182,7 +188,7 @@ public class WebViewActivity extends Activity {
 
         titleView = new TextView(this);
         titleView.setText(title);
-        titleView.setTextColor(Color.WHITE);
+        titleView.setTextColor(fg);
         titleView.setTextSize(14);
         titleView.setSingleLine(true);
         titleView.setEllipsize(TextUtils.TruncateAt.END);
@@ -196,7 +202,7 @@ public class WebViewActivity extends Activity {
         addr.setSingleLine(true);
         addr.setBackground(null);
         addr.setPadding(0, dp(2), 0, dp(2));
-        addr.setHint("输入网址");
+        addr.setHint("en".equalsIgnoreCase(lang) ? "Address" : "输入网址");
         addr.setHintTextColor(Theme.urlColor(this));
         addr.setInputType(android.text.InputType.TYPE_CLASS_TEXT
                 | android.text.InputType.TYPE_TEXT_VARIATION_URI);
@@ -226,7 +232,7 @@ public class WebViewActivity extends Activity {
            翻译本身在主界面那份 translate.js 里做（引擎/Key/顺序只有一份实现），
            这里只负责收集正文、送回译文（见 assets/web/js/browser-translate.js）。 */
         trBtn = new TextView(this);
-        trBtn.setTextColor(Color.WHITE);
+        trBtn.setTextColor(fg);
         trBtn.setTextSize(14);
         trBtn.setPadding(dp(12), dp(4), dp(4), dp(4));
         trBtn.setOnClickListener(v -> toggleTranslate());
@@ -235,7 +241,7 @@ public class WebViewActivity extends Activity {
 
         TextView external = new TextView(this);
         external.setText("↗");
-        external.setTextColor(Color.WHITE);
+        external.setTextColor(fg);
         external.setTextSize(16);
         external.setPadding(dp(16), dp(4), dp(4), dp(4));
         external.setOnClickListener(v -> {
@@ -249,6 +255,12 @@ public class WebViewActivity extends Activity {
 
         root.addView(bar1, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        /* 顶栏与网页之间一根发丝线：顶栏现在半透明，没有它页面一白就分不清边界 */
+        View hairline = new View(this);
+        hairline.setBackgroundColor(Theme.lineColor(this));
+        root.addView(hairline, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, dp(0.6f))));
 
         bar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
         bar.setMax(100);
@@ -681,6 +693,11 @@ public class WebViewActivity extends Activity {
                 "(function(){try{if(window.__glTr)window.__glTr.toggle();}catch(e){}})()", null);
     }
 
+    /** 顶栏容器：onResume 时按最新的主题/透明度重刷一次配色 */
+    private LinearLayout bar1;
+    /** 翻译当前是开还是关：重刷配色时要把底色也一起带上 */
+    private boolean trOn = false;
+
     /** 这一页已经报过「用哪个引擎」的提示没有：一次就够，不必每批都弹 */
     private boolean trEngineTold = false;
 
@@ -751,15 +768,16 @@ public class WebViewActivity extends Activity {
      * 翻译按钮的开关外观：关着是「译」、透明底；开着是「原」，带一层浅底。
      *
      * <p>只改文字的话「这一页翻了没翻」要靠读字猜 —— 加上底色，一眼能看出状态。
-     * 底色用白色 20% 而不是主题强调色：浏览器的顶栏在深色/浅色主题下都是深色，
-     * 白色透一点最稳，不跟各页面的配色打架。
+     * 底色跟着顶栏走：深色顶栏压白 20%，浅色顶栏压黑 8%（白底上再压白就看不见了）。
      */
     private void setTrState(boolean on) {
+        trOn = on;
         if (trBtn == null) return;
-        trBtn.setText(on ? "原" : "译");
+        trBtn.setText(on ? ("en".equalsIgnoreCase(Theme.lang(this)) ? "EN" : "原")
+                : ("en".equalsIgnoreCase(Theme.lang(this)) ? "TR" : "译"));
         android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable();
         g.setCornerRadius(dp(10));
-        g.setColor(on ? 0x33FFFFFF : 0x00000000);
+        g.setColor(on ? (Theme.isDark(this) ? 0x33FFFFFF : 0x14000000) : 0x00000000);
         trBtn.setBackground(g);
     }
 
@@ -800,7 +818,7 @@ public class WebViewActivity extends Activity {
         }
     }
 
-    private int dp(int v) {
+    private int dp(float v) {
         return (int) (v * getResources().getDisplayMetrics().density + 0.5f);
     }
 
@@ -839,6 +857,36 @@ public class WebViewActivity extends Activity {
     protected void onResume() {
         super.onResume();
         suspended = false;   // 又看得见了，主界面的回跳按钮该收起来
+        /* 单实例窗口：用户回主界面把主题/透明度改了再回来，这一页不会重建，
+           配色得当场重读一遍，否则顶栏还停在旧数值上。 */
+        applyBarSkin();
+    }
+
+    /** 顶栏这套配色（深浅 + 全局透明度 + 界面语言）重新落一遍：幂等，随时可调 */
+    private void applyBarSkin() {
+        if (bar1 == null) return;
+        try {
+            bar1.setBackgroundColor(Theme.barBg(this));
+            final int fg = Theme.fgColor(this);
+            final int url = Theme.urlColor(this);
+            paintBarText(bar1, fg, url);
+            if (addr != null) addr.setHintTextColor(url);
+            setTrState(trOn);
+        } catch (Throwable ignored) { }
+
+    }
+
+    /** 把顶栏里所有文字刷成主题色：正文 fg，地址行用 muted 一档 */
+    private void paintBarText(View v, int fg, int url) {
+        if (v == null) return;
+        if (v instanceof TextView) {
+            ((TextView) v).setTextColor(v == addr ? url : fg);
+            return;
+        }
+        if (v instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) paintBarText(g.getChildAt(i), fg, url);
+        }
     }
 
     /** 同一个任务里的再次启动（singleTask）。
