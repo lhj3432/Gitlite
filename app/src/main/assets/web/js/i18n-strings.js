@@ -183,7 +183,7 @@
     "启用": "Enable",
     "停用": "Disable",
     "填 Key": "Set key",
-    "已填 Key": "key set",
+    "已填 Key": "Key set",
     "未填 Key": "no key yet",
     "未填 APP ID": "APP ID missing",
     "已清空百度 APP ID": "Baidu APP ID cleared",

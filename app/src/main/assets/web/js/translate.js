@@ -16,9 +16,9 @@
  *   · 缓存按 (引擎, 模型, 源语言, 目标语言, 文本哈希)，落在 B 目录
  *     （externalCacheDir/b/tr/cache.json）—— 清缓存自然带走，A 一字节不动；
  *   · 百度按 10 次/秒限速，54003 自动降速重试；DeepL 每天字符上限（默认
- *     15000），456 当天标记不可用、长文本退回百度；
+ *     100000），456 当天标记不可用、长文本退回百度；
  *   · MyMemory 只在百度与 DeepL 都失败、且文本 ≤500 字节时兜底，
- *     匿名 5000 字符/天用完即停，低匹配分不落 DOM。
+ *     匿名 50000 字符/天用完即停，低匹配分不落 DOM。
  *
  * 内置浏览器那份注入脚本（browser-translate.js）只负责采集与落地，
  * 文字经原生转到这里 —— 引擎选择 / 限速 / 占位符 / 缓存只有这一份实现。
@@ -65,9 +65,9 @@
   var BAIDU_QPS_GAP = 115;    // 10 次/秒
   var DEEPL_MAX_CHARS = 3000;
   var DEEPL_MAX_ITEMS = 50;
-  var DEEPL_DAILY_DEFAULT = 15000;
+  var DEEPL_DAILY_DEFAULT = 100000;
   var MM_MAX_BYTES = 500;
-  var MM_DAILY = 5000;
+  var MM_DAILY = 50000;
   var MM_MATCH_MIN = 0.5;
 
   var REQ_TIMEOUT = 8000;
@@ -1450,8 +1450,9 @@
     }
     if (k === 'deepl') {
       if (!deeplKey()) return window.I18n.t('未填 Key');
-      if (deeplDeadToday()) return window.I18n.t('今日额度已耗尽，长文本走百度');
-      return window.tf('今日已用 {n}/{m} 字符', { n: deeplSpent(), m: deeplDailyLimit() });
+      if (deeplDeadToday()) return window.I18n.t('已填 Key') + ' · ' + window.I18n.t('今日额度已耗尽，长文本走百度');
+      return window.I18n.t('已填 Key') + ' · ' +
+        window.tf('今日已用 {n}/{m} 字符', { n: deeplSpent(), m: deeplDailyLimit() });
     }
     return window.tf('今日已用 {n}/{m} 字符', { n: dayUsed(KEY_MM_USED), m: MM_DAILY });
   }
@@ -1595,6 +1596,13 @@
   /* ================= 迁移 / 导出 / 初始化 ================= */
   function orderList() { return ['baidu', 'deepl', 'mymemory']; }
   function migrate() {
+    if (prefGet('gh_tr_v3', '') !== '1') {
+      /* 1.3.64：DeepL 默认日额 15000 → 100000。旧版把这个默认值写进过设置文件，
+         这里只抬「还是旧默认」的那一档，用户自己填过的数不动。 */
+      var old = prefGet(KEY_DEEPL_DAILY, '') | 0;
+      if (old > 0 && old <= 15000) prefDel(KEY_DEEPL_DAILY);
+      prefSet('gh_tr_v3', '1');
+    }
     if (prefGet(KEY_MIG, '') === '1') return;
     for (var i = 0; i < LEGACY_KEYS.length; i++) prefDel(LEGACY_KEYS[i]);
     prefSet(KEY_MIG, '1');

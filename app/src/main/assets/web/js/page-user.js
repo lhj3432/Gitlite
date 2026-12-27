@@ -2718,9 +2718,9 @@
         '<div class="section"></div>' +
         '<div class="set-group">' +
         setItem('globe', L('settings.lang'), langText(), 'lang') +
-        /* 这一行进的是「选择翻译引擎」面板（引擎管理在那块面板的第一项），
-           不再直通管理面板 —— 用户想换引擎的次数远多于想改排序。 */
-        setItem('globe', window.I18n.t('选择翻译引擎'), trEngineText(), 'trmgr') +
+        /* 这一行进引擎与密钥面板。右侧不留状态文字：面板里每一家都写着
+           「填没填、今天用了多少」，一行小字挤在这里只会被省成省略号。 */
+        setItem('globe', window.I18n.t('翻译引擎与密钥'), '', 'trmgr') +
         setItem('pulse', window.I18n.t('下载通道管理'), chChannelText(), 'chmgr') +
         '</div>';
       /* 上面这串到此为止，必须自己收在分号上 —— 删掉「关于」那一组的时候
@@ -3021,27 +3021,6 @@
    * 副标题不写「点进去管理」这种废话，直接给当前状态 —— 不看也知道现在
    * 第一顺位是谁、一共几条通道。
    */
-  function trEngineText() {
-    try {
-      var T = window.GhTranslator;
-      if (!T || !T._order) return '';
-      var ord = T._order() || [];
-      var off = (T._off && T._off()) || [];
-      var first = ord.length
-        ? (T._short ? T._short(ord[0]) : (((T.engines || {})[ord[0]] || {}).label || ord[0]))
-        : window.I18n.t('无可用引擎');
-      /* 短名 + 紧凑后缀：这一行只有一行的位置，长名字必然省成省略号，
-         与其让它被截成「微软 Bing（免登…」，不如本来就只放「Bing」。 */
-      /* 这一行现在叫「选择翻译引擎」，副标题就得说**现在选的是谁**：
-         手动钉了一家就写「已选 X」，跟着自动协作走才写「自动优先 X」。 */
-      var cur = (T._state && T._state().cur) || 'auto';
-      var out = (cur && cur !== 'auto' && (T.engines || {})[cur])
-        ? window.I18n.t('已选 {0}').replace('{0}', T._short ? T._short(cur) : cur)
-        : window.I18n.t('自动优先 {0}').replace('{0}', first);
-      if (off.length) out += window.I18n.t('· 停用 {0}').replace('{0}', off.length);
-      return out;
-    } catch (e) { return ''; }
-  }
 
   /* 设置页那一行的副标题：一共几条通道 + 现在的选道方式。
      手动指定通道的功能已经移除（见 app.js 的 openChannelPicker 注释），
@@ -3169,7 +3148,9 @@
      以前两者都是自由换行，标题一长（「翻译引擎管理」六个字）再加一段长副标题，
      一行就被挤成两行，整组设置的高度还会跟着跳。 */
   function setItem(icon, label, value, key) {
-    return '<button class="set-row kv" data-s="' + key + '">' +
+    /* 没有右侧取值时不要挂 .kv：那一档把标题压成 flex:0 0 auto，
+       箭头会紧贴在标题后面（「翻译引擎与密钥 ›」缩在半边），看着像没对齐。 */
+    return '<button class="set-row' + (value ? ' kv' : '') + '" data-s="' + key + '">' +
       '<span class="ico">' + window.icon(icon, 16) + '</span>' +
       '<span class="k">' + U.esc(label) + '</span>' +
       (value ? '<span class="v" title="' + U.esc(value) + '">' + U.esc(value) + '</span>' : '') +
