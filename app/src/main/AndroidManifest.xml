@@ -54,22 +54,34 @@
         <activity
             android:name=".MainActivity"
             android:exported="true"
-            android:resizeableActivity="false"
+            android:resizeableActivity="true"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard|navigation|uiMode|density|fontScale"
             android:launchMode="singleTask"
             android:windowSoftInputMode="adjustPan|stateHidden"
             android:screenOrientation="unspecified">
             <!--
-              只做手机端：resizeableActivity=false 明确不参与分屏 / 自由窗口 /
-              折叠屏左右双栏，界面不再为宽屏留第二套布局（横屏仍跟随旋转）。
-              Android 16 起系统对「大屏」会忽略这条，但那套设备本来就不支持。
+              支持系统小窗 / 分屏 / 折叠屏多窗口：resizeableActivity=true。
 
-              configChanges 已声明全部尺寸相关变化，转屏不重建 Activity，
-              WebView 状态（登录态、翻译开关、滚动位置）零丢失。
+              以前这里是 false（只做手机端、不给宽屏留第二套布局）。改回 true
+              不是为了做平板双栏 —— 布局仍是单列，只是为了能被系统摆进
+              悬浮小窗、上下分屏里。窗口被压矮时由 CSS 的「矮屏紧凑档」
+              （@media (max-height: 520px)）收顶栏和底栏，见 app.css。
+
+              <layout> 是自由窗口的初始尺寸与下限：不写的话某些 ROM 会按
+              整屏比例给一个又高又窄的初始窗，小窗里几乎没法用。
+
+              configChanges 已声明全部尺寸相关变化：小窗拖拽改变大小、转屏、
+              进出分屏都**不重建 Activity**，WebView 状态（登录态、翻译开关、
+              滚动位置、正在展开的日志）零丢失。
               windowSoftInputMode 保持 adjustPan：前端弹层用 visualViewport 变量
               （CSS 里的 vvh）自己扣键盘高度，页面本身不 resize，
               改 adjustResize 会双重扣减。
             -->
+            <layout
+                android:defaultWidth="360dp"
+                android:defaultHeight="640dp"
+                android:minWidth="260dp"
+                android:minHeight="320dp" />
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -130,9 +142,18 @@
         <activity
             android:name=".WebViewActivity"
             android:exported="false"
-            android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|density|fontScale"
+            android:resizeableActivity="true"
+            android:configChanges="orientation|screenSize|smallestScreenSize|keyboardHidden|screenLayout|density|fontScale"
             android:windowSoftInputMode="adjustResize|stateHidden"
-            android:label="@string/app_name" />
+            android:label="@string/app_name">
+            <!-- 内置浏览器一样能进小窗：加 smallestScreenSize，拖拽改变窗口大小时
+                 不重建 Activity，网页不会重新加载、登录态与滚动位置不受影响。 -->
+            <layout
+                android:defaultWidth="360dp"
+                android:defaultHeight="640dp"
+                android:minWidth="240dp"
+                android:minHeight="280dp" />
+        </activity>
 
         <!--
           从构建产物 ZIP 里解压出的 APK 存在私有目录，

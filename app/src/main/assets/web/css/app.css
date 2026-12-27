@@ -2403,12 +2403,25 @@ html[data-glass-support="0"] .btn:not(.primary) {
   .card, .set-group, .list { margin-left: 20px; margin-right: 20px; }
 }
 
-/* 7. 手机横屏：竖向空间一下子少了近一半，顶栏/底栏必须跟着收，
-   否则一屏只放得下三行内容。 */
-@media (orientation: landscape) and (max-height: 520px) {
-  :root { --appbar-h: 44px; --tabbar-h: 52px; --tabbar-lift: 8px; }
+/* 7. 矮屏紧凑档：手机横屏、系统小窗（悬浮窗）、上下分屏都会把竖向空间
+   切掉近一半。这里按**高度**判定，不绑 orientation —— 小窗大多是竖着的
+   （比如 360×420），只写 landscape 的话一进小窗顶栏底栏还原样占着，
+   一屏只放得下两行内容。
+   收货三条：顶栏 52→44、底栏胶囊 64→52、左右留白 16→10。 */
+@media (max-height: 520px) {
+  :root { --appbar-h: 44px; --tabbar-h: 52px; --tabbar-lift: 8px; --tabbar-gutter: 10px; }
   .appbar-title { font-size: 16px; }
   #view { padding-bottom: calc(var(--tabbar-h) + var(--nav-lift) + var(--nav-bottom) + 4px); }
+  /* 胶囊矮了，图标与标签的间距跟着收，否则 22px 图标 + 10px 字贴不下 */
+  #tabbar .tab { gap: 1px; }
+  #tabbar .tab-ico, #tabbar .tab-ico svg { width: 20px; height: 20px; }
+}
+
+/* 7b. 极矮（小窗被拖到只剩三四百像素高）：底栏只留图标，标签收起来，
+   把最后那点高度留给内容。 */
+@media (max-height: 380px) {
+  #tabbar .tab-label { display: none; }
+  #tabbar .tab { gap: 0; }
 }
 
 /* ============================================================

@@ -2330,9 +2330,20 @@
     App.applySurfaceT();   // 全局透明度：首帧前把浓度钉在根节点，否则会先实一下再变
     App.applyCodeFont();   // 代码字号：首帧前把变量钉在根节点
     App.applyBackground(); // 自定义背景图：读 IndexedDB 是异步的，先发出去，图到了再铺
-    // 旋转屏幕 / 手势导航切换都会改变安全区，跟着重算
-    window.addEventListener('resize', function () { App.applySafeInsets(); });
-    window.addEventListener('orientationchange', function () { App.applySafeInsets(); });
+    /* 旋转屏幕 / 手势导航切换 / **系统小窗拖拽改变窗口大小**都会改变安全区，
+       跟着重算。底栏那枚胶囊指示器是按像素宽度算的，窗口一变就得重摆 ——
+       以前只在切页时摆，小窗里拉一下指示器就停在旧位置。 */
+    var rzTimer = 0;
+    function onWinResize() {
+      App.applySafeInsets();
+      if (rzTimer) clearTimeout(rzTimer);
+      rzTimer = setTimeout(function () {
+        rzTimer = 0;
+        try { App.paintTabIndicator(); } catch (e) {}
+      }, 120);
+    }
+    window.addEventListener('resize', onWinResize);
+    window.addEventListener('orientationchange', onWinResize);
     /* 系统主题变化的监听。媒体查询这条只在浏览器/支持的 WebView 上有效，
        所以另外挂在 AppOnResume 上（见下）—— 从系统设置改完主题切回 App 时，
        Activity 会 resume，那时再对一次系统的权威值，保证跟随系统不跑偏。 */
