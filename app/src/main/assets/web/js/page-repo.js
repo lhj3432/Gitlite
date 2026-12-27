@@ -2328,15 +2328,22 @@
        见 css 里 .code-view 的说明 —— 原来是 .code-lines 自己刷一层
        --code-surface，比卡片亮一档、又没有折射，于是「渲染」和「源码」
        一按就换了个色号，整页里就它一块面跟别处不一样。 */
+    var toolsHtml = chip + '<button class="fb-tgl" id="wraptgl"></button>';
+    /* 没有现成横条（非 Markdown 的文件：json / yml / java …）时，自己也起一条
+       .file-bar，和 md 那页长得一模一样 —— 以前这里是嵌在 .card 里面的
+       .code-tools：卡片已经有 --surface 了，条上又刷一层同样的 --surface，
+       于是这一条比上下都亮一档，深浅主题下都是「与全局不一致」的那块。
+       现在条在卡片外面、直接贴画布，材质与 .file-bar 同源，
+       json 和 md 两页的顶条终于是同一块颜色。 */
     host.innerHTML =
+      (bar ? '' : '<div class="file-bar"><span class="code-tools in-bar">' + toolsHtml + '</span></div>') +
       '<div class="card flat code-view' + (wrap ? ' wrap' : '') + '" id="codeview">' +
-        (bar ? '' : '<div class="code-tools">' + chip + '<button class="fb-tgl" id="wraptgl"></button></div>') +
         '<div class="code-lines" style="font-size:var(--code-font, ' + size + 'px);' + U.lnCols(totalLines) + '">' + codeRowsHtml(lines, true, totalLines) + '</div>' +
       '</div>';
     if (bar) {
       var tools = document.createElement('span');
       tools.className = 'code-tools in-bar';
-      tools.innerHTML = chip + '<button class="fb-tgl" id="wraptgl"></button>';
+      tools.innerHTML = toolsHtml;
       bar.appendChild(tools);
     }
     var tgl = UI.$('#wraptgl', bar || host);
