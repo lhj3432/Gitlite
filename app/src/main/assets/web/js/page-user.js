@@ -74,6 +74,21 @@
     return (u.public_gists || 0) + (u.private_gists || 0);
   }
 
+  /**
+   * 资料卡「长什么样」的签名。
+   *
+   * <p>只收卡面上真正会画出来的字段：名字、头像、ID、粉丝/关注、仓库、Gist、
+   * 简介、注册时间。缓存的 {@code Session.user} 与 {@code /user} 回来的那份
+   * 常常只差在 {@code updated_at}、{@code plan}、各项 url 这种卡面不显示的字段上，
+   * 若一律重画，用户看到的就是「数字闪了一下」。
+   */
+  function cardSig(u) {
+    if (!u) return '';
+    return [u.login, u.name || '', u.avatar_url || '', u.id || '',
+      u.followers || 0, u.following || 0, repoCount(u), gistCount(u),
+      u.bio || '', u.created_at || ''].join('|');
+  }
+
   /** 用户名 + 右边一个「复制主页地址」小按钮 */
   function nameCell(u, label) {
     var url = homeUrl(u);
@@ -2097,13 +2112,13 @@
         '<div class="stat-grid">' +
         '<a class="c1" href="#/' + U.esc(u.login) + '?tab=followers"><span>' + L('stats.followers') + '</span><b>' + U.num(u.followers) + '</b></a>' +
         '<a class="c2" href="#/' + U.esc(u.login) + '?tab=following"><span>' + L('stats.following') + '</span><b>' + U.num(u.following) + '</b></a>' +
-        '<span class="c1"><span>' + window.I18n.t('被 Fork') + '</span><b id="gotforks">—</b></span>' +
-        '<a class="c2" href="#/' + U.esc(u.login) + '?tab=stars"><span>Star</span><b id="starcount">—</b></a>' +
+        '<span class="c1"><span>' + window.I18n.t('被 Fork') + '</span><b id="gotforks">' + memoNum(STAT_MEMO, u.login, 'forks') + '</b></span>' +
+        '<a class="c2" href="#/' + U.esc(u.login) + '?tab=stars"><span>Star</span><b id="starcount">' + memoNum(STAR_MEMO, u.login, null) + '</b></a>' +
         '<a class="c1" href="#/' + U.esc(u.login) + '?tab=repos"><span>' + L('stats.repos') + '</span><b>' + U.num(repoCount(u)) + '</b></a>' +
         '<a class="c2" href="#/gists"><span>Gist</span><b>' + U.num(gistCount(u)) + '</b></a>' +
         /* 收到 Star 不上两列：这一行独占整行、居中。它是「别人给了多少」，
            跟仓库/关注这种「我有多少」不是一类，单开一行也顺带把七项凑整齐 */
-        '<span class="full"><span>' + window.I18n.t('收到 Star') + '</span><b id="gotstars">—</b></span>' +
+        '<span class="full"><span>' + window.I18n.t('收到 Star') + '</span><b id="gotstars">' + memoNum(STAT_MEMO, u.login, 'stars') + '</b></span>' +
         '</div>' +
         '</div>' +
         (u.bio ? '<div class="profile-bio">' + U.esc(u.bio) + '</div>' : '') +
@@ -2174,11 +2189,13 @@
             '<span class="k">' + L('settings.login') + '</span></button></div>' +
             '<div class="set-note">' + L('settings.note.login') + '</div>');
         // data-go 由 app.js 全局委托处理
-        starCount(u.login).then(function (n) {
+        /* 回填走带记忆的版本：60 秒内已经拿到的数直接同步上来（Promise 立即
+           resolve），不会把刚画好的「—」再闪一次，也不会为同一人重复发请求。 */
+        starCountOf(u.login).then(function (n) {
           var el = UI.$('#starcount', host);
           if (el) el.textContent = n === null ? '—' : U.num(n);
         });
-        repoStarsForks(u.login).then(function (t) {
+        starsForksOf(u.login).then(function (t) {
           var a = UI.$('#gotstars', host), b = UI.$('#gotforks', host);
           if (a) a.textContent = t ? U.num(t.stars) : '—';
           if (b) b.textContent = t ? U.num(t.forks) : '—';
@@ -2247,8 +2264,14 @@
         if (epoch !== window.Router.viewEpoch) return;
         var u = r && r.data;
         if (u && typeof u === 'object') {
+          /* 缓存里那份和刚拿到的是同一个人、同一组数（误差只在会变的字段），
+             就**不要再画一遍**：这一遍会把整张卡 innerHTML 重写，右侧统计
+             先回到「—」再被异步回填，看上去就是「数字闪了一下 / 多刷新了一次」。
+             用签名比对，一致就什么都不做。 */
+          var sig = cardSig(u);
+          var same = me && cardSig(me) === sig;
           window.Session.user = u;
-          paint(u);
+          if (!same) paint(u);
         } else if (!me) {
           host.innerHTML = UI.errorBox(new Error(window.I18n.t('用户信息读取失败')));
         }
@@ -2258,6 +2281,72 @@
       });
     }
   };
+
+  /**
+   * 「收到 Star / 被 Fork」与「Star」这两类数字的短期记忆。
+   *
+   * <p>为什么要记：这两个数都要跑网络（Star 一条 GraphQL，收到 Star/被 Fork
+   * 最多五页）。以前每次 {@code paint()} 都会先把它们写成「—」再去拉，
+   * 页面只要重画一次，用户就看到「数字 → — → 数字」闪一回。
+   * 现在画的时候先查这张表，60 秒内拿到的直接上屏，不再回「—」。
+   *
+   * <p>为什么要有 TTL：新建/删除仓库、别人点了 Star 之后数字本来会变，
+   * 一直记着就成了假数。60 秒足够挡掉「同一页被重画」这种秒级抖动，
+   * 又不至于让人开一天 App 都看不到新数。
+   */
+  var STAT_MEMO = {};    // login -> { v: {stars,forks}|null, t: ms }
+  var STAT_PEND = {};    // login -> Promise（同一人只拉一次）
+  var STAR_MEMO = {};    // login -> { v: number, t: ms }
+  var STAR_PEND = {};
+  var STAT_TTL = 60000;
+
+  function memoGet(bag, login) {
+    var e = bag[login];
+    return e && (Date.now() - e.t) < STAT_TTL ? e : null;
+  }
+
+  /** 画卡时先按记忆里的数上屏，没有才留「—」等异步回填 */
+  function memoNum(bag, login, key) {
+    var hit = memoGet(bag, login);
+    if (!hit || hit.v === null || hit.v === undefined) return '—';
+    if (key === null) return U.num(hit.v);
+    var n = hit.v[key];
+    return (typeof n === 'number') ? U.num(n) : '—';
+  }
+
+  /** 收到的 Star / 被 Fork（带 60 秒记忆与并发去重） */
+  function starsForksOf(login) {
+    var hit = memoGet(STAT_MEMO, login);
+    if (hit) return Promise.resolve(hit.v);
+    if (STAT_PEND[login]) return STAT_PEND[login];
+    var p = repoStarsForks(login).then(function (t) {
+      delete STAT_PEND[login];
+      if (t) STAT_MEMO[login] = { v: t, t: Date.now() };
+      return t;
+    }, function () {
+      delete STAT_PEND[login];
+      return null;
+    });
+    STAT_PEND[login] = p;
+    return p;
+  }
+
+  /** Star 总数（同上） */
+  function starCountOf(login) {
+    var hit = memoGet(STAR_MEMO, login);
+    if (hit) return Promise.resolve(hit.v);
+    if (STAR_PEND[login]) return STAR_PEND[login];
+    var p = starCount(login).then(function (n) {
+      delete STAR_PEND[login];
+      if (n !== null && n !== undefined) STAR_MEMO[login] = { v: n, t: Date.now() };
+      return n;
+    }, function () {
+      delete STAR_PEND[login];
+      return null;
+    });
+    STAR_PEND[login] = p;
+    return p;
+  }
 
   /**
    * 「我的」资料卡上「收到 Star / 被 Fork」的数字：把自己名下每个仓库的
