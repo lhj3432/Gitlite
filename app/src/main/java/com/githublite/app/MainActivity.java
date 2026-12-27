@@ -3,10 +3,14 @@ package com.githublite.app;
 import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.content.Context;
+import android.app.PictureInPictureParams;
 import android.content.Intent;
+import android.content.res.Configuration;
 import android.graphics.Color;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
+import android.util.Rational;
 import android.window.OnBackInvokedDispatcher;
 import android.util.Log;
 import android.view.View;
@@ -136,6 +140,7 @@ public class MainActivity extends Activity {
         }
 
         attachWebView();
+        applyPipParams();
 
         if (savedInstanceState != null) {
             webView.restoreState(savedInstanceState);
@@ -164,6 +169,51 @@ public class MainActivity extends Activity {
             applyExternalUrl();
         }
 
+    }
+
+    /* 画中画 / 厂商小窗。
+     *
+     * 为什么声明：本应用的「小窗」支持在清单上是 resizeableActivity=true，
+     * 但部分 ROM 的侧边栏还会额外看 PiP 能力标志，没有就不给摆小窗（提示
+     * 「该应用不支持」）。这里把 PiP 参数声明出来，等于给系统多一条可用的
+     * 悬浮入口。**不自动入窗**（autoEnterEnabled=false）—— 用户按 Home 想
+     * 回桌面的时候，不该被塞进一个浮窗里。
+     *
+     * 进窗后的样子：PiP 里没有状态栏也没有导航栏，安全区自然是 0；顶栏底栏
+     * 在那么小的窗口里只会把内容挤没，由 onPictureInPictureModeChanged
+     * 通知前端收起来（App.setPip）。 */
+    private void applyPipParams() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return;
+        try {
+            PictureInPictureParams.Builder b = new PictureInPictureParams.Builder();
+            /* 竖屏手机的比例，系统只在 1:2.39 ~ 2.39:1 之间认，9:16 一定合法 */
+            b.setAspectRatio(new Rational(9, 16));
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                b.setAutoEnterEnabled(false);
+                b.setSeamlessResizeEnabled(true);
+            }
+            setPictureInPictureParams(b.build());
+        } catch (Throwable ignored) { }
+    }
+
+    @Override
+    public void onPictureInPictureModeChanged(boolean isIn, Configuration config) {
+        super.onPictureInPictureModeChanged(isIn, config);
+        notifyPip(isIn);
+    }
+
+    private void notifyPip(final boolean on) {
+        try {
+            if (webView == null) return;
+            webView.post(new Runnable() {
+                @Override public void run() {
+                    try {
+                        webView.evaluateJavascript("(function(){try{if(window.App&&App.setPip)App.setPip("
+                                + (on ? "true" : "false") + ");}catch(e){}})()", null);
+                    } catch (Throwable ignored) { }
+                }
+            });
+        } catch (Throwable ignored) { }
     }
 
     /**

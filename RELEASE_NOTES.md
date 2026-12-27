@@ -1,3 +1,56 @@
+# GitLite v1.3.49（把「系统小窗被拒」的所有清单信号补齐）
+
+> 1.3.48 只把 `resizeableActivity` 改成 true，部分 ROM 的侧边栏仍然灰着并提示
+> 「该应用不支持」。这一版按厂商文档（荣耀《多窗口开发者适配指导》、OPPO 分屏
+> 适配说明）把清单里所有「我能浮起来」的信号都补齐，并顺手实现了画中画。
+> 版本 1.3.49 / 1003049。
+
+## 一、清单：三处补齐
+
+| 位置 | 1.3.48 | 1.3.49 |
+| --- | --- | --- |
+| `<application>` | 无该属性 | **`android:resizeableActivity="true"`**（厂商文档示例是 application + activity 两处都写） |
+| `MainActivity` | `resizeableActivity="true"` | 再补 **`android:supportsPictureInPicture="true"`** |
+| `MainActivity` | `android:screenOrientation="unspecified"` | **删掉** —— 那是默认值，写出来反而会让个别 ROM 的清单扫描把本页当成“锁了方向”而拒绝小窗 |
+
+不少厂商的侧边栏判定不只看 AOSP 的 `ActivityInfo.resizeMode`，还会额外读
+PiP 能力标志；声明 PiP 等于多递一张「我可以被摆成小窗」的凭证。
+
+## 二、画中画：只在被叫起来时才进
+
+- `MainActivity.applyPipParams()`：`9:16` 比例、`seamlessResize` 开、
+  **`autoEnterEnabled = false`** —— 用户按 Home 想回桌面时，不该被塞进浮窗。
+- 真正进窗后 `onPictureInPictureModeChanged` 通知前端 `App.setPip(true)`：
+  CSS 把顶栏与底栏整体收起（`html.pip #appbar, html.pip #tabbar {display:none}`）、
+  正文上下留白清零；退出时原样还回来。
+- PiP 里没有状态栏也没有导航栏，`probeSystemBar()` 取到的 inset 自然是 0，
+  不会多留一条顶距。
+
+## 三、验证
+
+| 检查 | 结果 |
+| --- | --- |
+| 包内清单 | application `resizeableActivity=true`；MainActivity `resizeableActivity=true` + `supportsPictureInPicture=true`；WebViewActivity `resizeableActivity=true`；`screenOrientation` 已无 |
+| `App.setPip(true)` | `html.pip` 挂上，`#appbar` / `#tabbar` 均 `display:none`，`#view` padding 上下 0 |
+| `App.setPip(false)` | 类名清除，两栏回到 `block` / `flex` |
+| 截图 | 360×420、PiP 态下正文铺满，无顶栏底栏 |
+| 其余 | 前端 37 文件核对 0 问题；签名证书与历版一致 |
+
+**如果侧边栏还是灰的**：ROM 会按包名缓存“这个小窗支不支持”，覆盖安装不一定刷新。
+先卸载再装一次（或重启手机）再试；仍不行的话，开发者选项里临时打开「强制将活动
+设为可调整大小」——能进就说明是系统的云控白名单，不是清单声明的问题。
+
+## 四、包信息
+
+| 项 | 值 |
+| --- | --- |
+| 版本 | 1.3.49 / `versionCode 1003049` |
+| APK | 991 718 字节 |
+| SHA-256 | `d6a95ae69fe280a6d929ba56635385990deed8ed469f06806e9f2be09a9781a4` |
+| 前端核对 | 37 个文件，0 个有问题 |
+| 源码指纹 | `f1ef90963d03ce9137d7d2fdbe7fca69edc1efc3d3d4a7c481a78ccd6e6a0f2f` |
+| 签名 | 未变（`d824a1d4…1dd88`） |
+
 # GitLite v1.3.48（支持系统小窗 / 分屏：窗口压矮了也不塌）
 
 > 以前这个 App 只能整屏独占 —— `resizeableActivity="false"`，系统的小窗、分屏、

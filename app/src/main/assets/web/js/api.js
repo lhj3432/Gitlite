@@ -1860,7 +1860,7 @@
      * 拿输出的哈希对「设置 → 关于 → 源码指纹」里显示的那串，
      * 一致就说明手上的包确实来自这份源码。
      */
-    SRC_SHA256: '3e23dd4078d1b9c203c89d59fc780a4fff7ba1428e187767f5261b57183ecd3f'
+    SRC_SHA256: 'f1ef90963d03ce9137d7d2fdbe7fca69edc1efc3d3d4a7c481a78ccd6e6a0f2f'
   };
 
   window.API = API;

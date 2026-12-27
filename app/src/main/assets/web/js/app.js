@@ -1533,6 +1533,15 @@
       return bar && bar.clientWidth > 0 ? (bar.clientWidth - 8) / n : 0;
     },
 
+    /* 画中画（系统给的迷你小窗）：MainActivity 在进/出 PiP 时调过来。
+       那么小的窗口里顶栏底栏只会把内容挤没，这里挂一个 html.pip 让 CSS
+       把两栏收起（见 app.css 7c 段），安全区与指示器跟着重算。 */
+    setPip: function (on) {
+      var root = document.documentElement;
+      if (on) root.classList.add('pip'); else root.classList.remove('pip');
+      try { App.applySafeInsets(); } catch (e) {}
+      try { App.paintTabIndicator(); } catch (e) {}
+    },
     paintTabIndicator: function () {
       var bar = document.getElementById('tabbar');
       var ind = document.getElementById('tab-ind');

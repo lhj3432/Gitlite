@@ -2424,6 +2424,12 @@ html[data-glass-support="0"] .btn:not(.primary) {
   #tabbar .tab { gap: 0; }
 }
 
+/* 7c. 画中画（PiP）：那是系统给的迷你窗，竖向只有两三百像素，顶栏和底栏
+   占掉一半就什么都不剩了。MainActivity 进出 PiP 时调 App.setPip()，
+   这里把两栏整体收起，正文铺满整块。 */
+html.pip #appbar, html.pip #tabbar { display: none !important; }
+html.pip #view { padding-top: 0 !important; padding-bottom: 0 !important; }
+
 /* ============================================================
    分支 / 标签切换（代码页与文件页共用）
    ------------------------------------------------------------

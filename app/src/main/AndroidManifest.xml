@@ -49,7 +49,8 @@
         android:supportsRtl="true"
         android:hardwareAccelerated="true"
         android:theme="@style/AppTheme"
-        android:usesCleartextTraffic="false">
+        android:usesCleartextTraffic="false"
+        android:resizeableActivity="true">
 
         <activity
             android:name=".MainActivity"
@@ -58,7 +59,7 @@
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard|navigation|uiMode|density|fontScale"
             android:launchMode="singleTask"
             android:windowSoftInputMode="adjustPan|stateHidden"
-            android:screenOrientation="unspecified">
+            android:supportsPictureInPicture="true">
             <!--
               支持系统小窗 / 分屏 / 折叠屏多窗口：resizeableActivity=true。
 
@@ -76,6 +77,15 @@
               windowSoftInputMode 保持 adjustPan：前端弹层用 visualViewport 变量
               （CSS 里的 vvh）自己扣键盘高度，页面本身不 resize，
               改 adjustResize 会双重扣减。
+
+              supportsPictureInPicture：厂商 ROM 的「小窗 / 悬浮窗」入口除了看
+              resizeableActivity，还会看这枚 PiP 能力标志（有的实现直接把
+              「小窗」判给声明了 PiP 的应用）。这里声明出来，自己不做自动入窗
+              （setAutoEnterEnabled=false），进 PiP 时由 JS 收起顶栏底栏。
+
+              原来这里还有一行 android:screenOrientation="unspecified"——那是默认值，
+              写出来反而会让个别 ROM 的清单扫描把本页当成「锁了方向」而拒绝小窗，
+              已删。
             -->
             <layout
                 android:defaultWidth="360dp"
