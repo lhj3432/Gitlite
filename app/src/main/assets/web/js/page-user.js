@@ -2954,9 +2954,14 @@
     } catch (e) { return ''; }
   }
 
-  /* 设置页那一行的副标题：现在只剩「固定顺序起步 + 共几条」。
+  /* 设置页那一行的副标题：一共几条通道 + 现在的选道方式。
      手动指定通道的功能已经移除（见 app.js 的 openChannelPicker 注释），
-     所以这里不再读 getChannel —— 那套偏好连存档都删了。 */
+     所以这里不再读 getChannel —— 那套偏好连存档都删了，
+     写在这里的「自动切换」就是实情，不是省略。
+
+     一句话说完（「共 5 条通道，自动切换」）：这一行只有一行的位置，
+     拆成「直连优先，慢了换道 · 共 5 条」那种两截说法，前半截是解释、
+     后半截才是数，读的人得自己拼 —— 先把数放前面，结论跟在后面。 */
   function chChannelText() {
     try {
       var NB = window.NativeBridge;
@@ -2964,7 +2969,7 @@
       var list = [];
       try { list = JSON.parse(NB.channelsJson() || '[]') || []; } catch (e) {
      }
-      return window.I18n.t('直连优先，慢了换道') + window.I18n.t('· 共 {0} 条').replace('{0}', list.length);
+      return window.I18n.t('共 {0} 条通道，自动切换').replace('{0}', list.length);
     } catch (e) { return ''; }
   }
 
