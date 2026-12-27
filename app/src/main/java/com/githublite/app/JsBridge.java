@@ -2749,16 +2749,24 @@ public class JsBridge {
         final String dlCategory = safeCategory(category);
 
         /*
-          单文件（仓库里的 yml / md / 源码）直接抓，别送进 DownloadManager。
-          那条通道是给大文件（Release 附件、源码包）准备的，中间要绕第三方
-          加速镜像 —— 那些镜像是免费的第三方服务，随时限流或关停。一个小文件
-          绕这一圈，慢和失败都出在代理那头，用户换自己的网络当然没用。
-          而 raw.githubusercontent.com 正是 App 自己读 README、代码用的域名，
-          同一套原生栈本来就是通的。
-          大文件（Release 附件 / 源码包）不在这里拦，照旧走镜像换道。
+          单文件（仓库里的 yml / md / 源码）不走系统 DownloadManager —— 那条
+          通道是给大文件准备的，绕第三方镜像，小文件绕这一圈不值。
+
+          ⚠️ 但「不走 DownloadManager」不等于「只能直连一条路」。1.3.75 及以前
+          这里直接跳 startDirectFileFetch：一次请求，失败就结束，下载列表里
+          连「更换通道」都没有（那条按钮只看候选条数）。用户看到的就是
+          「下载仓库源码文件失败，而且只进行直连、没有换道」。
+
+          现在改成：先凑候选表（公开库 = 直连 + 各加速镜像；私有库 = 先把
+          官方 contents 接口给的 download_url 解出来，那条地址自带临时令牌、
+          能匿名走镜像），凑出两条以上就走带换道的流式下载；真的只有一条路
+          才退回单请求直取。
         */
         if (isRawFileUrl(url) && expectedBytes <= DIRECT_FETCH_MAX_BYTES) {
-            startDirectFileFetch(url, name, headersJson, dlCategory);
+            pool.execute(() -> {
+                if (fileStreamAttempt(url, name, headersJson, dlCategory)) return;
+                startDirectFileFetch(url, name, headersJson, dlCategory);
+            });
             return;
         }
 
@@ -4427,12 +4435,122 @@ public class JsBridge {
     private boolean tryAssetStream(String url, String name, String headersJson,
                                    String category, boolean autoInstall) {
         if (!isGithubAssetUrl(url)) return false;
+        return streamDownload(url, name, headersJson, category, autoInstall,
+                new java.util.ArrayList<>(candidateUrls(url, DownloadChannels.isMirrorable(url))));
+    }
+
+    /**
+     * 仓库里的单个文件：凑候选表，凑得到两条以上就走带换道的流式下载。
+     *
+     * <p>为什么单独一份候选表：公有库的 raw 地址各镜像都能代理，直接套
+     * {@code candidates()} 就行；私有库的地址是 {@code api.github.com/…/contents/…}，
+     * 那个主机不在镜像白名单里（也不该在 —— 镜像没有用户的令牌）。但 GitHub
+     * 在 contents 响应里会给出 {@code download_url}：形如
+     * {@code raw.githubusercontent.com/…/文件?token=XXXX}，令牌写在查询串里、
+     * 匿名就能取，镜像也代理得动。所以先把这条解出来放到第一位，
+     * 镜像跟在它后面，需要真令牌的 API 地址压到最后一位。
+     *
+     * @return true 表示这条路已经走完（成功、失败、取消都在这里给提示）；
+     *         false 表示只剩一条直连可走，交给单请求直取
+     */
+    private boolean fileStreamAttempt(String url, String name, String headersJson, String category) {
+        final java.util.List<String> cands = fileCandidates(url, headersJson);
+        if (cands.size() < 2) return false;
+        boolean ok = streamDownload(url, name, headersJson, category, false, cands);
+        if (!ok) {
+            /* 所有候选都试过还是没拿到：这里必须自己说一句，不能把球踢给
+               DownloadManager —— 那条路对小文件同样只有直连，用户等来的
+               只有「点了没反应」。 */
+            toast("下载失败：" + name + "（" + cands.size() + " 条通道都试过了）");
+        }
+        return true;
+    }
+
+    /** 单个文件的候选通道表（第一条先走，失败的按顺序换） */
+    private static java.util.List<String> fileCandidates(String url, String headersJson) {
+        java.util.List<String> out = new java.util.ArrayList<>();
+        String host = DownloadChannels.hostOf(url);
+        if ("api.github.com".equals(host) && DownloadChannels.hasAuthHeader(headersJson)) {
+            String anon = resolveAnonymousRawUrl(url, headersJson);
+            if (anon != null && !anon.isEmpty()) {
+                out.add(anon);
+                for (DownloadChannels.Ch c : DownloadChannels.list()) {
+                    if (c.prefix != null && !c.prefix.isEmpty()) out.add(c.prefix + anon);
+                }
+                out.add(url);             /* 最后才是要令牌的官方接口 */
+                return out;
+            }
+            return out;                   /* 解不出来就交给直取，至少还能带着令牌试一次 */
+        }
+        out.add(url);
+        if (DownloadChannels.isMirrorable(url)) {
+            for (DownloadChannels.Ch c : DownloadChannels.list()) {
+                if (c.prefix != null && !c.prefix.isEmpty()) out.add(c.prefix + url);
+            }
+        }
+        return out;
+    }
+
+    /**
+     * 把私有仓库文件的 {@code download_url}（自带临时令牌、可匿名取）解出来。
+     *
+     * <p>只取几百字节的 JSON，不拉文件本体；所有失败路径都返回 null，
+     * 调用方退回原来的「带令牌直连 API」，行为不会比以前更差。
+     * 注意要另带 {@code Accept: application/vnd.github+json} —— 入队的
+     * 请求头里写的是 {@code vnd.github.raw}，那个会直接吐文件字节，解析不了。
+     */
+    private static String resolveAnonymousRawUrl(String url, String headersJson) {
+        java.net.HttpURLConnection c = null;
+        try {
+            java.util.Map<String, String> h = new java.util.HashMap<>();
+            try {
+                if (headersJson != null && !headersJson.isEmpty()) {
+                    org.json.JSONObject j = new org.json.JSONObject(headersJson);
+                    java.util.Iterator<String> it = j.keys();
+                    while (it.hasNext()) {
+                        String k = it.next();
+                        String v = j.optString(k, "");
+                        if (!v.isEmpty()) h.put(k, v);
+                    }
+                }
+            } catch (Throwable ignored) { }
+            h.put("Accept", "application/vnd.github+json");
+            c = (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
+            c.setConnectTimeout(4000);
+            c.setReadTimeout(6000);
+            c.setInstanceFollowRedirects(false);
+            for (java.util.Map.Entry<String, String> e : h.entrySet()) {
+                c.setRequestProperty(e.getKey(), e.getValue());
+            }
+            int code = c.getResponseCode();
+            if (code < 200 || code >= 300) return null;
+            java.io.InputStream in = c.getInputStream();
+            java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+            byte[] buf = new byte[4096];
+            int n;
+            int guard = 0;
+            while ((n = in.read(buf)) > 0 && guard++ < 256) bo.write(buf, 0, n);
+            try { in.close(); } catch (Throwable ignored) { }
+            org.json.JSONObject o = new org.json.JSONObject(bo.toString("UTF-8"));
+            String dl = o.optString("download_url", "");
+            return dl == null || dl.isEmpty() ? null : dl;
+        } catch (Throwable t) {
+            return null;
+        } finally {
+            if (c != null) { try { c.disconnect(); } catch (Throwable ignored) { } }
+        }
+    }
+
+    /**
+     * 真正干活的那一层：候选表已经在手，逐条试、支持手动换道。
+     */
+    private boolean streamDownload(String url, String name, String headersJson,
+                                   String category, boolean autoInstall,
+                                   java.util.List<String> cands) {
         /* 先给一句原生 Toast：万一网页那边没弹出来（页面被重刷、WebView 的
            JS 出了异常），用户至少知道「点了有用、正在下」，而不是面对一个
            毫无反应的按钮。 */
         toast("开始下载：" + name);
-        final java.util.List<String> cands =
-                new java.util.ArrayList<>(candidateUrls(url, DownloadChannels.isMirrorable(url)));
         File tmp = new File(stageDir(),
                 "asset-" + System.currentTimeMillis() + "-" + safeName(name));
         /* 登记成「进行中」任务：下载管理页靠它显示进度条和取消按钮。
