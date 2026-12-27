@@ -2417,8 +2417,10 @@ public class JsBridge {
         pool.execute(() -> {
             boolean ok = streamDownload(primary, name, headersJson, null, false, cands, hs);
             if (!ok) {
-                toast("下载失败：" + name + "（" + cands.size() + " 条通道都试过了"
-                        + (lastStreamFailReason.isEmpty() ? "" : "，" + lastStreamFailReason) + "）");
+                /* 不再用 Toast：Android 12 起系统把应用 Toast 掐到两行、多出部分
+                   直接省略，而这里恰恰是「每条通道为什么不行」的长流水，用 Toast
+                   等于白记。改成可滚动的详情弹窗。 */
+                showFailDetail("下载失败：" + name, failDetailBody(cands.size()));
             }
         });
     }
@@ -4622,8 +4624,7 @@ public class JsBridge {
             /* 所有候选都试过还是没拿到：这里必须自己说一句，不能把球踢给
                DownloadManager —— 那条路对小文件同样只有直连，用户等来的
                只有「点了没反应」。 */
-            toast("下载失败：" + name + "（" + cands.size() + " 条通道都试过了"
-                    + (lastStreamFailReason.isEmpty() ? "" : "，" + lastStreamFailReason) + "）");
+            showFailDetail("下载失败：" + name, failDetailBody(cands.size()));
         }
         return true;
     }
@@ -7047,14 +7048,73 @@ public class JsBridge {
         if (trace == null) return;
         String ch = DownloadChannels.channelName(cand);
         String w = (why == null || why.isEmpty()) ? "失败" : why;
-        if (trace.length() > 0) trace.append("；");
-        trace.append(ch).append(":").append(w);
+        if (trace.length() > 0) trace.append("\n");   /* 一条一行：弹窗里按行读最省力 */
+        trace.append("· ").append(ch).append("：").append(w);
     }
 
-    /** 失败流水别太长：塞满一句话就够了，长了 Toast 也显示不下 */
+    /**
+     * 失败流水的兜底上限（防通道特别多时把弹窗灌爆）。
+     * 240 字那个上限是给 Toast 定的，现在详情走可滚动弹窗，放宽到 1200 字。
+     */
     private static String clipTrace(String s) {
         if (s == null) return "";
-        return s.length() <= 240 ? s : s.substring(0, 240) + "…";
+        return s.length() <= 1200 ? s : s.substring(0, 1200) + "…";
+    }
+
+    /** 失败详情正文：一句话结论 + 每条通道一行 + 一句怎么办 */
+    private String failDetailBody(int n) {
+        StringBuilder b = new StringBuilder();
+        b.append(n).append(" 条通道都试过了，每条的结果：\n");
+        b.append(lastStreamFailReason.isEmpty() ? "（没有拿到具体原因）" : lastStreamFailReason);
+        b.append("\n\n红色提示对应的情况：\n")
+         .append("· HTTP 401/403 → 令牌没配或已过期（官方接口这条最吃令牌）\n")
+         .append("· 连不上 / 超时 → raw.githubusercontent 或镜像本身被阻断\n")
+         .append("· HTTP 404 → 私有库用镜像必然 404，或分支/路径不对\n")
+         .append("· 落盘失败 → 存储空间不足或没给「所有文件」权限");
+        return b.toString();
+    }
+
+    /**
+     * 长文本详情弹窗。
+     *
+     * 为什么不用 Toast —— Android 12（API 31）起，系统对应用 Toast 做了两行截断，
+     * 超出的部分直接省略，正是「提示信息的面板太小、显示不全」的根因。
+     * 这里用系统 AlertDialog + ScrollView：能滚动、能选中、能一键复制。
+     */
+    private void showFailDetail(final String title, final String body) {
+        activity.runOnUiThread(() -> {
+            try {
+                float d = activity.getResources().getDisplayMetrics().density;
+                android.widget.TextView tv = new android.widget.TextView(activity);
+                tv.setText(body);
+                tv.setTextSize(13f);
+                tv.setTextIsSelectable(true);
+                int pad = Math.round(16 * d);
+                tv.setPadding(pad, pad, pad, pad);
+                android.widget.ScrollView sv = new android.widget.ScrollView(activity);
+                sv.addView(tv);
+                /* 限高，免得短屏上按钮被挤出屏幕 */
+                int maxH = Math.round(320 * d);
+                sv.setLayoutParams(new android.widget.FrameLayout.LayoutParams(
+                        android.widget.FrameLayout.LayoutParams.MATCH_PARENT, maxH));
+                new android.app.AlertDialog.Builder(activity)
+                        .setTitle(title)
+                        .setView(sv)
+                        .setPositiveButton("复制详情", (dd, w) -> copyToClipboard(title + "\n" + body))
+                        .setNegativeButton("知道了", null)
+                        .show();
+            } catch (Throwable t) {
+                toast(title + "（" + body.replace("\n", " ") + "）");
+            }
+        });
+    }
+
+    private void copyToClipboard(String text) {
+        try {
+            ClipboardManager cm = (ClipboardManager) activity.getSystemService(Context.CLIPBOARD_SERVICE);
+            if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("githublite", text));
+            toast("已复制到剪贴板");
+        } catch (Throwable ignored) { }
     }
 
     /**
