@@ -2318,8 +2318,12 @@
        工具按钮就挂进去，不再自己再起一行 —— 一屏顶上摞两条横线，
        每条都只有一枚小按钮，白白吃掉两三行代码的高度。 */
     var bar = barSel ? UI.$(barSel, box) : null;
+    /* card flat：源码这块面也走全应用的玻璃材质（底色 --surface、模糊、上下发丝线），
+       见 css 里 .code-view 的说明 —— 原来是 .code-lines 自己刷一层
+       --code-surface，比卡片亮一档、又没有折射，于是「渲染」和「源码」
+       一按就换了个色号，整页里就它一块面跟别处不一样。 */
     host.innerHTML =
-      '<div class="code-view' + (wrap ? ' wrap' : '') + '" id="codeview">' +
+      '<div class="card flat code-view' + (wrap ? ' wrap' : '') + '" id="codeview">' +
         (bar ? '' : '<div class="code-tools">' + chip + '<button class="btn sm" id="wraptgl"></button></div>') +
         '<div class="code-lines" style="font-size:var(--code-font, ' + size + 'px);' + U.lnCols(totalLines) + '">' + codeRowsHtml(lines, true, totalLines) + '</div>' +
       '</div>';
