@@ -1653,6 +1653,61 @@
     return 'pushed:>=' + iso;
   }
 
+  /* ───────── 简介字符数上限（本地条件） ─────────
+   *
+   * GitHub 的搜索限定符里**没有**「按简介长度筛」这一项（`in:description`
+   * 只能限定「在简介里找这个词」，不能限长度）。所以这个条件不可能拼进 q，
+   * 它只能是一条**本地条件**：把结果取回来之后，再把简介超长的那些滤掉。
+   *
+   * 为什么还叫「首要条件」：它在面板里排第一行，而且是**先于所有服务端条件
+   * 生效的第一道闸** —— 拉回来的一页先按它过一遍，过不了的直接不进列表。
+   * 代价也写在明面上：服务端不知道这个条件，所以「共 N 条结果」仍是 GitHub
+   * 的口径，被滤掉的那部分在「已加载 x 条」里能看出来（见 renderResults）。
+   *
+   * 留空 = 不筛；上限 1000 字符（GitHub 简介本身最长约 350，给个余量）。
+   */
+  var DESC_MAX_CAP = 1000;
+  /* 上限记在本地（键 search_desc_max）：它是「设置项」而不是一次性的筛选，
+     下次进搜索页仍然生效。「清除筛选」会把它一起清掉 —— 否则清完了还按旧值
+     筛，用户只会以为筛选坏了。 */
+  var DESC_MAX_KEY = 'search_desc_max';
+
+  function rememberedDescMax() {
+    try {
+      var v = window.Store.getJSON(DESC_MAX_KEY, '');
+      return v == null ? '' : String(v);
+    } catch (e) { return ''; }
+  }
+
+  function rememberDescMax(v) {
+    try { window.Store.setJSON(DESC_MAX_KEY, v == null ? '' : String(v)); } catch (e) { }
+  }
+
+  /** 取出生效的上限；-1 表示不筛（留空 / 脏值 / 非仓库页签） */
+  function descMaxValue(f) {
+    if (!f) return -1;
+    var raw = String(f.descMax == null ? '' : f.descMax).trim();
+    if (!raw) return -1;
+    var n = parseInt(raw, 10);
+    if (!isFinite(n)) return -1;
+    if (n < 0) n = 0;
+    if (n > DESC_MAX_CAP) n = DESC_MAX_CAP;
+    return n;
+  }
+
+  /** 只保留「简介长度 ≤ 上限」的仓库；返回 {items, cut, cap}（cut = 被滤掉几条） */
+  function applyDescMax(type, items, f) {
+    var cap = type === 'repositories' ? descMaxValue(f) : -1;
+    if (cap < 0) return { items: items, cut: 0, cap: -1 };
+    var out = [], cut = 0;
+    (items || []).forEach(function (r) {
+      /* 没写简介的算 0 字，必然通过 —— 这是个「上限」，不是「必须有简介」 */
+      var d = (r && typeof r.description === 'string') ? r.description : '';
+      if (d.length <= cap) out.push(r); else cut++;
+    });
+    return { items: out, cut: cut, cap: cap };
+  }
+
   /**
    * 把筛选条件拼进查询串。
    * 已有的同名前缀先摘掉，避免用户敲了 language:go 又选一次语言导致条件打架。
@@ -1671,18 +1726,22 @@
     if (f.license) { strip('license'); quals.push('license:' + f.license); }
     if (f.archived === 'exclude') { strip('archived'); quals.push('archived:false'); }
     if (f.archived === 'only') { strip('archived'); quals.push('archived:true'); }
+    /* 简介字符数上限（f.descMax）**不进 q**：GitHub 没有这个限定符，
+       拼进去就是一条 422。它是本地条件，见 applyDescMax。 */
     base = base.replace(/\s+/g, ' ').trim();
     return [base].concat(quals).filter(Boolean).join(' ');
   }
 
   /** 筛选条件里有没有生效的项（决定是否显示「清除筛选」） */
   function hasFilters(f) {
-    return !!(f.lang || f.stars || f.forks || f.pushed || f.license || f.archived);
+    return !!(f.lang || f.stars || f.forks || f.pushed || f.license || f.archived
+      || descMaxValue(f) >= 0);
   }
   /** 生效条数，显示在 Filter 按钮上 */
   function filterCount(f) {
     var n = 0;
     ['lang', 'stars', 'forks', 'pushed', 'license', 'archived'].forEach(function (k) { if (f[k]) n++; });
+    if (descMaxValue(f) >= 0) n++;      /* 本地条件也计入按钮上的角标 */
     return n;
   }
   /** 从 ctx.query 里取出筛选条件 */
@@ -1690,6 +1749,9 @@
     return {
       lang: query.f_lang || '', stars: query.f_stars || '', forks: query.f_forks || '',
       pushed: query.f_pushed || '', license: query.f_license || '', archived: query.f_archived || '',
+      /* URL 里没写就回落到记住的值（设置项语义）；写了就以 URL 为准 */
+      descMax: (query.f_desc_max != null && query.f_desc_max !== '')
+        ? query.f_desc_max : rememberedDescMax(),
       sort: query.sort || ''
     };
   }
@@ -1703,14 +1765,15 @@
    * 在上一个页签里设的。
    * 排序同理：只有仓库 / 议题 / 提交三档认得 sort，其余三档带上就是废参数。 */
   var TYPE_QUALS = {
-    repositories: ['lang', 'stars', 'forks', 'pushed', 'license', 'archived'],
+    /* descMax 是本地条件（GitHub 无此限定符），但同样只在仓库页签里有意义 */
+    repositories: ['lang', 'stars', 'forks', 'pushed', 'license', 'archived', 'descMax'],
     code: ['lang'],
     issues: [], commits: [], users: [], topics: []
   };
   /** 按目标类型裁一遍筛选与排序，只留下它还认得的那些 */
   function pruneFilters(f, type) {
     var allow = TYPE_QUALS[type] || [];
-    var out = { lang: '', stars: '', forks: '', pushed: '', license: '', archived: '', sort: '' };
+    var out = { lang: '', stars: '', forks: '', pushed: '', license: '', archived: '', descMax: '', sort: '' };
     allow.forEach(function (k) { out[k] = f[k] || ''; });
     var list = sortOptionsFor(type) || [];
     if (f.sort && list.some(function (x) { return x.key === f.sort; })) out.sort = f.sort;
@@ -1901,7 +1964,7 @@
         var ck = cacheKey(type, effQ, f.sort);
         var cached = SEARCH_STATE[ck];
         if (cached && cached.items && cached.items.length) {
-          sres().innerHTML = renderResults(type, cached, q);
+          sres().innerHTML = renderResults(type, cached, q, f);
           window.bindHashLinks(sres());
           bindRepoCards(sres());
           bindMore(sres());
@@ -1996,7 +2059,7 @@
         if (page <= 1 && st.items.length && st.page >= 1) {
           var box0 = sres();
           if (box0) {
-            box0.innerHTML = renderResults(type, st, text);
+            box0.innerHTML = renderResults(type, st, text, f);
             window.bindHashLinks(box0); bindRepoCards(box0); bindMore(box0);
             touchTran(box0);          // 这一整块是刚重画出来的
           }
@@ -2052,7 +2115,7 @@
               }).map(function (u) { return slimItems('users', [u])[0]; });
               st.total = st.items.length;
               st.loading = false;
-              box.innerHTML = renderResults('users', st, text);
+              box.innerHTML = renderResults('users', st, text, f);
             } else if (allDone) {
               st.loading = false;
               box.innerHTML = UI.empty('search',
@@ -2116,7 +2179,7 @@
           if (!box) return;
           // 页面已经被换走了（点了别的页签、跳去了详情页）：这次结果作废，别覆盖新内容
           if (myRender !== renderSeq) return;
-          box.innerHTML = renderResults(type, st, text);
+          box.innerHTML = renderResults(type, st, text, f);
           if (keepFocus && UI.$('#q', host) !== document.activeElement) {
             try { UI.$('#q', host).focus(); } catch (e) {
      }
@@ -2183,6 +2246,7 @@
     if (f.pushed) o.f_pushed = f.pushed;
     if (f.license) o.f_license = f.license;
     if (f.archived) o.f_archived = f.archived;
+    if (descMaxValue(f) >= 0) o.f_desc_max = String(descMaxValue(f));
     return window.qs(o);
   }
 
@@ -2205,6 +2269,9 @@
 
     var fr = UI.$('#f-reset', host);
     if (fr) fr.onclick = function () {
+      /* 清除筛选要连「简介字符数上限」一起清 —— 它是记住的设置项，
+         不一起清会出现「点了清除，结果还是被筛着」。 */
+      if (type === 'repositories') rememberDescMax('');
       window.Router.go('/search?' + navQs(input.value.trim(), type, { sort: f.sort }));
     };
   }
@@ -2226,9 +2293,25 @@
         }).join('') + '</div></div>';
     }
 
+    /* 简介字符数上限排在最前：它是这一排条件里的「首要条件」——
+       服务端那几条只是把结果范围收窄，这一条是结果取回来后的第一道闸。
+       数字框在标题右侧，和「活动筛选 / 下载设置」的排法一致。 */
+    var descRow = '<div class="list" style="margin:0 0 10px">' + UI.settingRow({
+      title: window.I18n.t("简介字符数上限"),
+      desc: window.I18n.t("只保留简介不超过这个字数的仓库；留空＝不限。这个上限会记住，下次搜索仍然生效"),
+      attrs: 'style="cursor:default"',
+      control: UI.numBox({
+        id: 'g-desc',
+        value: draft.descMax,
+        unit: window.I18n.t("字符"),
+        attrs: 'min="0" max="' + DESC_MAX_CAP + '" placeholder="' + window.I18n.t("不限") + '"'
+      })
+    }) + '</div>';
+
     var body =
       // 只看仓库类才给星级/Fork/语言/许可证 —— 搜用户时这些毫无意义
       (type === 'repositories' ?
+        descRow +
         chipRow('g-lang', window.I18n.t("语言"), TOP_LANGS.map(function (l) { return { key: l, label: l }; }), draft.lang) +
         chipRow('g-stars', window.I18n.t('Star 数'), STAR_RANGES, draft.stars) +
         chipRow('g-forks', window.I18n.t("Fork 数"), FORK_RANGES, draft.forks) +
@@ -2244,7 +2327,13 @@
       var el = root.querySelector('#g-preview');
       if (!el) return;
       var eq = composeQuery(text, draft);
-      el.innerHTML = '将搜索：<span class="mono">' + U.esc(eq || '（空）') + '</span>';
+      var cap = descMaxValue(draft);
+      el.innerHTML = '将搜索：<span class="mono">' + U.esc(eq || '（空）') + '</span>' +
+        (cap >= 0
+          ? '<div class="muted" style="margin-top:6px">' +
+            window.I18n.t("另有本地条件：简介不超过 ") + cap + window.I18n.t(" 字符（GitHub 没有这个限定符，结果取回后再筛）") +
+            '</div>'
+          : '');
     }
 
     UI.sheet({
@@ -2266,9 +2355,33 @@
             };
           });
         });
+        /* 简介字符数上限：输入即生效（预览跟着变），失焦时夹到 0～1000 并回写框里。
+           留空是合法状态 —— 表示「不限」，别把空值当成 0。 */
+        var dIn = root.querySelector('#g-desc');
+        if (dIn) {
+          dIn.oninput = function () {
+            var v = String(dIn.value || '').replace(/[^0-9]/g, '');
+            if (v !== dIn.value) dIn.value = v;
+            draft.descMax = v;
+            paintPreview();
+          };
+          dIn.onchange = function () {
+            var raw = String(dIn.value || '').trim();
+            if (!raw) { draft.descMax = ''; dIn.value = ''; paintPreview(); return; }
+            var n = parseInt(raw, 10);
+            if (!isFinite(n)) n = 0;
+            if (n < 0) n = 0;
+            if (n > DESC_MAX_CAP) n = DESC_MAX_CAP;
+            dIn.value = String(n);
+            draft.descMax = String(n);
+            paintPreview();
+          };
+        }
         paintPreview();
         root.querySelector('[data-yes]').onclick = function () {
           close();
+          /* 「应用」＝把这个上限当设置存下来：下次不带 f_desc_max 的搜索照样按它筛 */
+          rememberDescMax(type === 'repositories' ? (descMaxValue(draft) >= 0 ? String(descMaxValue(draft)) : '') : rememberedDescMax());
           window.Router.go('/search?' + navQs(text, type, draft));
         };
         root.querySelector('[data-no]').onclick = function () { close(); };
@@ -2355,7 +2468,7 @@
     return '<div class="list">' + items.map(function (r) { return repoRow(r); }).join('') + '</div>';
   }
 
-  function renderResults(type, st, q) {
+  function renderResults(type, st, q, f) {
     var items = st.items || [];
     if (!items.length) {
       /* 在「仓库 / 议题」等页签敲一串纯数字，多半是用户 ID —— 给个明确引导，
@@ -2366,18 +2479,36 @@
       return UI.empty('search', window.I18n.t("没有结果"), hint);
     }
     var total = st.total;
-    var head = '';
-    if (total) {
-      head = '<div class="section-title">共 ' + U.num(total) + ' 条结果' +
-        (items.length < searchCap(total) ? window.I18n.t("（已加载 ") + items.length + window.I18n.t(" 条）") : '') + '</div>';
-    }
     var more = '';
     if (!st.done) {
       more = '<div class="load-more"><button class="btn" id="more">加载更多</button></div>';
     } else if (items.length >= 1000) {
       more = '<div class="load-more"><span class="done">GitHub 搜索最多返回 1000 条，换个更精确的关键词试试</span></div>';
     }
-    return head + renderItems(type, items) + more;
+    /* 首要条件：先按「简介字符数上限」把这一页过一遍，过不了的直接不进列表。
+       服务端不认识这个条件，所以下面「共 N 条」仍是 GitHub 的口径，
+       被滤掉多少要单独说出来，否则用户会以为结果丢了。 */
+    var res = applyDescMax(type, items, f);
+    var shown = res.items;
+    if (!shown.length) {
+      return '<div class="load-more"><span class="done">' +
+        window.I18n.t("已加载的 ") + items.length +
+        window.I18n.t(" 条简介都超过 ") + res.cap +
+        window.I18n.t(" 字符，已被「简介字符数上限」滤掉") +
+        (st.done ? window.I18n.t("；换个关键词或放宽上限")
+                 : window.I18n.t("；点下面继续往后找")) +
+        '</span></div>' + more;
+    }
+    var head = '';
+    if (total) {
+      head = '<div class="section-title">共 ' + U.num(total) + ' 条结果' +
+        (res.cut
+          ? window.I18n.t("（已加载 ") + items.length + window.I18n.t(" 条，其中 ") +
+            shown.length + window.I18n.t(" 条符合简介上限）")
+          : (items.length < searchCap(total) ? window.I18n.t("（已加载 ") + items.length + window.I18n.t(" 条）") : '')) +
+        '</div>';
+    }
+    return head + renderItems(type, shown) + more;
   }
 
   /** 仓库行（多处复用） */
