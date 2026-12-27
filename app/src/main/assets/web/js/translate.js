@@ -39,6 +39,7 @@
   var KEY_MM_DEAD = 'gh_tr_mm_dead';           // 免费额度用完 当天标记
   var KEY_DEEPL_USAGE = 'gh_tr_deepl_usage';   // { at:ts, n, cap } 来自官方 /v2/usage
   var KEY_DEEPL_PERIOD = 'gh_tr_deepl_period';
+  var KEY_FORCE_ON = 'gh_tr_force_on';         // { deepl:'2026-12-27' } 用户当天手动启用过
   var KEY_MM_USED = 'gh_tr_mm_used';           // { m:'2026-12', n:1234 }
   var KEY_BAIDU_USED = 'gh_tr_baidu_used';     // { m:'2026-12', n:1234 }
   var KEY_OFF = 'gh_tr_off';                   // ['deepl'] 用户停用
@@ -489,7 +490,24 @@
      按我们的自然月去封会误伤下一个月里已经重置的帐号。 */
   var DEAD_KEYS = { baidu: KEY_BAIDU_DEAD, deepl: KEY_DEEPL_DEAD, mymemory: KEY_MM_DEAD };
   function deadToday(k) { return prefGet(DEAD_KEYS[k], '') === today(); }
-  function markDead(k) { prefSet(DEAD_KEYS[k], today()); }
+  /* 用户当天点过「启用」的引擎：不再自动封它，直到第二天。
+     服务端确实满了也没关系 —— 顶多多撞一次错误，不至于整天用不了。 */
+  function overrodeToday(k) {
+    var o = prefGet(KEY_FORCE_ON, null);
+    return !!(o && o[k] === today());
+  }
+  function setOverride(k) {
+    var o = prefGet(KEY_FORCE_ON, null);
+    if (!o || typeof o !== 'object') o = {};
+    o[k] = today();
+    prefSet(KEY_FORCE_ON, o);
+  }
+  function markDead(k) {
+    if (overrodeToday(k)) return;
+    prefSet(DEAD_KEYS[k], today());
+  }
+  /* 面板上的「停用」= 用户手动关的，或者今天被服务端挡下来的 */
+  function paused(k) { return isOff(k) || deadToday(k); }
   /* GET /v2/usage：只回 character_count / character_limit（Free 与 Pro Classic），
      成功就用它覆盖本地账，顺带记下账单周期起止。 */
   function deeplUsageFetch() {
@@ -1532,7 +1550,7 @@
     ];
     var html = '<div class="set-group">';
     rows.forEach(function (r) {
-      var off = isOff(r.k);
+      var off = paused(r.k);
       html += '<div class="set-row static" style="cursor:default;flex-direction:column;align-items:stretch;gap:6px">' +
         '<div style="display:flex;align-items:center;gap:8px">' +
         '<span style="flex:1;min-width:0;font-size:14px' + (off ? ';opacity:.5' : '') + '">' + esc(r.title) + '</span>' +
@@ -1567,7 +1585,11 @@
           if (key === 'baidu') { editBaiduKeys(); return; }
           if (key === 'deepl') { editDeeplKey(); return; }
           if (off) {
-            setOff(off, !isOff(off));
+            var wasPaused = paused(off);
+            setOff(off, !wasPaused);
+            /* 手动点「启用」= 不信这一天的判断：清掉当天额度标记，立刻可用。
+               这一步是给误判兜底的（比如换了 Key、扩容了、服务端提前恢复）。 */
+            if (wasPaused) { prefDel(DEAD_KEYS[off]); setOverride(off); }
             if (window.UI.closeSheet) UI.closeSheet();
             engineSheet();
           }
