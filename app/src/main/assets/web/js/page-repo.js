@@ -2133,7 +2133,11 @@
     scala: 'scala', sc: 'scala', swift: 'swift', go: 'go', rs: 'rust',
     c: 'c', h: 'c', cpp: 'cpp', cc: 'cpp', cxx: 'cpp', hpp: 'cpp', hh: 'cpp', hxx: 'cpp',
     cs: 'csharp', mm: 'objectivec', java: 'java', kt: 'kotlin', kts: 'kotlin',
-    json: 'json', jsonc: 'json', html: 'xml', htm: 'xml', xml: 'xml', svg: 'xml',
+    /* json5 / jsonc / jsonl 里带注释、单引号、无引号键，用 js 的语法上色
+       才对得起来；纯 .json 仍按 JSON 上色 */
+    json: 'json', jsonl: 'json', ndjson: 'json',
+    jsonc: 'javascript', json5: 'javascript',
+    html: 'xml', htm: 'xml', xml: 'xml', svg: 'xml',
     vue: 'xml', plist: 'xml',
     css: 'css', scss: 'scss', sass: 'scss', less: 'css',
     md: 'markdown', markdown: 'markdown', yml: 'yaml', yaml: 'yaml',
@@ -2223,7 +2227,7 @@
     var shown = (limit && total > MAX_CODE_ROWS) ? Math.min(MAX_CODE_ROWS, lines.length) : lines.length;
     var h = '';
     for (var i = 0; i < shown; i++) {
-      h += '<div class="crow"><span class="ln">' + (i + 1) + '</span>' +
+      h += '<div class="crow" data-ln="' + (i + 1) + '"><span class="ln">' + (i + 1) + '</span>' +
         '<code class="lc hljs">' + lines[i] + '</code></div>';
     }
     if (shown < total) {
@@ -2241,6 +2245,40 @@
   }
   function setCodeWrap(on) { window.Store.set('codeWrap', !!on); }
 
+
+  /* ---------------- 「顺手查一下」徽标 ----------------
+   *
+   * 放在代码区顶部那条 .code-tools 里：左边是检查结果，右边是换行开关。
+   * 没问题的文件只写一句灰字（免得让人以为这功能不存在）；有问题的那条
+   * 是红的、可点，点了滚到那一行并闪一下 —— 几百行的文件里靠肉眼找漏括号
+   * 是不现实的。
+   */
+  function lintChipHtml(li) {
+    if (!li || !li.kind) return '';
+    var label = (window.Lint && window.Lint.label) ? window.I18n.t(window.Lint.label(li.kind)) : '';
+    if (li.ok) {
+      return '<span class="code-lint ok">' + window.icon('check', 12) + ' ' +
+        U.esc(label) + ' ' + window.I18n.t('语法正确') + '</span>';
+    }
+    /* 模板 + 占位：中文原句本身就是键，英文走 i18n-strings，占位值（括号、行号）
+       是符号与数字，两种语言都不用翻 */
+    var msg = window.I18n.t(li.msg);
+    if (li.p) Object.keys(li.p).forEach(function (k) { msg = msg.split('{' + k + '}').join(li.p[k]); });
+    return '<span class="code-lint bad" data-ln="' + li.line + '">' + window.icon('alert', 12) + ' ' +
+      U.esc(label) + ' · ' + window.I18n.t('第') + li.line + window.I18n.t('行：') +
+      U.esc(msg) + '</span>';
+  }
+
+  /** 滚到第 n 行并闪一下（找不到就算了，不抛） */
+  function lintJump(host, n) {
+    if (!host || !n) return;
+    var row = host.querySelector('.code-lines .crow[data-ln="' + n + '"]');
+    if (!row) return;
+    try { row.scrollIntoView({ block: 'center' }); } catch (e) { row.scrollIntoView(); }
+    row.classList.add('lint-hit');
+    setTimeout(function () { row.classList.remove('lint-hit'); }, 1800);
+  }
+
   function paintCode(text, name, box, holderId, barSel) {
     /* 先按行数掐头再高亮。只读预览本来就只画 MAX_CODE_ROWS 行，但高亮是对
        **全文**做的 —— 一个 5 MB 的 min.js 有几万逻辑行，先全文高亮一遍再把
@@ -2256,6 +2294,10 @@
     var size = window.Store.get('codeFont') || 13;
     /* holderId：Markdown 双态视图里的「源码」态 —— 切换条已经占着 #fbody
        的顶部，代码只能写进它下面的容器里。不传就还是原来的整块 #fbody。 */
+    /* 结构检查：整段文本、不看截断（截断只影响画多少行，不该放过末尾的错误） */
+    var lint = null;
+    try { if (window.Lint) lint = window.Lint.check(text, name); } catch (e) { lint = null; }
+    var chip = lintChipHtml(lint);
     var host = holderId ? UI.$('#' + holderId, box) : UI.$('#fbody', box);
     if (!host) host = UI.$('#fbody', box);
     if (!host) return;
@@ -2265,13 +2307,13 @@
     var bar = barSel ? UI.$(barSel, box) : null;
     host.innerHTML =
       '<div class="code-view' + (wrap ? ' wrap' : '') + '" id="codeview">' +
-        (bar ? '' : '<div class="code-tools"><button class="btn sm" id="wraptgl"></button></div>') +
+        (bar ? '' : '<div class="code-tools">' + chip + '<button class="btn sm" id="wraptgl"></button></div>') +
         '<div class="code-lines" style="font-size:var(--code-font, ' + size + 'px);' + U.lnCols(totalLines) + '">' + codeRowsHtml(lines, true, totalLines) + '</div>' +
       '</div>';
     if (bar) {
       var tools = document.createElement('span');
       tools.className = 'code-tools in-bar';
-      tools.innerHTML = '<button class="btn sm" id="wraptgl"></button>';
+      tools.innerHTML = chip + '<button class="btn sm" id="wraptgl"></button>';
       bar.appendChild(tools);
     }
     var tgl = UI.$('#wraptgl', bar || host);
@@ -2288,6 +2330,10 @@
         if (cv) cv.classList.toggle('wrap', next);
         paintTgl();
       };
+    }
+    if (lint && !lint.ok) {
+      var hitChip = (bar || host).querySelector('.code-lint.bad');
+      if (hitChip) hitChip.onclick = function () { lintJump(host, lint.line); };
     }
     if (window.UI) UI.noticeRefresh(host);
   }

@@ -2205,6 +2205,10 @@
       { key: 'search', icon: 'search', label: t('settings.startTab.search'), path: '/search' },
       { key: 'profile', icon: 'person', label: t('settings.startTab.profile'), path: '/profile' },
       '-',
+      /* 首页顶部那枚可自定义按钮（`home_shortcut`）：开机就按它分流打开。
+         位置按用户要求放在「我的仓库」上面 —— 它是「去哪」而不是「我的什么」，
+         所以排在这一组的最前。 */
+      { key: 'hslink', icon: 'link-external', label: t('快捷地址'), action: 'homeshortcut' },
       /* 「我的 → 查看合集」面板里的每一行，顺序与那张面板一致 */
       { key: 'repos', icon: 'repo', label: t('me.repos'), path: 'me:repos', needLogin: true },
       { key: 'stars', icon: 'star', label: t('me.stars'), path: 'me:stars', needLogin: true },
@@ -2213,10 +2217,7 @@
       { key: 'gists', icon: 'code-square', label: t('me.gists'), path: '/gists', needLogin: true },
       { key: 'orgs', icon: 'organization', label: t('me.orgs'), path: 'me:orgs', needLogin: true },
       { key: 'notifs', icon: 'bell', label: t('me.notifications'), path: '/notifications', needLogin: true },
-      { key: 'events', icon: 'pulse', label: t('最近动态'), action: 'events', needLogin: true },
-      '-',
-      /* 首页顶部那枚可自定义按钮（`home_shortcut`）：开机就按它分流打开 */
-      { key: 'hslink', icon: 'link-external', label: t('快捷地址'), action: 'homeshortcut' }
+      { key: 'events', icon: 'pulse', label: t('最近动态'), action: 'events', needLogin: true }
     ];
   };
 
