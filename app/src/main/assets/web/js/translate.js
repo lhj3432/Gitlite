@@ -34,7 +34,9 @@
   var KEY_DEEPL = 'gh_tr_deepl_key';
   var KEY_DEEPL_HOST = 'gh_tr_deepl_host';
   var KEY_DEEPL_USED = 'gh_tr_deepl_used';     // { m:'2026-12', n:1234 } 本月已用
-  var KEY_DEEPL_DEAD = 'gh_tr_deepl_dead';     // 456 当月标记（服务端额度，不是本地限额）
+  var KEY_DEEPL_DEAD = 'gh_tr_deepl_dead';     // 456 当天标记
+  var KEY_BAIDU_DEAD = 'gh_tr_baidu_dead';     // 54004 当天标记
+  var KEY_MM_DEAD = 'gh_tr_mm_dead';           // 免费额度用完 当天标记
   var KEY_MM_USED = 'gh_tr_mm_used';           // { m:'2026-12', n:1234 }
   var KEY_BAIDU_USED = 'gh_tr_baidu_used';     // { m:'2026-12', n:1234 }
   var KEY_OFF = 'gh_tr_off';                   // ['deepl'] 用户停用
@@ -331,8 +333,8 @@
       e = new Error(window.I18n.t('百度翻译请求过于频繁，已自动降速重试'));
       e.rate = true;
     } else if (c === '54004') {
-      e = new Error(window.I18n.t('百度翻译账户余额不足'));
-      e.dead = true;
+      e = new Error(window.I18n.t('百度翻译今日额度已用完'));
+      e.quota = true;
     } else if (c === '58001') {
       e = new Error(window.I18n.t('百度翻译不支持这个语言方向'));
       e.dead = true;
@@ -466,8 +468,11 @@
   function deeplSpent() { return monthUsed(KEY_DEEPL_USED); }
   function baiduSpent() { return monthUsed(KEY_BAIDU_USED); }
   function mmSpent() { return monthUsed(KEY_MM_USED); }
-  function deeplDeadMonth() { return prefGet(KEY_DEEPL_DEAD, '') === monthId(); }
-  function deeplMarkDead() { prefSet(KEY_DEEPL_DEAD, monthId()); }
+  /* 服务端说「额度用完了」只封当天。各家计费周期的起始日不一样，
+     按我们的自然月去封会误伤下一个月里已经重置的帐号。 */
+  var DEAD_KEYS = { baidu: KEY_BAIDU_DEAD, deepl: KEY_DEEPL_DEAD, mymemory: KEY_MM_DEAD };
+  function deadToday(k) { return prefGet(DEAD_KEYS[k], '') === today(); }
+  function markDead(k) { prefSet(DEAD_KEYS[k], today()); }
   function deeplPost(body) {
     var key = deeplKey();
     if (!key) return Promise.reject(new Error(window.I18n.t('未填写 DeepL API Key')));
@@ -494,7 +499,7 @@
           throw e403;
         }
         if (res.status === 456) {
-          var e456 = new Error(window.I18n.t('DeepL 本月额度已用完，长文本已改走百度'));
+          var e456 = new Error(window.I18n.t('DeepL 额度已用完，今天改走百度'));
           e456.quota = true;
           throw e456;
         }
@@ -528,7 +533,11 @@
       var d = null;
       try { d = JSON.parse(String(res.body || '')); } catch (e) { d = null; }
       var r = d && d.responseData && d.responseData.translatedText;
-      if (!r || /MYMEMORY WARNING/i.test(r)) throw new Error(window.I18n.t('MyMemory 无可用额度'));
+      if (!r || /MYMEMORY WARNING/i.test(r)) {
+        var eQ = new Error(window.I18n.t('MyMemory 今日额度已用完'));
+        eQ.quota = true;
+        throw eQ;
+      }
       var match = d && d.responseData && d.responseData.match;
       var mv = typeof match === 'number' ? match : parseFloat(match);
       if (isFinite(mv) && mv < MM_MATCH_MIN) throw new Error(window.I18n.t('MyMemory 匹配度过低'));
@@ -778,9 +787,9 @@
   }
   function usable(k, u) {
     if (isOff(k)) return false;
-    if (k === 'baidu') return !!(baiduAppid() && baiduKey());
-    if (k === 'deepl') return !!deeplKey() && !deeplDeadMonth();
-    if (k === 'mymemory') return !!u && u.bytes <= MM_MAX_BYTES;   // 只受单条字节上限约束
+    if (k === 'baidu') return !!(baiduAppid() && baiduKey()) && !deadToday('baidu');
+    if (k === 'deepl') return !!deeplKey() && !deadToday('deepl');
+    if (k === 'mymemory') return !!u && u.bytes <= MM_MAX_BYTES && !deadToday('mymemory');
     return false;
   }
   function engineFor(u) {
@@ -900,6 +909,7 @@
       }, function (err) {
         var soft = !!(err && err.rate);                 // 限速/超时：留在百度下一轮重试
         if (err && err.rate) baiduExtraGap = Math.min(1500, baiduExtraGap + 400);
+        if (err && err.quota) markDead('baidu');
         if (err && err.dead) setOff('baidu', true);
         for (var i = 0; i < b.length; i++) failUnit(b[i], soft);
       });
@@ -922,7 +932,7 @@
         }
         addUsed(KEY_DEEPL_USED, sent);
       }, function (err) {
-        if (err && err.quota) deeplMarkDead();
+        if (err && err.quota) markDead('deepl');
         if (err && err.dead) setOff('deepl', true);
         var soft = !!(err && err.rate);
         for (var i = 0; i < b.length; i++) failUnit(b[i], soft);
@@ -937,7 +947,10 @@
       return mmGet(u.text).then(function (dst) {
         addUsed(KEY_MM_USED, u.text.length);
         if (!commitUnit(u, dst)) failUnit(u);
-      }, function () { failUnit(u); });
+      }, function (err) {
+        if (err && err.quota) markDead('mymemory');
+        failUnit(u);
+      });
     }, function () { return seqAt !== state.seq; });
   }
 
@@ -1444,16 +1457,18 @@
   function statusLine(k) {
     if (k === 'baidu') {
       if (!(baiduAppid() && baiduKey())) return window.I18n.t('未填 APP ID 或密钥');
-      return window.I18n.t('已填 APP ID 与密钥') + ' · ' +
-        window.tf('月额度:{n}/{m}字符', { n: baiduSpent(), m: MONTH_CAP });
+      var bq = window.tf('月额度:{n}/{m}字符', { n: baiduSpent(), m: MONTH_CAP });
+      return window.I18n.t('已填 APP ID 与密钥') + ' · ' + bq +
+        (deadToday('baidu') ? ' · ' + window.I18n.t('今日额度已用完') : '');
     }
     if (k === 'deepl') {
       if (!deeplKey()) return window.I18n.t('未填 Key');
-      if (deeplDeadMonth()) return window.I18n.t('已填 Key') + ' · ' + window.I18n.t('本月额度已用完，长文本走百度');
-      return window.I18n.t('已填 Key') + ' · ' +
-        window.tf('月额度:{n}/{m}字符', { n: deeplSpent(), m: MONTH_CAP });
+      var dq = window.tf('月额度:{n}/{m}字符', { n: deeplSpent(), m: MONTH_CAP });
+      return window.I18n.t('已填 Key') + ' · ' + dq +
+        (deadToday('deepl') ? ' · ' + window.I18n.t('今日额度已用完，长文本走百度') : '');
     }
-    return window.tf('本月已用额度:{n}字符', { n: mmSpent() });
+    return window.tf('本月已用额度:{n}字符', { n: mmSpent() }) +
+      (deadToday('mymemory') ? ' · ' + window.I18n.t('今日额度已用完') : '');
   }
   function engineSheet() {
     if (!window.UI || !UI.sheet) return;
@@ -1477,7 +1492,7 @@
     });
     html += '</div>';
     html += '<p class="muted tiny" style="margin:6px 2px 0">' +
-      esc(window.I18n.t('按内容分流：短标签与中等段落走百度；README / 长段落先走 DeepL，失败回退百度；MyMemory 只在两者都失败且文本 ≤500 字节时兜底。三家都不设字符上限，面板上的用量只做统计。')) +
+      esc(window.I18n.t('按内容分流：短标签与中等段落走百度；README / 长段落先走 DeepL，失败回退百度；MyMemory 只在两者都失败且文本 ≤500 字节时兜底。三家都不设字符上限，面板上的用量只做统计；服务端报额度用完只停当天，隔天自动恢复。')) +
       '</p>';
     UI.sheet({
       title: window.I18n.t('翻译引擎与密钥'), icon: 'gear', body: html,
@@ -1572,7 +1587,7 @@
           }
           throw new Error(window.I18n.t('DeepL 拒绝访问：Key 无效'));
         }
-        if (res.status === 456) throw new Error(window.I18n.t('DeepL 本月额度已用完'));
+        if (res.status === 456) throw new Error(window.I18n.t('DeepL 额度已用完，今天先歇着'));
         throw new Error('DeepL HTTP ' + res.status);
       }).catch(function (err) {
         toast(window.I18n.t('验证失败，未保存：') + String((err && err.message) || err));
