@@ -1,3 +1,38 @@
+# GitLite v1.3.77（仓库文件下载改用「App 读文件那条路」，不再吊死在 raw 上）
+
+> 版本 1.3.77 / 1003077。1.3.76 只是把单文件的候选表补齐，但只要候选里还是只有
+> `raw.githubusercontent.com`，在连不上 raw 的宽带下照样全灭 —— 那些镜像也多半
+> 只代理 github.com，raw 前缀过去就是 404。这一版换思路：用**已经在用的那条路**。
+
+## 对照上游看出的问题
+
+上游（`Buwrt/githup`）的 `startDirectFileFetch` 也是「raw 直连 → 内部镜像回退」，
+和我们 1.3.75 那版一模一样，区别只有它没把 api.github.com 那条例外分支拆出来。
+也就是说：**这条功能上游本身也是单腿走路**，raw 不通就整条废。
+
+而上游（以及我们）显示同一个文件时走的是另一条：`api.github.com/repos/…/contents/…`
++ `Accept: application/vnd.github.raw`。页面能打开这个文件，就证明那条路在用户的网络里是通的。
+
+## 改法
+
+| 项 | 内容 |
+| --- | --- |
+| 新桥方法 | `JsBridge.downloadRepoFile(rawUrl, apiUrl, name, headersJson)`：前端把两条地址一起交进来，原生按 `contents → raw 直连 → raw 的各条镜像` 顺序试 |
+| 请求头 | 每条候选带自己的头（新增 `candHeaders`）：contents 必须 `Accept: application/vnd.github.raw`（否则吐 base64 JSON，落盘是个 .json），raw／镜像一律摘掉 `Authorization`（raw 不认令牌，带着等于匿名） |
+| 通道名 | `channelName()` 给直连分了个名：`api.github.com` → 「官方接口」，`raw.githubusercontent.com` → 「raw 直连」。以前三条候选全叫「直连」，点「更换通道」前后名字一样，看着像没换 |
+| 失败提示 | 全部候选走完仍失败时带上最后一条的原因：「下载失败：xx（3 条通道都试过了，HTTP 404）」 |
+| 坏文件拦截 | 新增 `looksLikeHtmlErrorPage()`：目标是 .md/.yml/.sh 却拿回 `<!DOCTYPE html>` 的，判这条通道失败换下一条 —— 免费代理挂掉时最典型的伪装就是 200 + 一张网页 |
+| 不依赖通道表 | 出厂清单为空（1.3.1 起）也不影响：contents 接口本身就是一条可用路，用户不用先去「下载通道」里手加镜像 |
+
+## 验证
+
+- 前端接线用无头 Chromium + 桩桥跑通：长按文件 → 「下载文件」→
+  `downloadRepoFile(raw=…/main/README.md, api=…/contents/README.md?ref=main, headers 带 Bearer)`，`ERR: []`；
+- 真机外网实测（curl，同一账号令牌）：`contents` + `Accept: vnd.github.raw` 取
+  3.8KB / 976KB / 14MB 文件均 200 且是文件本体，无 1MB 上限；
+- 构建通过，双锁 `1.3.77 / 1003077`；包内前端 36 文件 0 问题；证书与历版一致；
+- 包 968 754 字节 / SHA-256 见下。
+
 # GitLite v1.3.76（仓库文件下载接上通道表，不再只有直连一条路）
 
 > 版本 1.3.76 / 1003076。现象：仓库里点「下载文件」失败，而且**只有直连**，下载列表里连「更换通道」都没有。

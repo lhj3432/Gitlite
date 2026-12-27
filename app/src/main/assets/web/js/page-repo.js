@@ -1150,11 +1150,14 @@
    *   2) **分支名带斜杠就拼坏**。旧代码用 encodeURIComponent('feat/x')，
    *      得到 feat%2Fx，而 raw 把 %2F 当字面量，路径根本对不上 → 404。
    *
-   * 现在按仓库可见性分两条路，都是官方支持的做法：
-   *   · 私有 → api.github.com/repos/{r}/contents/{path}?ref={ref}
-   *            + `Accept: application/vnd.github.raw`
-   *            原生侧会「首跳带令牌，跳去签名地址前把令牌摘掉」
-   *   · 公开 → 继续用 raw 域名，且**不带令牌**（令牌只该发给 API 主机）
+   * 现在是把**两条官方路一起交给原生**（JsBridge.downloadRepoFile）：
+   *   · api.github.com/repos/{r}/contents/{path}?ref={ref}
+   *       + `Accept: application/vnd.github.raw` —— 公私库都能取，
+   *         而且 App 自己显示同一个文件走的就是这条，能看就说明能下；
+   *   · raw.githubusercontent.com/{r}/{ref}/{path} —— 公开库最快的一条，
+   *         后面还接着用户配的各条加速镜像。
+   * 原生按「contents → raw 直连 → raw 镜像」的顺序试，失败自动换下一条，
+   * 下载列表里也有「更换通道」。令牌只发给 api.github.com，raw 与镜像不带。
    * ref 与 path 都按「路径段」编码，斜杠保留原样。
    * ------------------------------------------------------------ */
   function downloadRepoEntry(repo, ref, fpath, entry) {
@@ -1164,18 +1167,25 @@
     var apiUrl = 'https://api.github.com/repos/' + repo.full_name + '/contents/' +
       encodePath(fpath) + '?ref=' + encodeURIComponent(ref);
 
-    /* 只有私有仓库才需要令牌；公开仓库带上令牌反而把凭据多送一份给非 API 主机 */
+    /* 令牌给 contents 接口用：私有库非它不可，公开库带着也不会出错（还能吃
+       更高的限流额度）。原生侧走 raw / 镜像候选时会把凭据摘掉，所以这里
+       不必再区分「公开就别带」。 */
     var headers = null;
-    if (repo.private && window.Native && typeof window.Native.authHeaders === 'function') {
+    if (window.Native && typeof window.Native.authHeaders === 'function') {
       headers = window.Native.authHeaders();
       if (headers) headers.Accept = 'application/vnd.github.raw';
     }
-    var url = headers ? apiUrl : rawUrl;
 
     /* 不传 category：仓库文件就落在 Download/GitLite/ 根下，
        以前传的是 'file'，会在下载目录里平白多出一层 file/ 子文件夹。 */
+    if (window.Native && typeof window.Native.downloadRepoFile === 'function' &&
+        window.Native.downloadRepoFile(rawUrl, apiUrl, name, headers)) {
+      return;
+    }
+    /* 老桥（没有 downloadRepoFile）退到只给一条地址：私有库给 API，公开库给 raw */
+    var sole = (repo.private && headers) ? apiUrl : rawUrl;
     if (window.Native && typeof window.Native.downloadFile === 'function' &&
-        window.Native.downloadFile(url, name, { headers: headers })) {
+        window.Native.downloadFile(sole, name, { headers: headers })) {
       return;
     }
     /* 没有原生下载能力时（网页里调试、或桥上缺方法）退回浏览器打开 raw 地址 */

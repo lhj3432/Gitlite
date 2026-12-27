@@ -702,6 +702,27 @@
       return ok;
     },
 
+    /**
+     * 下载仓库里的一个文件：把 raw 与官方 contents 两条地址一起交给原生。
+     *
+     * 为什么不复用 downloadFile：原生要给两条候选配**不同的请求头**
+     * （contents 要 `Accept: application/vnd.github.raw`，raw 不能带令牌），
+     * 只有一个 headersJson 的通用入口表达不了。老桥没有这个方法时返回 false，
+     * 调用方自己退回 downloadFile。
+     */
+    downloadRepoFile: function (rawUrl, apiUrl, name, headers) {
+      var NB = window.NativeBridge;
+      if (!(NB && typeof NB.downloadRepoFile === 'function')) return false;
+      try {
+        NB.downloadRepoFile(rawUrl || '', apiUrl || '', name || 'download',
+          headers ? JSON.stringify(headers) : null);
+        return true;
+      } catch (e) {
+        this._lastErr = (e && e.message) ? String(e.message) : String(e || '');
+        return false;
+      }
+    },
+
     installApk: function (url, filename, headers, category) {
       var NB = window.NativeBridge;
       if (!(NB && typeof NB.installApk === 'function')) {
@@ -1873,7 +1894,7 @@
      * 拿输出的哈希对「设置 → 关于 → 源码指纹」里显示的那串，
      * 一致就说明手上的包确实来自这份源码。
      */
-    SRC_SHA256: '384ebd324cb436668e11387be1756e3cb9480f59f15eb4d9c403a98330185c52'
+    SRC_SHA256: '9b4b5714a6be8eb89bec5b21e85fab887ead4bfe77d95a8c5119ad0c37012640'
   };
 
   window.API = API;

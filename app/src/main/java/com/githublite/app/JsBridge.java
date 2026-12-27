@@ -2348,6 +2348,68 @@ public class JsBridge {
         enqueueDownload(url, filename, headersJson, false, null, category);
     }
 
+    /**
+     * 下载仓库里的一个文件 —— 前端把**两条路**一起交进来。
+     *
+     * <p>为什么要两条：仓库文件历来只有 {@code raw.githubusercontent.com} 一条地址，
+     * 那条路在国内很多宽带下直接连不上；而 App 自己**显示**同一个文件走的是
+     * 官方 contents 接口（{@code api.github.com/…/contents/…} +
+     * {@code Accept: application/vnd.github.raw}）—— 页面能看，就说明那条路是通的。
+     * 与其让用户去「下载通道管理」里手加镜像，不如把这条已经证实能用的路
+     * 直接排进候选表。
+     *
+     * <p>候选顺序：
+     * <ol>
+     *   <li>contents 接口（带令牌 + raw Accept）—— 公私库都能取，匿名也能取公开库；</li>
+     *   <li>raw 直连（公开库才带得动；私有库会快速 404，正好接着往下换）；</li>
+     *   <li>raw 地址的各条加速镜像（用户配了什么就用什么，没配就只有前两条）。</li>
+     * </ol>
+     * 三条以外的路不猜：不解析 raw 地址里的 ref（ref 可以带斜杠，解析必然出错）。
+     *
+     * @param rawUrl   raw.githubusercontent.com/… 地址（公开库直接用，私有库只作兜底）
+     * @param apiUrl   api.github.com/repos/…/contents/…?ref=… 地址（可以为空）
+     * @param filename 落盘文件名
+     * @param headersJson 前端给的请求头（含 Authorization 时私有库才取得动）
+     */
+    @JavascriptInterface
+    public void downloadRepoFile(String rawUrl, String apiUrl, String filename,
+                                 String headersJson) {
+        final String name = (filename == null || filename.isEmpty()) ? "download" : filename;
+        final java.util.List<String> cands = new java.util.ArrayList<>();
+        final java.util.List<java.util.Map<String, String>> hs = new java.util.ArrayList<>();
+        if (apiUrl != null && !apiUrl.isEmpty()) {
+            java.util.Map<String, String> ah = headersFrom(headersJson);
+            ah.put("Accept", "application/vnd.github.raw");   /* 不加这条拿到的是 base64 JSON */
+            cands.add(apiUrl);
+            hs.add(ah);
+        }
+        if (rawUrl != null && !rawUrl.isEmpty()) {
+            java.util.Map<String, String> rh = headersFrom(headersJson);
+            /* raw 域名不认 Authorization：带着它只会把私有库判成匿名访问 */
+            rh.remove("Authorization");
+            rh.remove("Cookie");
+            cands.add(rawUrl);
+            hs.add(rh);
+            for (DownloadChannels.Ch c : DownloadChannels.list()) {
+                if (c.prefix == null || c.prefix.isEmpty()) continue;
+                cands.add(c.prefix + rawUrl);
+                hs.add(null);                 /* 镜像不带任何凭据，走默认剥离 */
+            }
+        }
+        if (cands.isEmpty()) {
+            toast("下载地址为空");
+            return;
+        }
+        final String primary = cands.get(0);
+        pool.execute(() -> {
+            boolean ok = streamDownload(primary, name, headersJson, null, false, cands, hs);
+            if (!ok) {
+                toast("下载失败：" + name + "（" + cands.size() + " 条通道都试过了"
+                        + (lastStreamFailReason.isEmpty() ? "" : "，" + lastStreamFailReason) + "）");
+            }
+        });
+    }
+
     private void enqueueDownload(String url, String filename, String headersJson, boolean autoInstall) {
         enqueueDownload(url, filename, headersJson, autoInstall, null);
     }
@@ -4402,6 +4464,28 @@ public class JsBridge {
      * 200 的 HTML 错误页。DownloadManager 那个时代就吃过这个亏（见
      * startTask 里 expectedBytes 的说明），自己写字节流更得防。
      */
+    /**
+     * 拿到的是不是一张 HTML 错误页（而不是用户要的那个文件）。
+     *
+     * <p>只看开头 400 字节里的 doctype / html 标签：目标本来就是网页
+     * （.html / .htm）时一律放行，其余类型命中就当这条通道失败。
+     * 免费代理挂掉时最典型的伪装就是 200 + 一张「加速服务已过期」的网页。
+     */
+    private static boolean looksLikeHtmlErrorPage(File f, String name) {
+        String n = name == null ? "" : name.toLowerCase(java.util.Locale.US);
+        if (n.endsWith(".html") || n.endsWith(".htm") || n.endsWith(".xhtml")) return false;
+        try (java.io.InputStream in = new java.io.FileInputStream(f)) {
+            byte[] head = new byte[400];
+            int n2 = in.read(head);
+            if (n2 <= 0) return false;
+            String s = new String(head, 0, n2, "UTF-8").trim().toLowerCase(java.util.Locale.US);
+            return s.startsWith("<!doctype html") || s.startsWith("<html")
+                    || s.startsWith("<?xml") && s.contains("<html");
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
     private static boolean looksLikeFile(File f, String name) {
         String n = name == null ? "" : name.toLowerCase(java.util.Locale.US);
         boolean zip = n.endsWith(".apk") || n.endsWith(".zip") || n.endsWith(".jar")
@@ -4461,7 +4545,8 @@ public class JsBridge {
             /* 所有候选都试过还是没拿到：这里必须自己说一句，不能把球踢给
                DownloadManager —— 那条路对小文件同样只有直连，用户等来的
                只有「点了没反应」。 */
-            toast("下载失败：" + name + "（" + cands.size() + " 条通道都试过了）");
+            toast("下载失败：" + name + "（" + cands.size() + " 条通道都试过了"
+                    + (lastStreamFailReason.isEmpty() ? "" : "，" + lastStreamFailReason) + "）");
         }
         return true;
     }
@@ -4547,6 +4632,21 @@ public class JsBridge {
     private boolean streamDownload(String url, String name, String headersJson,
                                    String category, boolean autoInstall,
                                    java.util.List<String> cands) {
+        return streamDownload(url, name, headersJson, category, autoInstall, cands, null);
+    }
+
+    /**
+     * @param candHeaders 与 cands 一一对应的「这条候选该带什么头」，null 表示
+     *        沿用 headersJson。之所以需要：仓库文件的两条路要的头不一样 ——
+     *        {@code api.github.com/…/contents/…} 必须带
+     *        {@code Accept: application/vnd.github.raw} 才吐文件字节（否则吐
+     *        base64 JSON，落盘就是个 .json），而 {@code raw.githubusercontent.com}
+     *        带令牌会被当匿名访问（私有库 404）。
+     */
+    private boolean streamDownload(String url, String name, String headersJson,
+                                   String category, boolean autoInstall,
+                                   java.util.List<String> cands,
+                                   java.util.List<java.util.Map<String, String>> candHeaders) {
         /* 先给一句原生 Toast：万一网页那边没弹出来（页面被重刷、WebView 的
            JS 出了异常），用户至少知道「点了有用、正在下」，而不是面对一个
            毫无反应的按钮。 */
@@ -4568,7 +4668,7 @@ public class JsBridge {
            签名地址是把「原地址带令牌」302 到对象存储的那一段解出来，
            只在所有匿名候选都失败时才有用 —— 放在候选清单末尾，现在解、
            不挡前面那几条的路。 */
-        if (DownloadChannels.hasAuthHeader(headersJson)) {
+        if (candHeaders == null && DownloadChannels.hasAuthHeader(headersJson)) {
             String signed = resolveSignedAssetUrl(url, headersJson);
             if (signed != null && !cands.contains(signed)) {
                 cands.add(signed);
@@ -4581,6 +4681,10 @@ public class JsBridge {
             String cand = cands.get(ci);
             if (st.canceled) break;
             java.util.Map<String, String> h = headersFrom(headersJson);
+            /* 这条候选自带请求头时以它为准（见 candHeaders 的说明） */
+            if (candHeaders != null && ci < candHeaders.size() && candHeaders.get(ci) != null) {
+                h = new java.util.HashMap<>(candHeaders.get(ci));
+            }
             /* 镜像与签名地址一律不带凭据（见 buildRequest 的同一段说明） */
             if (isSignedAssetHost(cand)
                     || !DownloadChannels.DIRECT.equals(DownloadChannels.channelKey(cand))) {
@@ -4628,6 +4732,14 @@ public class JsBridge {
                但文件头骗不了人 —— 认不出来的当这条通道失败，换下一条。 */
             if (!looksLikeFile(tmp, name)) {
                 reason = "通道返回的不是文件（多半是代理的错误页）";
+                continue;
+            }
+            /* 一个 .md/.yml/.sh 里当然不会有 <!DOCTYPE html>。免费代理偶尔
+               「200 + 一张 HTML 错误页」，大小对不上很难查，但文件头骗不了人；
+               以前只对 zip/apk 验过魔数，文本文件就这么被存下来了 ——
+               用户打开一看是网页，等于「下下来的文件是坏的」。 */
+            if (looksLikeHtmlErrorPage(tmp, name)) {
+                reason = "通道返回的是网页而不是文件（多半是代理的错误页）";
                 continue;
             }
             /*
@@ -4716,6 +4828,9 @@ public class JsBridge {
             toast("已取消下载 " + name);
             return true;
         }
+        /* 记下最后一条通道的失败原因：全部走完时由调用方告诉用户「为什么」，
+           比一句笼统的「下载失败」有用得多 */
+        lastStreamFailReason = reason == null ? "" : reason;
         /* 交给 DownloadManager 兜底：它会自己登记任务，进行中状态照样能显示 */
         return false;
     }
@@ -5027,6 +5142,8 @@ public class JsBridge {
     private static final String KEY_ADVICE_OFF = "advice_off";
     /** 记录下载任务，便于完成后提示安装 APK / 卡住时换道重下 */
     private final java.util.Map<Long, DlTask> downloads = new java.util.concurrent.ConcurrentHashMap<>();
+    /** 最近一次流式下载全部通道失败的原因（给用户看的那一句） */
+    private volatile String lastStreamFailReason = "";
     /** 需要在下载完成后解压并安装的下载任务 */
     private final java.util.Set<Long> autoInstalls = new java.util.HashSet<>();
     /** 每个下载任务期望的 SHA-256（空串 = 不校验） */

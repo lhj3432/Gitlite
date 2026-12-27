@@ -349,9 +349,24 @@ final class DownloadChannels {
      */
     static String channelName(String url) {
         Ch c = forUrl(url);
-        if (c == null) return "直连";
-        String label = c.label == null ? "" : c.label.trim();
-        return label.isEmpty() ? "自建通道" : label;
+        if (c != null) {
+            String label = c.label == null ? "" : c.label.trim();
+            return label.isEmpty() ? "自建通道" : label;
+        }
+        /*
+          直连也要说清楚是「哪条直连」。
+
+          仓库文件现在有三条来历不同的路：官方 contents 接口、raw 域名、
+          用户的加速镜像。三条里前两条都算「直连」，全叫「直连」的话，
+          下载列表里点「更换通道」前后看到的是同一个名字，用户根本不知道
+          它到底换了没有 —— 这次「没加载通道」的反馈就有一部分来自这里。
+         */
+        String h = hostOf(url);
+        if (h != null) {
+            if ("api.github.com".equals(h)) return "官方接口";
+            if ("raw.githubusercontent.com".equals(h)) return "raw 直连";
+        }
+        return "直连";
     }
 
     /**
