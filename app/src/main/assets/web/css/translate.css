@@ -40,4 +40,4 @@
 
 /* 译文：给被翻译过的段落一个极淡的底色，方便一眼看出哪些是译文。
  * 想要「完全看不出痕迹」就把下面这段删掉。 */
-[data-tr="1"] { background: transparent; }
+[data-translated="true"] { background: transparent; }

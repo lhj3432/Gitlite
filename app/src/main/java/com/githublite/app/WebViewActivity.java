@@ -458,6 +458,13 @@ public class WebViewActivity extends Activity {
             @Override
             public void onPageStarted(WebView view, String u, android.graphics.Bitmap favicon) {
                 guardFirstPaint(view);
+                /* 整页翻译脚本也在这里先注入一次（《翻译规则》「注入时机」：
+                   onPageStarted + onPageFinished）。脚本自己等 DOMContentLoaded、
+                   自带哨兵，提前注入不会抢首帧，重复注入也不叠加。 */
+                String tr = injectScript();
+                if (!tr.isEmpty()) {
+                    try { view.evaluateJavascript(tr, null); } catch (Throwable ignored) { }
+                }
             }
 
             /** 第一帧可以显示了：万一 onPageStarted 那次注入没赶上（重定向换了

@@ -1534,6 +1534,67 @@ public class JsBridge {
         if (page != null) page.deliverTranslation(batchId, resultsJson);
     }
 
+    /* ---------------- 译文缓存（B 目录） ----------------
+     * 《翻译规则》里「缓存目录必须符合 A B 规则」：译文缓存是「删了没事」的
+     * 东西，所以落 B（{@code externalCacheDir/b/tr/cache.json}）。清缓存整棵 B
+     * 删掉就自然带走，A 里的设置、令牌、用户数据一个字节都不动。
+     *
+     * 之前它塞在设置文件（A）里当一条大 JSON：写得越久越慢，清缓存还得
+     * 单独记得删它。现在只有这三条命令：读 / 写 / 清。
+     * ------------------------------------------------------------ */
+
+    private static java.io.File trCacheFile(android.content.Context c) {
+        java.io.File dir = new java.io.File(AppStore.dirB(c), "tr");
+        if (!dir.exists()) dir.mkdirs();
+        return new java.io.File(dir, "cache.json");
+    }
+
+    /** 读译文缓存（没有就回空串，前端按空缓存处理） */
+    @JavascriptInterface
+    public String trCacheRead() {
+        try {
+            java.io.File f = trCacheFile(activity);
+            if (!f.exists() || f.length() == 0) return "";
+            java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+            try (java.io.FileInputStream in = new java.io.FileInputStream(f)) {
+                byte[] buf = new byte[16384];
+                int n;
+                while ((n = in.read(buf)) > 0) bo.write(buf, 0, n);
+            }
+            return bo.toString("UTF-8");
+        } catch (Throwable t) {
+            return "";
+        }
+    }
+
+    /** 写译文缓存：先写 .tmp 再 rename，写一半被杀也不会留下半截 JSON */
+    @JavascriptInterface
+    public void trCacheWrite(String json) {
+        if (json == null) return;
+        try {
+            java.io.File f = trCacheFile(activity);
+            java.io.File tmp = new java.io.File(f.getParentFile(), "cache.json.tmp");
+            try (java.io.FileOutputStream out = new java.io.FileOutputStream(tmp)) {
+                out.write(json.getBytes("UTF-8"));
+                out.flush();
+                try { out.getFD().sync(); } catch (Throwable ignored) { }
+            }
+            if (!tmp.renameTo(f)) {
+                // 有些设备 rename 覆盖会失败：先删再改名（缓存坏了重建即可）
+                //noinspection ResultOfMethodCallIgnored
+                f.delete();
+                //noinspection ResultOfMethodCallIgnored
+                tmp.renameTo(f);
+            }
+        } catch (Throwable ignored) { }
+    }
+
+    /** 清译文缓存：连同 tr 目录一起删 */
+    @JavascriptInterface
+    public void trCacheClear() {
+        try { AppStore.purge(new java.io.File(AppStore.dirB(activity), "tr")); } catch (Throwable ignored) { }
+    }
+
     /* ---------------- 背景图（内置浏览器要用） ---------------- */
 
     /**
