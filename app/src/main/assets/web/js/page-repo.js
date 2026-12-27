@@ -1891,12 +1891,18 @@
     /* 这一条是文件页唯一的横条：左边「渲染 / 源码」，右边留给换行开关
        （代码态）和「取消 / 提交更改」（就地编辑时），全在同一排 ——
        以前代码态会在它下面再顶一条 .code-tools，两条细横线叠着很浪费纵向空间。 */
-    var bar = '<div class="rowflex file-bar" id="fbar">' +
-      '<button class="btn sm" data-mdv="render">渲染</button>' +
-      '<button class="btn sm" data-mdv="code">源码</button></div>';
+    /* 「渲染 / 源码」是同一个视图的两面，不是两个操作 —— 做成一条分段控件
+       （一道浅槽、选中那格浮起来），而不是两颗各带边框的胶囊。
+       以前两颗 .btn.sm 一左一右地摆着，和右边「换行」那颗长得一模一样，
+       一条横条上三颗同等重量的按钮，指示与开关分不出来。 */
+    var bar = '<div class="file-bar" id="fbar">' +
+      '<span class="fb-seg">' +
+      '<button class="fb-seg-btn sel" data-mdv="render">渲染</button>' +
+      '<button class="fb-seg-btn" data-mdv="code">源码</button>' +
+      '</span></div>';
     function setBtn(active) {
       UI.$$('button[data-mdv]', body).forEach(function (b) {
-        b.classList.toggle('primary', b.getAttribute('data-mdv') === active);
+        b.classList.toggle('sel', b.getAttribute('data-mdv') === active);
       });
     }
     function paintRender() {
@@ -2324,13 +2330,13 @@
        一按就换了个色号，整页里就它一块面跟别处不一样。 */
     host.innerHTML =
       '<div class="card flat code-view' + (wrap ? ' wrap' : '') + '" id="codeview">' +
-        (bar ? '' : '<div class="code-tools">' + chip + '<button class="btn sm" id="wraptgl"></button></div>') +
+        (bar ? '' : '<div class="code-tools">' + chip + '<button class="fb-tgl" id="wraptgl"></button></div>') +
         '<div class="code-lines" style="font-size:var(--code-font, ' + size + 'px);' + U.lnCols(totalLines) + '">' + codeRowsHtml(lines, true, totalLines) + '</div>' +
       '</div>';
     if (bar) {
       var tools = document.createElement('span');
       tools.className = 'code-tools in-bar';
-      tools.innerHTML = chip + '<button class="btn sm" id="wraptgl"></button>';
+      tools.innerHTML = chip + '<button class="fb-tgl" id="wraptgl"></button>';
       bar.appendChild(tools);
     }
     var tgl = UI.$('#wraptgl', bar || host);

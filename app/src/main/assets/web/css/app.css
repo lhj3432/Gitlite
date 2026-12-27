@@ -1198,25 +1198,74 @@ html[data-theme="dark"] .breadcrumb {
 .code-view .code-lines { background: transparent; }
 .code-tools { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 6px 10px; }
 /* 文件页顶部那一条（Markdown 的「渲染 / 源码」）：换行开关与就地编辑的
-   「取消 / 提交更改」都挂在它的右端，所以自己不再画底色和分隔线 ——
-   一条横线、一排按钮，别叠成两条。 */
-.file-bar { gap: 6px; padding: 8px 14px; flex-wrap: wrap; }
+   「取消 / 提交更改」都挂在它的右端。底色来自上面「横条材质」那组，
+   这里只管横向排布、留白和一道下分隔线 —— 让下面那块面从一条线开始，
+   而不是直接顶在按钮底下。 */
+.file-bar {
+  display: flex; align-items: center; gap: 8px;
+  padding: 6px 12px; min-height: 46px;
+  border-bottom: 1px solid var(--border-muted);
+}
+
+/* 「渲染 / 源码」：同一个视图的两面，做成分段控件 ——
+   一道浅槽（--field）里放两格，选中那格用强调色浮起来。
+   以前是两颗 .btn.sm 各带一圈边框，跟右边「换行」那颗长得一样，
+   一条横条上三颗同等重量的胶囊，谁是指示谁是开关分不出来。 */
+.fb-seg {
+  display: inline-flex; align-items: center; gap: 2px; flex: none;
+  padding: 2px; border-radius: 10px;
+  background: var(--field); border: 1px solid var(--border-muted);
+}
+.fb-seg-btn {
+  border: 0; background: none; cursor: pointer;
+  padding: 4px 12px; border-radius: 7px;
+  font-size: 13px; font-weight: 600; line-height: 1.5;
+  color: var(--fg-muted);
+}
+.fb-seg-btn.sel { background: var(--accent); color: var(--on-accent); }
+.fb-seg-btn:not(.sel):active { color: var(--fg); }
+
+/* 换行开关：图标 + 两三个字，做成「安静的一枚」—— 无边框、无底色，
+   按下才有一层按压色。它是开关，不该跟视图切换抢同样的分量。 */
+.fb-tgl {
+  display: inline-flex; align-items: center; gap: 5px; flex: none;
+  border: 0; background: none; cursor: pointer;
+  padding: 5px 8px; border-radius: 8px;
+  font-size: 12.5px; line-height: 1.4; color: var(--fg-muted);
+}
+.fb-tgl:active { background: var(--btn-bg-hover); }
 
 /* 「顺手查一下」的结果徽标：左边结论、右边换行开关（.code-tools 两端对齐）。
    大纲只是提示，不抢注意力：正确是灰字，出错才上底色并可点跳到那一行。 */
+/* 语法检查的结论：一句说明，不是一块牌子 ——
+   不留底色、不留内边距，贴着工具栏排。出错时靠颜色 + 虚下划线表示「能点、点了跳行」，
+   以前那层 --danger-subtle 的红底在深色下尤其像一块补丁。 */
 .code-lint {
-  display: inline-flex; align-items: center; gap: 5px;
+  display: inline-flex; align-items: center; gap: 5px; flex: 0 1 auto;
   min-width: 0; max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
-  font-size: 12px; line-height: 1; padding: 4px 9px; border-radius: 999px;
+  font-size: 12px; line-height: 1.4; padding: 0; background: none;
 }
 .code-lint.ok { color: var(--fg-subtle); }
-.code-lint.bad { color: var(--btn-danger-fg); background: var(--danger-subtle); cursor: pointer; }
-.code-lint.bad:active { opacity: .75; }
+.code-lint.bad {
+  color: var(--btn-danger-fg); cursor: pointer;
+  text-decoration: underline dotted; text-underline-offset: 3px;
+}
+.code-lint.bad:active { opacity: .7; }
 .crow.lint-hit .lc { box-shadow: inset 3px 0 0 var(--danger); background: rgba(217, 72, 72, .14); }
 
-.code-tools.in-bar { margin-left: auto; padding: 0; background: none; border: 0; gap: 6px;
+.code-tools.in-bar,
+/* ⚠️ 必须带 html[data-theme] 这一版：上面「横条材质」那组里
+   html[data-theme="dark"] .code-tools 的权重(0,2,1) 压得住 .code-tools.in-bar(0,2,0)，
+   深色主题下会把这层膜又加回来 —— 表现就是检查结果背后凭空一块更深的圆角块。 */
+html[data-theme="dark"] .code-tools.in-bar {
+  /* 右端对齐、可收缩：检查结论长的时候由 .code-lint 自己省略，
+     换行开关和（编辑态的）「取消 / 下一步」永远留在原地不被挤走 */
+  margin-left: auto; padding: 0; background: none; border: 0; gap: 8px;
+  min-width: 0; justify-content: flex-end;
   /* 嵌在 .file-bar 里：那一层已经有一张膜了，这里再叠一张会多出一块深色补丁 */
-  backdrop-filter: none; -webkit-backdrop-filter: none; }
+  backdrop-filter: none; -webkit-backdrop-filter: none;
+  box-shadow: none;
+}
 /* 按行渲染：一行一个 .crow，左边行号右边代码 —— 换行时行号仍钉在逻辑行首，不会错位 */
 .crow { display: flex; align-items: flex-start; min-height: 1.6em; }
 /* 行号栏宽：位数以内自适应，3 位封顶。
