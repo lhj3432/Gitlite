@@ -60,6 +60,8 @@
   var busy = false;
   var shown = false;
   var enabled = false;     // 本页是否开着翻译：原生每换一页都把按钮复位，默认关
+  var toldEmpty = false;   // 「这一页没正文可翻」只报一次
+  var everOk = false;      // 这一页成功落地过译文没有：失败提示只在从没成功过时打扰用户
   var force = false;       // 手动点「翻译」时置 true：不等 REST_DELAY
   var restTimer = 0;
   var scanTimer = 0;
@@ -220,17 +222,23 @@
          ——没有这行的后果是「点了翻译，半天没动静」，视口判定一失手就卡住。 */
       if (waiting() && !restTimer) {
         restTimer = setTimeout(function () { restTimer = 0; kick(); }, REST_DELAY);
+      } else if (enabled && !waiting() && !toldEmpty && !everOk && !shown) {
+        /* 整页确实没有可翻的正文：告一声，别让用户对着一个「原」字干等 */
+        toldEmpty = true;
+        notify('empty');
+        stop();                    // 没东西可翻：顺手把状态收回去，按钮别停在「原」上
       }
       return;
     }
     busy = true;
-    notify(false);
+    notify(enabled);          // 开着就保持「原」：原来这里固定 notify(false)，点一下按钮又弹回「译」
     request(b.map(function (r) { return r.text; })).then(function (arr) {
       busy = false;
       if (!enabled) {                        // 这批回来时已经关掉了
         for (var k0 = 0; k0 < b.length; k0++) b[k0].sent = true;
         return;
       }
+      var failed = 0;
       if (arr && arr.length === b.length) {
         for (var i = 0; i < b.length; i++) {
           if (applyCool[b[i].text] > Date.now()) continue;   // 这段一直被打回去，别再碰
@@ -243,14 +251,24 @@
                放开重试，最多两次，靠 takeBatch 的 REST_DELAY 自然拉开间隔。 */
             b[i].try++;
             b[i].sent = false;
+          } else if (arr[i] === b[i].text && /[A-Za-z]/.test(b[i].text)) {
+            /* 重试也拿不回来，而且这一段本来是该翻的外文：算一次真失败。
+               已经是目标语言的段落（纯中文页）不算 —— 否则一页中文也会报「没翻成」。 */
+            failed++;
           }
         }
       } else {
         /* 这一批没回来：标记成已送，别再无限重试（页面留原文） */
         for (var j = 0; j < b.length; j++) b[j].sent = true;
+        notify('fail');
       }
       shown = jobs.length > 0;
-      notify(shown);
+      if (shown) { everOk = true; notify('on'); }
+      else if (!everOk && failed >= Math.max(2, Math.ceil(b.length / 2))) {
+        /* 半数以上都没翻成才说 —— 一页里只有「Sign in」这类短标签原样返回时别惊动用户 */
+        notify('fail'); toldEmpty = true;
+      }
+      else notify('on');
       setTimeout(kick, 40);    });
   }
 
@@ -275,10 +293,10 @@
     notify(false);
   }
 
-  function notify(on) {
+  function notify(st) {
     try {
       if (window.GitLiteTr && typeof window.GitLiteTr.state === 'function') {
-        window.GitLiteTr.state(on ? 'on' : 'off');
+        window.GitLiteTr.state(st === true ? 'on' : (st === false ? 'off' : st));
       }
     } catch (e) { }
   }
@@ -341,13 +359,16 @@
       if (shown || busy) { stop(); return; }
       enabled = true;
       force = true;
+      toldEmpty = false;
+      everOk = false;
+      notify('on');              // 点了就有反应：按钮马上变成「原」，不必等第一批回来
       scanAll();
       kick();
     },
     /** 页面换了就丢掉上一页的记录，按钮状态复位 */
     reset: function () {
       pending = {}; jobs = []; recs = []; tracked = new WeakSet();
-      busy = false; shown = false; force = false; enabled = false;
+      busy = false; shown = false; force = false; enabled = false; toldEmpty = false; everOk = false;
       clearTimeout(scanTimer); clearTimeout(restTimer); restTimer = 0;
       notify(false);
     }

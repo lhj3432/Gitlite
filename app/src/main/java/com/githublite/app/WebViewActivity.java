@@ -684,13 +684,41 @@ public class WebViewActivity extends Activity {
         } catch (Throwable ignored) { }
     }
 
-    /** 「译 / 原」：一次翻整页，再点一次还原 */
+    /**
+     * 「译 / 原」：一次翻整页，再点一次还原。
+     *
+     * <p>以前这里只发一句 `if(window.__glTr)window.__glTr.toggle()` 就完了：
+     * 页面还没注入（onPageFinished 没到、换页途中、脚本被 CSP 之类挡掉）时
+     * `__glTr` 根本不存在，那个 if 静静跳过 —— 表现就是「点了没反应」，
+     * 而且按钮文字也不动，用户完全不知道发生了什么。
+     *
+     * <p>现在三件事：先改按钮（点了立刻有反馈）→ 注入并调 toggle
+     * → 回执确认 `__glTr` 真的在（不在就补注入重试一次，仍不行给一句人话）。
+     */
     private void toggleTranslate() {
         if (webView == null) return;
+        final boolean want = !trOn;
+        setTrState(want);           // 点了就有反应，不等页面回执
+        runToggle(want, 1);
+    }
+
+    private void runToggle(final boolean want, final int attempt) {
+        final WebView v = webView;
+        if (v == null) return;
         String js = injectScript();
-        if (!js.isEmpty()) webView.evaluateJavascript(js, null);
-        webView.evaluateJavascript(
-                "(function(){try{if(window.__glTr)window.__glTr.toggle();}catch(e){}})()", null);
+        if (!js.isEmpty()) v.evaluateJavascript(js, null);
+        v.evaluateJavascript("(function(){try{if(window.__glTr){window.__glTr.toggle();"
+                + "return 'ok';}}catch(e){}return 'no';})()", value -> {
+            boolean ok = value != null && value.contains("ok");
+            if (ok || !want) return;
+            if (attempt < 2) {
+                if (webView != null) webView.postDelayed(() -> runToggle(want, attempt + 1), 320);
+                return;
+            }
+            setTrState(false);
+            android.widget.Toast.makeText(this, "这一页暂时翻不了：翻译脚本没装上，重新加载页面再试",
+                    android.widget.Toast.LENGTH_SHORT).show();
+        });
     }
 
     /** 顶栏容器：onResume 时按最新的主题/透明度重刷一次配色 */
@@ -759,7 +787,18 @@ public class WebViewActivity extends Activity {
         @android.webkit.JavascriptInterface
         public void state(final String st) {
             runOnUiThread(() -> {
-                setTrState("on".equals(st));
+                if ("empty".equals(st)) {
+                    setTrState(false);
+                    android.widget.Toast.makeText(WebViewActivity.this,
+                            "这一页没有可翻的正文", android.widget.Toast.LENGTH_SHORT).show();
+                } else if ("fail".equals(st)) {
+                    /* 按钮状态交给页面自己收（它还在重试/已停），这里只说一句为什么没变化 */
+                    android.widget.Toast.makeText(WebViewActivity.this,
+                            "没翻成：引擎没返回译文，检查密钥或额度",
+                            android.widget.Toast.LENGTH_SHORT).show();
+                } else {
+                    setTrState("on".equals(st));
+                }
             });
         }
     }
