@@ -646,6 +646,8 @@ public class WebViewActivity extends Activity {
 
     /** 顶栏容器：onResume 时按最新的主题/透明度重刷一次配色 */
     private LinearLayout bar1;
+    /** 长按标题弹出的那一层（null = 没开）：要能被返回键先收掉 */
+    private View pageMenuScrim;
 
     /* ================= 页面基底（背景图） ================= */
 
@@ -689,47 +691,117 @@ public class WebViewActivity extends Activity {
     }
 
     /**
-     * 长按标题弹出的三件事。
+     * 长按标题弹出的三件事：在系统浏览器打开 / 复制链接 / 重新加载。
      *
      * <p>原来「↗ 外部打开」是顶栏上一颗常驻按钮，代价是标题与地址每家少 40dp。
-     * 收进菜单后顶栏只剩「✕ ▾ 标题/地址」，长网址能多显示六七个字符；
-     * 顺手把「复制链接」和「重新加载」也放进来 —— 浏览器里这两件事本来就常做，
-     * 而顶栏上并没有它们的位置。
+     * 收进菜单后顶栏只剩「✕ ▾ 标题/地址」，长网址能多显示六七个字符。
+     *
+     * <p><b>样式跟随全局</b>：早先用的是系统 {@code PopupMenu} —— 白底黑字、方角、
+     * 和这套玻璃面是两个世界。现在自己搭一层：遮罩 + 底部卡片（面 × 1.31 的浓度、
+     * 圆角 20dp、发丝描边、投影），行文字用顶栏同一支前景色，按压反馈是圆角高亮。
+     * 整页换成浅色主题时这套自然跟着变（颜色全从 {@link Theme} 取）。
      */
     private void showPageMenu() {
-        if (webView == null) return;
+        if (webView == null || pageMenuScrim != null) return;
         final String url = webView.getUrl();
         final boolean en = "en".equalsIgnoreCase(Theme.lang(this));
-        android.widget.PopupMenu m = new android.widget.PopupMenu(this, titleView);
-        m.getMenu().add(0, 1, 0, en ? "Open in browser" : "在系统浏览器打开");
-        m.getMenu().add(0, 2, 1, en ? "Copy link" : "复制链接");
-        m.getMenu().add(0, 3, 2, en ? "Reload" : "重新加载");
-        m.setOnMenuItemClickListener(item -> {
-            if (item.getItemId() == 1) {
-                try {
-                    startActivity(new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)));
-                } catch (Throwable ignored) { }
-                return true;
+        final int fg = Theme.fgColor(this);
+        final int muted = Theme.urlColor(this);
+
+        android.widget.FrameLayout scrim = new android.widget.FrameLayout(this);
+        scrim.setBackgroundColor(0x66000000);
+        scrim.setOnClickListener(v -> dismissPageMenu());
+
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(8), dp(6), dp(8), dp(8));
+        android.graphics.drawable.GradientDrawable shape = new android.graphics.drawable.GradientDrawable();
+        shape.setCornerRadius(dp(20));
+        shape.setColor(Theme.menuColor(this));              // 比顶栏厚一档，且有可读性下限
+        shape.setStroke(Math.max(1, dp(0.8f)), Theme.lineColor(this));
+        card.setBackground(shape);
+        card.setElevation(dp(18));
+
+        /* 卡片头：当前站点。让人知道这菜单是「对哪一页」操作的 */
+        TextView head = new TextView(this);
+        try { head.setText(android.net.Uri.parse(url).getHost()); } catch (Throwable ignored) { }
+        if (TextUtils.isEmpty(head.getText())) head.setText(en ? "This page" : "当前页面");
+        head.setTextColor(muted);
+        head.setTextSize(11);
+        head.setSingleLine(true);
+        head.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+        head.setPadding(dp(14), dp(10), dp(14), dp(8));
+        card.addView(head);
+
+        card.addView(menuRow(en ? "Open in browser" : "在系统浏览器打开", fg, () -> {
+            try {
+                startActivity(new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)));
+            } catch (Throwable ignored) { }
+        }));
+
+        card.addView(menuRow(en ? "Copy link" : "复制链接", fg, () -> {
+            try {
+                android.content.ClipboardManager cm = (android.content.ClipboardManager)
+                        getSystemService(CLIPBOARD_SERVICE);
+                if (cm != null && url != null) {
+                    cm.setPrimaryClip(android.content.ClipData.newPlainText("url", url));
+                    android.widget.Toast.makeText(this, en ? "Link copied" : "链接已复制",
+                            android.widget.Toast.LENGTH_SHORT).show();
+                }
+            } catch (Throwable ignored) { }
+        }));
+
+        card.addView(menuRow(en ? "Reload" : "重新加载", fg, () -> {
+            try { webView.reload(); } catch (Throwable ignored) { }
+        }));
+
+        android.widget.FrameLayout.LayoutParams lp = new android.widget.FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.gravity = Gravity.BOTTOM;
+        lp.leftMargin = dp(12);
+        lp.rightMargin = dp(12);
+        lp.bottomMargin = dp(16);
+        scrim.addView(card, lp);
+
+        ((ViewGroup) findViewById(android.R.id.content)).addView(scrim,
+                new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT));
+        pageMenuScrim = scrim;
+
+        /* 进场：遮罩淡入 + 卡片从下抬 24dp。和前端 sheet 的 rise 一样，不弹跳 */
+        scrim.setAlpha(0f);
+        card.setTranslationY(dp(24));
+        scrim.animate().alpha(1f).setDuration(140).start();
+        card.animate().translationY(0f).setDuration(180).start();
+    }
+
+    /** 菜单里的一行：圆角按压反馈 + 主题前景色 */
+    private TextView menuRow(String label, int fg, Runnable action) {
+        TextView row = new TextView(this);
+        row.setText(label);
+        row.setTextColor(fg);
+        row.setTextSize(15);
+        row.setPadding(dp(14), dp(13), dp(14), dp(13));
+        android.graphics.drawable.GradientDrawable pressed = new android.graphics.drawable.GradientDrawable();
+        pressed.setCornerRadius(dp(14));
+        pressed.setColor(Theme.isDark(this) ? 0x1FFFFFFF : 0x12000000);
+        android.graphics.drawable.StateListDrawable sl = new android.graphics.drawable.StateListDrawable();
+        sl.addState(new int[]{android.R.attr.state_pressed}, pressed);
+        sl.addState(new int[0], new android.graphics.drawable.ColorDrawable(0x00000000));
+        row.setBackground(sl);
+        row.setOnClickListener(v -> { dismissPageMenu(); action.run(); });
+        return row;
+    }
+
+    private void dismissPageMenu() {
+        final View scrim = pageMenuScrim;
+        pageMenuScrim = null;
+        if (scrim == null) return;
+        scrim.animate().alpha(0f).setDuration(120).withEndAction(() -> {
+            if (scrim.getParent() instanceof ViewGroup) {
+                ((ViewGroup) scrim.getParent()).removeView(scrim);
             }
-            if (item.getItemId() == 2) {
-                try {
-                    android.content.ClipboardManager cm = (android.content.ClipboardManager)
-                            getSystemService(CLIPBOARD_SERVICE);
-                    if (cm != null && url != null) {
-                        cm.setPrimaryClip(android.content.ClipData.newPlainText("url", url));
-                        android.widget.Toast.makeText(this, en ? "Link copied" : "链接已复制",
-                                android.widget.Toast.LENGTH_SHORT).show();
-                    }
-                } catch (Throwable ignored) { }
-                return true;
-            }
-            if (item.getItemId() == 3) {
-                try { webView.reload(); } catch (Throwable ignored) { }
-                return true;
-            }
-            return false;
-        });
-        m.show();
+        }).start();
     }
 
     /* ================= 最小化 / 回到浏览器 ================= */
@@ -767,6 +839,8 @@ public class WebViewActivity extends Activity {
     protected void onResume() {
         super.onResume();
         suspended = false;   // 又看得见了，主界面的回跳按钮该收起来
+        /* 菜单是临时层：回到前台时不该还挂着 */
+        dismissPageMenu();
         /* 单实例窗口：用户回主界面把主题/透明度改了再回来，这一页不会重建，
            配色得当场重读一遍，否则顶栏还停在旧数值上。 */
         applyBarSkin();
@@ -818,6 +892,10 @@ public class WebViewActivity extends Activity {
 
     /** 返回键的处理体（由 onCreate 里注册的 OnBackInvokedCallback 调用） */
     private void handleBack() {
+        if (pageMenuScrim != null) {        // 菜单开着：返回先收菜单
+            dismissPageMenu();
+            return;
+        }
         if (customView != null) {           // 视频全屏中：先退出全屏
             exitFullscreen();
             return;

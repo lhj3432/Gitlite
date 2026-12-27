@@ -139,6 +139,19 @@ final class Theme {
         return 0.42f;                      // 与 App.SURFACE_T_DEF 同一个默认
     }
 
+    /**
+     * 菜单 / 浮层底色：比「面」厚一档，而且**带一个可读性下限**。
+     *
+     * <p>普通面可以一路透到只剩壁纸（那是用户自己要的效果），但弹出来的菜单不行：
+     * 它压在一张网页上，全局透明度拉到 100% 时若还按面走，白字会直接糊在正文里。
+     * 所以 alpha 取 `max(180, 面 × 1.31)` —— 深浅底色仍由主题决定。
+     */
+    static int menuColor(Context c) {
+        int base = Surface.base(c);
+        int a = Math.max(180, Math.min(255, Math.round(Surface.alpha(c) * 1.31f)));
+        return (a << 24) | (base & 0x00FFFFFF);
+    }
+
     /** 顶栏底色：直接取「面」这一层，算式统一在 {@link Surface} 里 */
     static int barBg(Context c) {
         return Surface.of(c, 1f);
