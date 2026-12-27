@@ -1,3 +1,34 @@
+# GitLite v1.3.83（地址核对无误：撤掉已失效的「云速」候选，下载失败开始点名到通道）
+
+> 版本 1.3.83 / 1003083。
+
+这一版先回答那个问题：**拼给通道的地址没有错**。三条候选逐一实测：
+
+- `https://api.github.com/repos/{owner}/{repo}/contents/{path}?ref={ref}` —— 带令牌 200、
+  返回 `application/vnd.github.raw`（38 658 B）；不带令牌被限流 403；
+- `https://raw.githubusercontent.com/{owner}/{repo}/{ref}/{path}` —— 200 / 3 808 B；
+- 拿镜像套它：`https://gh-proxy.com/https://raw.githubusercontent.com/…` —— 200 / 3 808 B，
+  说明「前缀 + 原地址」这个拼法本身是通的。
+
+真正失效的是**云速（jsDelivr）**那条：`https://cdn.jsdelivr.net/gh/{owner}/{repo}@{ref}/{path}`
+现在一律 `301 → raw.githubusercontent.com`（连我们自己的公开仓库也这样），等于绕回国内最容易断的路。
+
+## 改动
+
+1. **撤掉云速候选**（`page-repo.js`）：`cdnUrl` 恒为空串，候选链变成
+   「官方接口 → raw 直连 → raw 镜像（用户通道）」。少一条注定 301 的候选，
+   少白等一个连接期，下载列表里也不会再出现「云速」这个误导人的名字。
+2. **下载失败开始点名到通道**（`JsBridge.streamDownload`）：每个失败点都记一条流水
+   （`官方接口: HTTP 403` / `raw 直连: 连不上` / `加速1: HTTP 404` / `落盘失败（存储空间或权限）`），
+   收尾时合并进失败提示（≤240 字）。以前只报「最后一条候选为什么失败」，
+   换个结构就完全看不出卡在哪一环。
+
+## 验证
+
+- `qa-repodl.js` 复跑：`cdn:""`、五参数形态正确、`ERR []`；
+- 构建通过，双锁 `1.3.83 / 1003083`；前端 36 文件 0 问题；存储体检 0 违规；
+  证书 `d824a1d4…1dd88` 与历版一致。
+
 # GitLite v1.3.82（零字节失败不再一秒一跳，先把连接期等满）
 
 > 版本 1.3.82 / 1003082。

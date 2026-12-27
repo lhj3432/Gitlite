@@ -4754,6 +4754,10 @@ public class JsBridge {
         }
         String reason = "";
         String usedChannel = "";
+        /* 每条候选各为什么失败，攒起来交给调用方。
+           以前只留「最后一条」的原因，用户看到「4 条通道都试过了，HTTP 404」
+           根本不知道是哪条 404、哪条连不上 —— 排查全靠猜。 */
+        final StringBuilder trace = new StringBuilder();
         for (int ci = 0; ci < cands.size(); ci++) {
             String cand = cands.get(ci);
             if (st.canceled) break;
@@ -4806,6 +4810,7 @@ public class JsBridge {
                     ci = -1;                 /* for 的 ci++ 会把它变回 0 */
                     continue;
                 }
+                noteCandFail(trace, cand, reason);
                 /* 一个字节都没拿到就失败：等这条候选的连接期满再换下一条。
                    和 DownloadManager 那条路同一条规矩（见 DlTask.switchDue）——
                    这种失败来得太快，不拦一下就是「一秒一跳」把通道全走完。 */
@@ -4816,6 +4821,7 @@ public class JsBridge {
             }
             if (n <= 0) {
                 reason = "内容是空的";
+                noteCandFail(trace, cand, reason);
                 if (ci + 1 < cands.size()) {
                     sleepUntil((st.candAt > 0 ? st.candAt : st.startedAt) + sConnectMs, st);
                 }
@@ -4824,7 +4830,8 @@ public class JsBridge {
             /* 免费代理偶尔会「200 + 一张 HTML 错误页」。大小对不上很难查，
                但文件头骗不了人 —— 认不出来的当这条通道失败，换下一条。 */
             if (!looksLikeFile(tmp, name)) {
-                reason = "通道返回的不是文件（多半是代理的错误页）";
+                reason = "返回的不是文件（多半是代理错误页）";
+                noteCandFail(trace, cand, reason);
                 continue;
             }
             /* 一个 .md/.yml/.sh 里当然不会有 <!DOCTYPE html>。免费代理偶尔
@@ -4832,7 +4839,8 @@ public class JsBridge {
                以前只对 zip/apk 验过魔数，文本文件就这么被存下来了 ——
                用户打开一看是网页，等于「下下来的文件是坏的」。 */
             if (looksLikeHtmlErrorPage(tmp, name)) {
-                reason = "通道返回的是网页而不是文件（多半是代理的错误页）";
+                reason = "返回的是网页而不是文件（多半是代理错误页）";
+                noteCandFail(trace, cand, reason);
                 continue;
             }
             /*
@@ -4859,7 +4867,11 @@ public class JsBridge {
             }
             String[] outName = new String[1];
             boolean moved = moveToPublicDownloads(tmp, name, category, outName);
-            if (!moved) { reason = "落盘失败（存储空间或权限）"; continue; }
+            if (!moved) {
+                reason = "落盘失败（存储空间或权限）";
+                noteCandFail(trace, cand, reason);
+                continue;
+            }
             final String fSaved = (outName[0] == null || outName[0].isEmpty()) ? safeName(name) : outName[0];
             final long fBytes = n;
             /* 存显示名：这条记录将来任何地方回显时，用户看到的都该是
@@ -4923,7 +4935,9 @@ public class JsBridge {
         }
         /* 记下最后一条通道的失败原因：全部走完时由调用方告诉用户「为什么」，
            比一句笼统的「下载失败」有用得多 */
-        lastStreamFailReason = reason == null ? "" : reason;
+        lastStreamFailReason = trace.length() > 0
+                ? clipTrace(trace.toString())
+                : (reason == null ? "" : reason);
         /* 交给 DownloadManager 兜底：它会自己登记任务，进行中状态照样能显示 */
         return false;
     }
@@ -7026,6 +7040,21 @@ public class JsBridge {
             }
         } catch (Throwable ignored) { }
         return false;
+    }
+
+    /** 记一条「这条通道为什么不行」，给最后的失败提示用 */
+    private static void noteCandFail(StringBuilder trace, String cand, String why) {
+        if (trace == null) return;
+        String ch = DownloadChannels.channelName(cand);
+        String w = (why == null || why.isEmpty()) ? "失败" : why;
+        if (trace.length() > 0) trace.append("；");
+        trace.append(ch).append(":").append(w);
+    }
+
+    /** 失败流水别太长：塞满一句话就够了，长了 Toast 也显示不下 */
+    private static String clipTrace(String s) {
+        if (s == null) return "";
+        return s.length() <= 240 ? s : s.substring(0, 240) + "…";
     }
 
     /**
