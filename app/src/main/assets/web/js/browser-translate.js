@@ -102,7 +102,7 @@
     if (applyCool[s.trim()] > Date.now()) return false;
     if (outSet[s.trim()]) return false;
     tracked.add(node);
-    recs.push({ node: node, text: s.trim(), orig: s, at: Date.now(), sent: false });
+    recs.push({ node: node, text: s.trim(), orig: s, at: Date.now(), sent: false, try: 0 });
     observe(node);
     if (recs.length >= MAX_NODES) return true;
     return true;
@@ -237,6 +237,12 @@
           if (arr[i] && arr[i] !== b[i].text && put(b[i].node, arr[i], b[i].orig)) {
             jobs.push({ node: b[i].node, orig: b[i].orig });
             bumpText(b[i].text);
+          } else if (arr[i] === b[i].text && b[i].try < 2) {
+            /* 回来的还是原文：这一段这次没翻成（引擎在退避 / 密钥刚填上 / 时段限流）。
+               以前直接标成「已送」，整页就那样停在英文上，用户只会觉得「翻译没生效」。
+               放开重试，最多两次，靠 takeBatch 的 REST_DELAY 自然拉开间隔。 */
+            b[i].try++;
+            b[i].sent = false;
           }
         }
       } else {

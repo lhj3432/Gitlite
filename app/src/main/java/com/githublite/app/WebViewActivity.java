@@ -226,11 +226,11 @@ public class WebViewActivity extends Activity {
            翻译本身在主界面那份 translate.js 里做（引擎/Key/顺序只有一份实现），
            这里只负责收集正文、送回译文（见 assets/web/js/browser-translate.js）。 */
         trBtn = new TextView(this);
-        trBtn.setText("译");
         trBtn.setTextColor(Color.WHITE);
         trBtn.setTextSize(14);
         trBtn.setPadding(dp(12), dp(4), dp(4), dp(4));
         trBtn.setOnClickListener(v -> toggleTranslate());
+        setTrState(false);          // 默认「译」，不带底色
         bar1.addView(trBtn);
 
         TextView external = new TextView(this);
@@ -481,7 +481,8 @@ public class WebViewActivity extends Activity {
                 if (!TextUtils.isEmpty(u)) currentUrl = u;
                 /* 新的一页：注入整页翻译脚本，并把按钮复位成「译」。
                    每个文档都要注入一次（站内跳转换了文档，上一份脚本就没了）。 */
-                if (trBtn != null) trBtn.setText("译");
+                setTrState(false);
+                trEngineTold = false;
                 injectAll(view);
             }
         });
@@ -680,9 +681,26 @@ public class WebViewActivity extends Activity {
                 "(function(){try{if(window.__glTr)window.__glTr.toggle();}catch(e){}})()", null);
     }
 
-    /** translate.js 算完的译文送到页面里落地（由 JsBridge.trBrowserResult 调） */
-    void deliverTranslation(String batchId, String resultsJson) {
+    /** 这一页已经报过「用哪个引擎」的提示没有：一次就够，不必每批都弹 */
+    private boolean trEngineTold = false;
+
+    /**
+     * translate.js 算完的译文送到页面里落地（由 JsBridge.trBrowserResult 调）。
+     *
+     * <p>{@code enginesJson} 是这一批实际干活的引擎（`["baidu"]`），空数组表示一条都没翻成。
+     * 第一批发回来时弹一次提示：让用户当场知道是自己填的 Key 在翻，
+     * 还是已经退到 MyMemory 兜底 —— 以前这块完全没提示，很容易误判成「Key 没被用上」。
+     */
+    void deliverTranslation(String batchId, String resultsJson, String enginesJson) {
         if (webView == null || batchId == null) return;
+        if (!trEngineTold) {
+            trEngineTold = true;
+            String tip = engineTip(enginesJson);
+            if (tip != null) {
+                runOnUiThread(() -> android.widget.Toast.makeText(this, tip,
+                        android.widget.Toast.LENGTH_SHORT).show());
+            }
+        }
         final String js = "window.__glApply&&window.__glApply("
                 + org.json.JSONObject.quote(batchId) + ","
                 + (resultsJson == null || resultsJson.isEmpty() ? "[]" : resultsJson) + ")";
@@ -691,6 +709,25 @@ public class WebViewActivity extends Activity {
                 try { webView.evaluateJavascript(js, null); } catch (Throwable ignored) { }
             }
         });
+    }
+
+    /** 把 `["baidu"]` 翻成人话：`整页翻译 · 百度` / `整页翻译没翻成，检查引擎密钥` */
+    private String engineTip(String enginesJson) {
+        String names = "";
+        try {
+            org.json.JSONArray a = new org.json.JSONArray(enginesJson == null ? "[]" : enginesJson);
+            for (int i = 0; i < a.length(); i++) {
+                String k = a.optString(i, "");
+                String n;
+                if ("baidu".equals(k)) n = "百度";
+                else if ("deepl".equals(k)) n = "DeepL";
+                else if ("mymemory".equals(k)) n = "MyMemory";
+                else continue;
+                names = names.isEmpty() ? n : names + " / " + n;
+            }
+        } catch (Throwable ignored) { }
+        if (names.isEmpty()) return null;      // 这一批没有成果：不弹（多半是还在排队）
+        return "整页翻译 · " + names;
     }
 
     /** 页面里的 GitLiteTr：请求翻译 / 上报状态 */
@@ -705,9 +742,25 @@ public class WebViewActivity extends Activity {
         @android.webkit.JavascriptInterface
         public void state(final String st) {
             runOnUiThread(() -> {
-                if (trBtn != null) trBtn.setText("on".equals(st) ? "原" : "译");
+                setTrState("on".equals(st));
             });
         }
+    }
+
+    /**
+     * 翻译按钮的开关外观：关着是「译」、透明底；开着是「原」，带一层浅底。
+     *
+     * <p>只改文字的话「这一页翻了没翻」要靠读字猜 —— 加上底色，一眼能看出状态。
+     * 底色用白色 20% 而不是主题强调色：浏览器的顶栏在深色/浅色主题下都是深色，
+     * 白色透一点最稳，不跟各页面的配色打架。
+     */
+    private void setTrState(boolean on) {
+        if (trBtn == null) return;
+        trBtn.setText(on ? "原" : "译");
+        android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable();
+        g.setCornerRadius(dp(10));
+        g.setColor(on ? 0x33FFFFFF : 0x00000000);
+        trBtn.setBackground(g);
     }
 
     /* ================= 页面基底（背景图） ================= */

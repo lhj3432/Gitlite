@@ -1531,7 +1531,14 @@ public class JsBridge {
     @JavascriptInterface
     public void trBrowserResult(String batchId, String resultsJson) {
         WebViewActivity page = WebViewActivity.current();
-        if (page != null) page.deliverTranslation(batchId, resultsJson);
+        if (page != null) page.deliverTranslation(batchId, resultsJson, null);
+    }
+
+    /** 同上，多带一份「这一批是谁翻的」（`["baidu"]`），浏览器那边据此弹一次提示 */
+    @JavascriptInterface
+    public void trBrowserResult2(String batchId, String resultsJson, String enginesJson) {
+        WebViewActivity page = WebViewActivity.current();
+        if (page != null) page.deliverTranslation(batchId, resultsJson, enginesJson);
     }
 
     /* ---------------- 译文缓存（B 目录） ----------------

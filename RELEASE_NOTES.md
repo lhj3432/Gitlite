@@ -1,3 +1,28 @@
+# GitLite v1.3.70（内置浏览器：译文用哪家引擎当场可见 + 翻译图标带开关外观）
+
+> 版本 1.3.70 / 1003070。让「点译之后到底是谁在翻」这件事有个说法，顺带修掉内置浏览器批次被主界面作废、失败段不重试两个真问题。
+
+| 项 | 现在 |
+| --- | --- |
+| 引擎回传 | 内置浏览器的一批译文连同「这一批实际干活的引擎」一起交回：`trBrowserResult2(id, results, engines)` |
+| 首屏提示 | 每页第一次成批翻完弹一次：`整页翻译 · 百度` / `整页翻译 · DeepL` / `整页翻译 · MyMemory` |
+| 与主界面解耦 | 浏览器批次不再带主界面的 `state.seq`，主界面重画不再把正在跑的批次整批作废 |
+| 失败重试 | 回来的还是原文的段落不再一次判死，最多重试两次（间隔靠既有的 400ms 批间隔） |
+| 翻译按钮 | 有开/关两种外观：关=透明底「译」，开=圆角浅色底「原」 |
+
+## 细节
+
+- `translateTexts()` 里收集 `u.eng`（真正落地的引擎）到 `state.lastEngines`，`browserBatch` 去重后随结果回传；老桥不存在时退回原来两参调用。
+- `routeUnits` 的 `seqAt` 守卫改成「未传即不做版本判断」：`seqAt !== undefined && seqAt !== state.seq` 共 9 处。内置浏览器没有自己的页，本来就不该被主界面 `restoreAll()` 作废。
+- 页面侧 `browser-translate.js`：`rec` 增加 `try`，结果等于原文时 `sent=false; try++`（上限 2），不会再出现「点了译，整页停在英文上还以为 Key 没用上」。
+- 原生 `WebViewActivity.deliverTranslation(id, results, engines)`：解析 `engines` 给人话，每页只弹一次（`trEngineTold`，`onPageFinished` 复位）；空数组表示这批没成果，不弹。
+
+## 验证
+
+- 桩环境 `GhTranslator.browserBatch('b1', [...])`：配百度 Key → 回传 `["baidu"]`，译文带百度桩前缀；清空 Key → 回传 `["mymemory"]`（这条正好复现「看着像只走 MyMemory」的观感，现在能看见原因）。
+- `qa-tr-settings / qa-tr-browser / ui11` 三套回归 `errs: []`、`ERR: []`。
+- 包内前端核对 37 个文件、0 个有问题；证书 SHA-256 与历版一致。
+
 # GitLite v1.3.69（翻译：手动启用即解除当天停用）
 
 > 版本 1.3.69 / 1003069。给「自动停用」留一个人工闸门：不信这一天的判断就自己开回来。

@@ -888,7 +888,8 @@
   /* 放弃之后冷却多久：页面每变一次都会重新采集，不冷却的话同一段翻不成的
      文字会在「采集 → 试两轮 → 放弃 → 再采集」里无限转下去。 */
   var COOL_MS = 60000;
-  var state = { seq: 1, busy: false, done: false, nodes: [], okCount: 0, used: {}, silent: true,
+  var state = {
+    lastEngines: [], seq: 1, busy: false, done: false, nodes: [], okCount: 0, used: {}, silent: true,
     tries: {}, flying: {}, cool: {}, giveUp: 0,
     manual: false,      /* 用户手动翻的这一批还没结束（自动开关关着也要让它落地） */
     recent: {},         /* key → {t0,n}：同一段文字最近几秒落地了多少次 */
@@ -967,14 +968,14 @@
   function runBaidu(units, seqAt) {
     var batches = chunkByChars(units, BAIDU_MAX_CHARS, BAIDU_MAX_ITEMS);
     return mapLimit(batches, 3, function (b) {
-      if (seqAt !== state.seq) return null;
+      if (seqAt !== undefined && seqAt !== state.seq) return null;
       var lines = b.map(function (u) { return u.text; });
       var sent = 0;
       for (var q = 0; q < lines.length; q++) sent += lines[q].length;
       return baiduBatch(lines).then(function (arr) {
         addUsed(KEY_BAIDU_USED, sent);
         for (var i = 0; i < b.length; i++) {
-          if (seqAt !== state.seq) break;
+          if (seqAt !== undefined && seqAt !== state.seq) break;
           if (!commitUnit(b[i], arr[i])) failUnit(b[i]);
         }
       }, function (err) {
@@ -984,13 +985,13 @@
         if (err && err.dead) setOff('baidu', true);
         for (var i = 0; i < b.length; i++) failUnit(b[i], soft);
       });
-    }, function () { return seqAt !== state.seq; });
+    }, function () { return seqAt !== undefined && seqAt !== state.seq; });
   }
 
   function runDeepl(units, seqAt) {
     var batches = chunkByChars(units, DEEPL_MAX_CHARS, DEEPL_MAX_ITEMS);
     return mapLimit(batches, 2, function (b) {
-      if (seqAt !== state.seq) return null;
+      if (seqAt !== undefined && seqAt !== state.seq) return null;
       var body = b.map(function (u) { return 'text=' + encodeURIComponent(u.text); }).join('&') +
         '&target_lang=' + encodeURIComponent(deeplLang(TO) || 'ZH-HANS');
       return deeplPost(body).then(function (arr) {
@@ -998,7 +999,7 @@
         var sent = 0;
         for (var i = 0; i < b.length; i++) {
           sent += b[i].text.length;
-          if (seqAt !== state.seq) break;
+          if (seqAt !== undefined && seqAt !== state.seq) break;
           if (!commitUnit(b[i], arr[i])) failUnit(b[i]);
         }
         addUsed(KEY_DEEPL_USED, sent);
@@ -1008,12 +1009,12 @@
         var soft = !!(err && err.rate);
         for (var i = 0; i < b.length; i++) failUnit(b[i], soft);
       });
-    }, function () { return seqAt !== state.seq; });
+    }, function () { return seqAt !== undefined && seqAt !== state.seq; });
   }
 
   function runMymemory(units, seqAt) {
     return mapLimit(units, 4, function (u) {
-      if (seqAt !== state.seq) return null;
+      if (seqAt !== undefined && seqAt !== state.seq) return null;
       if (u.bytes > MM_MAX_BYTES) { failUnit(u); return null; }
       return mmGet(u.text).then(function (dst) {
         addUsed(KEY_MM_USED, u.text.length);
@@ -1022,7 +1023,7 @@
         if (err && err.quota) markDead('mymemory');
         failUnit(u);
       });
-    }, function () { return seqAt !== state.seq; });
+    }, function () { return seqAt !== undefined && seqAt !== state.seq; });
   }
 
   /* ================= 调度 ================= */
@@ -1686,7 +1687,12 @@
       units.push({ text: pr.text, src: norm(texts[i]), tokens: pr.tokens,
         cls: classOf(pr.text, null), bytes: utf8len(pr.text), nodes: [], ci: 0, eng: '', out: null });
     }
-    return routeUnits(units, state.seq).then(function () {
+    state.lastEngines = [];
+    /* 内置浏览器没有自己的「页」：不带 seq，主界面那边重画也不会把这一批作废 */
+    return routeUnits(units).then(function () {
+      for (var j = 0; j < units.length; j++) {
+        if (units[j].out != null && units[j].eng) state.lastEngines.push(units[j].eng);
+      }
       return units.map(function (u) { return u.out != null ? u.out : u.src; });
     });
   }
@@ -1752,12 +1758,30 @@
         : Promise.resolve({ engine: 'deepl', ok: false }));
       return Promise.all(out);
     },
+    /* 内置浏览器的一批正文：翻完把译文和「这一批是谁翻的」一起交回去。
+       引擎名给浏览器那边弹一次提示用 —— 用户点「译」之后总分不清是自己填的
+       Key 在干活，还是已经悄悄退到 MyMemory 兜底了。 */
     browserBatch: function (batchId, texts) {
-      function done(arr) {
-        try { window.NativeBridge.trBrowserResult(batchId, JSON.stringify(arr)); } catch (e) { }
+      function done(arr, engines) {
+        var nb = window.NativeBridge;
+        try {
+          if (nb && typeof nb.trBrowserResult2 === 'function') {
+            nb.trBrowserResult2(batchId, JSON.stringify(arr), JSON.stringify(engines || []));
+          } else if (nb && typeof nb.trBrowserResult === 'function') {
+            nb.trBrowserResult(batchId, JSON.stringify(arr));
+          }
+        } catch (e) { }
       }
-      if (!Array.isArray(texts) || !texts.length) { done([]); return; }
-      translateTexts(texts).then(done, function () { done(texts.map(function (t) { return t; })); });
+      if (!Array.isArray(texts) || !texts.length) { done([], []); return; }
+      translateTexts(texts).then(function (arr) {
+        var m = {}, list = [];
+        for (var i = 0; i < state.lastEngines.length; i++) {
+          var k = state.lastEngines[i];
+          if (!k || m[k]) continue;
+          m[k] = 1; list.push(k);
+        }
+        done(arr, list);
+      }, function () { done(texts.map(function (t) { return t; }), []); });
     },
     /* 设置页那一行要的元信息（沿用旧接口名，page-user.js 不用改） */
     _order: function () { return orderList().filter(function (k) { return !isOff(k); }).concat(offList()); },
