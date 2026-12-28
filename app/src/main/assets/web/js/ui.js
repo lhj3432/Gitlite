@@ -450,7 +450,7 @@
       if (!e || !e.rateLimited) return '';
       var at = e.resetAt || 0;
       if (!at || at <= Date.now()) return window.I18n.t('接口频率已达上限，稍等片刻再试。');
-      return '<span data-rate="' + at + window.I18n.t('">接口频率已达上限，') + Math.ceil((at - Date.now()) / 1000) + window.I18n.t(' 秒后可重试。</span>');
+      return '<span data-rate="' + at + '">' + window.I18n.t('接口频率已达上限，') + Math.ceil((at - Date.now()) / 1000) + window.I18n.t(' 秒后可重试。') + '</span>';
     },
     startRateTicker: function () {
       if (UI._rateTimer) return;

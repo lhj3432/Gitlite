@@ -1321,7 +1321,7 @@
 
   /* ============ Gist ============ */
   P.gists = {
-    title: window.I18n.t('我的 Gist'),
+    title: function () { return window.I18n.t('我的 Gist'); },
     render: function (ctx, host) {
       if (!window.Session.isLogin) return window.needLogin(host);
       var type = ctx.query.type === 'starred' ? 'starred' : 'mine';
@@ -2055,7 +2055,7 @@
   /* ============ 我的 ============ */
   P.profile = {
     tab: 'profile',
-    title: window.I18n.t('我的'),
+    title: function () { return window.I18n.t('我的'); },
     render: function (ctx, host) {
       if (!window.Session.isLogin) {
         /* 未登录页（按用户要求）：登录卡之外，「设置」和「关于」始终在。
@@ -2654,7 +2654,7 @@
   }
 
   P.settings = {
-    title: window.I18n.t('设置'),
+    title: function () { return window.I18n.t('设置'); },
     render: function (ctx, host) {
       /* 标题是字符串快照，Router 读它时不会重算。切语言后如果不刷，
          顶栏会一直停在旧语言。每次 render 刷一次最省事。 */

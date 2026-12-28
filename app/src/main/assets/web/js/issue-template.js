@@ -182,12 +182,12 @@
      自己并没有 .github/ISSUE_TEMPLATE/ —— 只认仓库文件的话，用户装上新版
      在自家仓库里仍然看不到任何变化。这三个分类不需要仓库做任何配置。 */
   var BUILTIN = [
-    { kind: 'md', name: window.I18n.t('问题反馈'), about: window.I18n.t('可复现的异常 / Bug'), title: '[Bug] ', labels: ['bug'],
-      body: window.I18n.t('## 问题描述\n\n\n## 复现步骤\n1. \n2. \n\n## 期望结果\n\n\n## 实际结果\n\n\n## 环境\n- 软件版本：\n- 设备 / 系统：\n') },
-    { kind: 'md', name: window.I18n.t('功能建议'), about: window.I18n.t('新想法或改进'), title: '[Feature] ', labels: ['enhancement'],
-      body: window.I18n.t('## 想解决什么问题\n\n\n## 期望的效果\n\n\n## 备选方案（可选）\n\n') },
-    { kind: 'md', name: window.I18n.t('提问 / 讨论'), about: window.I18n.t('使用上的疑问'), title: '[Question] ', labels: ['question'],
-      body: window.I18n.t('## 问题\n\n\n## 已经尝试过\n\n') }
+    { kind: 'md', name: '问题反馈', about: '可复现的异常 / Bug', title: '[Bug] ', labels: ['bug'],
+      body: '## 问题描述\n\n\n## 复现步骤\n1. \n2. \n\n## 期望结果\n\n\n## 实际结果\n\n\n## 环境\n- 软件版本：\n- 设备 / 系统：\n' },
+    { kind: 'md', name: '功能建议', about: '新想法或改进', title: '[Feature] ', labels: ['enhancement'],
+      body: '## 想解决什么问题\n\n\n## 期望的效果\n\n\n## 备选方案（可选）\n\n' },
+    { kind: 'md', name: '提问 / 讨论', about: '使用上的疑问', title: '[Question] ', labels: ['question'],
+      body: '## 问题\n\n\n## 已经尝试过\n\n' }
   ];
   function builtinData() {
     return { templates: BUILTIN.slice(), blank: true, contacts: [], builtin: true };
@@ -273,8 +273,8 @@
         : window.I18n.t('仓库维护者预设了议题模板，选一个会自动填好标题、正文和标签')) + '</div>';
     tpls.forEach(function (t, i) {
       inner += '<button type="button" class="itpl-card" data-i="' + i + '" style="' + card + '">' +
-        '<strong>' + U.esc(t.name) + '</strong>' +
-        (t.about ? '<span style="' + sub + '">' + U.esc(t.about) + '</span>' : '') +
+        '<strong>' + U.esc(window.I18n.t(t.name)) + '</strong>' +
+        (t.about ? '<span style="' + sub + '">' + U.esc(window.I18n.t(t.about)) + '</span>' : '') +
         (t.labels && t.labels.length
           ? '<span style="' + sub + '">' + U.esc(t.labels.join(' · ')) + '</span>' : '') +
         '</button>';
@@ -339,7 +339,7 @@
         }
         var i = b.getAttribute('data-i');
         var picked = i === null ? null : tpls[+i];
-        setActive(picked ? picked.name : window.I18n.t('空白议题'), false);
+        setActive(picked ? window.I18n.t(picked.name) : window.I18n.t('空白议题'), false);
         /* 选中后保持展开：用户会连点切换分类，收起来反而多点一次 */
         onPick(picked);
       };
@@ -349,7 +349,7 @@
     /* 仓库关掉「空白议题」时，调用方会自动套第一个模板；这里把头部
        同步成那个名字，否则合拢状态下用户不知道已经选了哪个。
        条件与 page-repo.js 的 tplRequired 完全一致。 */
-    setActive(data && data.blank === false && tpls.length ? tpls[0].name : '',
+    setActive(data && data.blank === false && tpls.length ? window.I18n.t(tpls[0].name) : '',
       data && data.blank === false && tpls.length);
     setExpanded(false);   // 默认合拢
 

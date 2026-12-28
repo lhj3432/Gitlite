@@ -8,7 +8,7 @@
   /* ================= 登录 ================= */
   P.login = {
     noTab: true,
-    title: window.I18n.t('登录'),
+    title: function () { return window.I18n.t('登录'); },
     render: function (ctx, host) {
       var redirect = ctx.query.redirect || '/';
       host.innerHTML =
@@ -210,7 +210,7 @@
   /* ================= 首页动态 ================= */
   P.feed = {
     tab: 'home',
-    title: window.I18n.t("首页"),
+    title: function () { return window.I18n.t("首页"); },
     render: function (ctx, host) {
       if (!window.Session.isLogin) return guestHome(ctx, host);
       var user = window.Session.user;
@@ -881,7 +881,14 @@
       case 'PullRequestReviewCommentEvent': iconName = 'comment'; head = whoHtml + window.I18n.t(" 评论了 PR 代码 于 ") + repoHtml; break;
       case 'ReleaseEvent': iconName = 'tag'; head = whoHtml + window.I18n.t(" 发布了 ") + U.esc((p.release && p.release.tag_name) || window.I18n.t("新版本")) + window.I18n.t(' 于 ') + repoHtml; break;
       case 'FollowEvent': iconName = 'person'; head = whoHtml + window.I18n.t(' 关注了 <a href="#/') + U.esc(p.target && p.target.login) + '">' + U.esc(p.target && p.target.login) + '</a>'; break;
-      case 'MemberEvent': iconName = 'people'; head = whoHtml + window.I18n.t(' 将 <a href="#/') + U.esc(p.member && p.member.login) + '">' + U.esc(p.member && p.member.login) + window.I18n.t('</a> 添加为 ') + repoHtml + window.I18n.t(' 的协作者'); break;
+      case 'MemberEvent': iconName = 'people';
+        /* 这句是「A 把 B 加为某仓库的协作者」，中英词序完全不同，
+           拼碎片拼不出一句通顺的英文，改走整句模板。 */
+        var mLogin = U.esc(p.member && p.member.login);
+        head = whoHtml + window.tf('将 {m} 添加为 {repo} 的协作者', {
+          m: '<a href="#/' + mLogin + '">' + mLogin + '</a>',
+          repo: repoHtml
+        }); break;
       case 'ForkEvent2': break;
       case 'GollumEvent': iconName = 'book'; head = whoHtml + window.I18n.t(" 编辑了 ") + repoHtml + window.I18n.t(" 的 Wiki"); break;
       case 'PublicEvent': iconName = 'globe'; head = whoHtml + window.I18n.t(" 将 ") + repoHtml + window.I18n.t(" 设为公开"); break;
@@ -1013,7 +1020,7 @@
   P.notifications = {
     /* 不再是底栏标签：从「我的 → 查看合集 → 通知」进来的一层内页。
        不挂 tab 字段，底栏就不点亮任何一格（和我的 Gist / 我的议题一致）。 */
-    title: window.I18n.t("通知"),
+    title: function () { return window.I18n.t("通知"); },
     menu: function () {
       return [
         { icon: 'check', label: window.I18n.t('全部标为已读'), key: 'readall' },
@@ -1448,13 +1455,16 @@
   }
 
   /* ================= 搜索 ================= */
+  /* label 存的是中文原句（也就是词条键），**不要在模块加载时就 t()** ——
+     那份常量只会求值一次，切语言之后 chip 永远停在上一次的语言（1.3.94 修）。
+     渲染时再 t()，见下面的 SEARCH_TABS.map。 */
   var SEARCH_TABS = [
-    { key: 'repositories', label: window.I18n.t('仓库'), ep: '/search/repositories' },
-    { key: 'users', label: window.I18n.t('用户'), ep: '/search/users' },
-    { key: 'issues', label: window.I18n.t('议题'), ep: '/search/issues' },
-    { key: 'code', label: window.I18n.t('代码'), ep: '/search/code' },
-    { key: 'commits', label: window.I18n.t('提交'), ep: '/search/commits' },
-    { key: 'topics', label: window.I18n.t("话题"), ep: '/search/topics' }
+    { key: 'repositories', label: '仓库', ep: '/search/repositories' },
+    { key: 'users', label: '用户', ep: '/search/users' },
+    { key: 'issues', label: '议题', ep: '/search/issues' },
+    { key: 'code', label: '代码', ep: '/search/code' },
+    { key: 'commits', label: '提交', ep: '/search/commits' },
+    { key: 'topics', label: '话题', ep: '/search/topics' }
   ];
 
   /* ----------------------------------------------------------------
@@ -1804,7 +1814,7 @@
 
   P.search = {
     tab: 'search',
-    title: window.I18n.t("搜索"),
+    title: function () { return window.I18n.t("搜索"); },
     render: function (ctx, host) {
       var q = ctx.query.q || '';
       var type = ctx.query.type || 'repositories';
@@ -1826,7 +1836,7 @@
            而不是搜索的设置或结果，塞在下面会被当成一条搜索结果。 */
         '<div class="openlink" id="olwrap" hidden></div>' +
         '<div class="chips" id="tabs">' + SEARCH_TABS.map(function (t) {
-          return '<span class="chip' + (t.key === type ? ' active' : '') + '" data-k="' + t.key + '">' + U.esc(t.label) + '</span>';
+          return '<span class="chip' + (t.key === type ? ' active' : '') + '" data-k="' + t.key + '">' + U.esc(window.I18n.t(t.label)) + '</span>';
         }).join('') + '</div>' +
         // 排序 + 筛选条：固定占位，可见性也跟着输入框走（见 syncToolbar）
         '<div class="chips" id="sflt"' + (q ? '' : ' hidden') + '>' +
@@ -3531,7 +3541,7 @@
 
   P.explore = {
     tab: 'explore',
-    title: window.I18n.t("探索"),
+    title: function () { return window.I18n.t("探索"); },
     render: function (ctx, host) {
       var tab = ctx.query.tab || '';
       /* 兜底：`?range=` / `?lang=` 只有热门仓库这一个页面在用。任何来源

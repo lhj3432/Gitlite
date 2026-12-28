@@ -203,6 +203,8 @@
    * @param key      词条 key，如 'settings.title'
    * @param fallback 两个语言包都没有时返回的兜底（缺省返回 key 本身）
    */
+  var CJK = /[\u4e00-\u9fff]/;
+
   function t(key, fallback) {
     var pack = PACKS[lang()] || ZH;
     var v = pack[key];
@@ -219,7 +221,29 @@
     }
     }
     if (v === undefined || v === null || v === '') v = ZH[key];   // 缺词回落中文
-    if (v === undefined || v === null || v === '') return fallback === undefined ? key : fallback;
+    if (v === undefined || v === null || v === '') {
+      /* 「整块 HTML 当一个词条」的历史写法（一大批表单写成
+         t('<div class="field"><label>克隆地址</label>')）。
+         这种长串不在词表里，直接回落就等于整块永远是中文。
+         于是把串里的文字片段逐段再翻一次：标签照抄，文字翻，属性里的
+         placeholder / title / aria-label 也翻。中文模式下不动，
+         避免把已经正确的文本再走一遍。 */
+      if (lang() !== 'zh' && typeof key === 'string' && key.indexOf('<') >= 0) {
+        var out = key.replace(/(placeholder|title|aria-label)="([^"]*)"/g, function (m0, a, val) {
+          return a + '="' + (CJK.test(val) ? t(val) : val) + '"';
+        });
+        out = out.replace(/[^<>]+/g, function (seg) {
+          if (!CJK.test(seg)) return seg;
+          var lead = (seg.match(/^\s*/) || [''])[0];
+          var tail = (seg.match(/\s*$/) || [''])[0];
+          var body = seg.trim();
+          if (!body) return seg;
+          return lead + t(body) + tail;
+        });
+        if (out !== key) return out;
+      }
+      return fallback === undefined ? key : fallback;
+    }
     return v;
   }
 
@@ -243,6 +267,19 @@
       if (!k) continue;
       var v = t(k);
       if (v) { el.textContent = v; n++; }
+    }
+    /* 纯图标按钮没有可见文字，文案全在属性上（返回 / 新建 / 下载通道管理…）。
+       index.html 里写成 data-i18n-aria / data-i18n-title，切语言时才跟着变。 */
+    var pairs = [['data-i18n-aria', 'aria-label'], ['data-i18n-title', 'title']];
+    for (var p = 0; p < pairs.length; p++) {
+      var sel = '[' + pairs[p][0] + ']';
+      var els = [];
+      try { els = scope.querySelectorAll(sel); } catch (e) { els = []; }
+      for (var j = 0; j < els.length; j++) {
+        var key = els[j].getAttribute(pairs[p][0]);
+        var val = key ? t(key) : '';
+        if (val) { els[j].setAttribute(pairs[p][1], val); n++; }
+      }
     }
     return n;
   }

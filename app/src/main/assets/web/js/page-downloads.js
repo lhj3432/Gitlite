@@ -18,7 +18,7 @@
   if (!(NB && typeof NB.downloadStatus === 'function')) {
     /* 没有原生层（浏览器 Demo）就不注册这个页面，点右上角图标进来给个说明 */
     P.downloads = {
-      title: window.I18n.t('下载管理'),
+      title: function () { return window.I18n.t('下载管理'); },
       render: function (ctx, host) {
         host.innerHTML = U.h`<div class="dl-empty">${U.raw(window.icon('download', 40))}
           <p>${window.I18n.t('当前环境没有原生下载能力')}</p></div>`;
@@ -391,7 +391,7 @@
   /* ---------------- 页面 ---------------- */
 
   P.downloads = {
-    title: window.I18n.t('下载管理'),
+    title: function () { return window.I18n.t('下载管理'); },
     render: function (ctx, host) {
       var T = window.I18n.t;
       /* 旧代码里 `</div>` 也曾被写进翻译键，和上面建议条是同一个毛病。 */

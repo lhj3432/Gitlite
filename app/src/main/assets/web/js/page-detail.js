@@ -1249,7 +1249,7 @@
    */
 
   P.release = {
-    title: window.I18n.t("发布详情"),
+    title: function () { return window.I18n.t("发布详情"); },
     render: function (ctx, host) {
       var full = ctx.owner + '/' + ctx.repo;
       /* tag 可能来自 ?tag=（解析 GitHub 链接那条路走这个），也可能来自路径第 4 段。
@@ -1334,7 +1334,7 @@
 
   /* =================== Actions 运行详情 =================== */
   P.run = {
-    title: window.I18n.t("运行详情"),
+    title: function () { return window.I18n.t("运行详情"); },
     render: function (ctx, host) {
       var full = ctx.owner + '/' + ctx.repo;
       host.innerHTML = '<div class="card flat" style="border:0">' + UI.skeleton(4) + '</div>';

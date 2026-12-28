@@ -26,14 +26,14 @@
   /* Reactions 的 preview 头：GA 后普通 +json 也能用，带上兼容更老的服务端 */
   var RACC = 'application/vnd.github.squirrel-girl-preview+json';
   var EMOJI = [
-    { k: '+1', e: '👍', n: window.I18n.t('赞') }, { k: '-1', e: '👎', n: window.I18n.t('不赞') },
-    { k: 'laugh', e: '😄', n: window.I18n.t('哈哈') }, { k: 'confused', e: '😕', n: window.I18n.t('疑惑') },
-    { k: 'heart', e: '❤️', n: window.I18n.t('喜欢') }, { k: 'hooray', e: '🎉', n: window.I18n.t('庆祝') },
-    { k: 'rocket', e: '🚀', n: window.I18n.t('火箭') }, { k: 'eyes', e: '👀', n: window.I18n.t('关注 ') }
+    { k: '+1', e: '👍', n: '赞' }, { k: '-1', e: '👎', n: '不赞' },
+    { k: 'laugh', e: '😄', n: '哈哈' }, { k: 'confused', e: '😕', n: '疑惑' },
+    { k: 'heart', e: '❤️', n: '喜欢' }, { k: 'hooray', e: '🎉', n: '庆祝' },
+    { k: 'rocket', e: '🚀', n: '火箭' }, { k: 'eyes', e: '👀', n: '关注 ' }
   ];
   var LOCK_REASONS = [
-    { k: 'off-topic', n: window.I18n.t('偏离主题') }, { k: 'too heated', n: window.I18n.t('讨论过热') },
-    { k: 'resolved', n: window.I18n.t('已解决') }, { k: 'spam', n: window.I18n.t('垃圾信息') }
+    { k: 'off-topic', n: '偏离主题' }, { k: 'too heated', n: '讨论过热' },
+    { k: 'resolved', n: '已解决' }, { k: 'spam', n: '垃圾信息' }
   ];
 
   function t(s) { return window.I18n.t(s); }
@@ -288,7 +288,7 @@
       return;
     }
     var items = [{ icon: 'lock', label: t('不说明原因'), key: '__none' }];
-    LOCK_REASONS.forEach(function (r) { items.push({ icon: 'lock', label: r.n, key: r.k }); });
+    LOCK_REASONS.forEach(function (r) { items.push({ icon: 'lock', label: t(r.n), key: r.k }); });
     UI.menu(t('锁定会话 · 选择原因'), items).then(function (k) {
       if (!k) return;
       var body = {};
@@ -573,7 +573,7 @@
         b.className = 'btn sm';
         b.setAttribute('style', 'padding:3px 9px;font-size:12px;' + (self ? 'border-color:var(--accent);color:var(--accent)' : ''));
         b.innerHTML = e.e + ' <b>' + one.length + '</b>';
-        b.title = e.n;
+        b.title = t(e.n);
         b.onclick = function () { toggle(e.k, self && self.id, b); };
         bar.appendChild(b);
       });
@@ -588,7 +588,7 @@
     }
     function pick() {
       UI.menu(t('添加表情回应'), EMOJI.map(function (e) {
-        return { icon: 'smiley', label: e.e + ' ' + e.n, key: e.k };
+        return { icon: 'smiley', label: e.e + ' ' + t(e.n), key: e.k };
       })).then(function (k) { if (k) toggle(k, null, null); });
     }
     function toggle(content, ownId, btn) {

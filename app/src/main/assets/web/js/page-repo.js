@@ -3182,7 +3182,7 @@
               elapsedText(run.run_started_at || run.created_at) + '</span>' : '') +
             '<span class="mono">' + U.esc((run.head_sha || '').substring(0, 7)) + '</span>' +
             '<span># ' + run.run_number + '</span></span></span>' +
-            (canRun ? '<span class="row-side"><span class="icon-btn" data-rmenu="' + run.id + window.I18n.t('" role="button" aria-label="更多操作">') + window.icon('kebab-horizontal', 16) + '</span></span>' : '') +
+            (canRun ? '<span class="row-side"><span class="icon-btn" data-rmenu="' + run.id + '" role="button" aria-label="' + U.esc(window.I18n.t('更多操作')) + '">' + window.icon('kebab-horizontal', 16) + '</span></span>' : '') +
             '</button>';
         }).join('') + '</div>';
 
@@ -4031,7 +4031,7 @@
               '<span class="fi">' + window.icon(isApk(f.name) ? 'package' : 'file', 18) + '</span>' +
               '<span class="grow"><span class="fn">' + U.esc(f.name) + '</span>' +
               '<span class="fs">' + U.bytes(f.size) + ' · ' + U.esc(f.mime) + '</span></span>' +
-              '<button class="icon-btn" data-rm="' + i + window.I18n.t('" aria-label="移除">') + window.icon('x', 16) + '</button></div>';
+              '<button class="icon-btn" data-rm="' + i + '" aria-label="' + U.esc(window.I18n.t('移除')) + '">' + window.icon('x', 16) + '</button></div>';
           }).join('');
           UI.$$('[data-rm]', listEl).forEach(function (b) {
             b.onclick = function () {
@@ -5472,7 +5472,7 @@
             '<span class="row-main"><span class="row-title">' + U.esc((c.commit.message || '').split('\n')[0]) + '</span>' +
             '<span class="row-desc">' + U.esc(c.commit.author ? c.commit.author.name : '') + ' · ' + U.timeAgo(c.commit.author ? c.commit.author.date : '') + '</span></span>' +
             '<span class="row-side"><span class="mono tiny">' + U.esc(sha.substring(0, 7)) + '</span>' +
-            (canWrite ? '<span class="icon-btn" data-cmenu="' + U.esc(sha) + window.I18n.t('" role="button" aria-label="更多操作">') + window.icon('kebab-horizontal', 16) + '</span>' : '') +
+            (canWrite ? '<span class="icon-btn" data-cmenu="' + U.esc(sha) + '" role="button" aria-label="' + U.esc(window.I18n.t('更多操作')) + '">' + window.icon('kebab-horizontal', 16) + '</span>' : '') +
             '</span></button>';
         }).join('') + '</div>';
 
@@ -6353,17 +6353,21 @@
           tplChosen = t;
           undoOwn();                 // 先消除上一次（含「空白议题」= null）
           if (!t) { syncLabelChips(); fitRaf(); return; }
+          /* 模板的名字/标题/正文骨架在 issue-template.js 里存的是中文原句，
+             到这一刻才翻译 —— 那边是模块级常量，早译就会锁死在启动语言。 */
+          var ttl = window.I18n.t(t.title);
+          var tbd = window.I18n.t(t.body);
           if (t.title && !titleEl.value.trim()) {
-            titleEl.value = t.title;
-            tplOwnTitle = t.title;
+            titleEl.value = ttl;
+            tplOwnTitle = ttl;
           }
-          if (t.body && bodyEl.value.indexOf(t.body) < 0) {
-            if (!bodyEl.value.trim()) bodyEl.value = t.body;
+          if (t.body && bodyEl.value.indexOf(tbd) < 0) {
+            if (!bodyEl.value.trim()) bodyEl.value = tbd;
             else {
-              bodyEl.value = bodyEl.value.replace(/\s*$/, '') + '\n\n' + t.body;
+              bodyEl.value = bodyEl.value.replace(/\s*$/, '') + '\n\n' + tbd;
               if (!quiet) UI.toast(window.I18n.t('模板骨架已追加到正文末尾'));
             }
-            tplOwnBody = t.body;
+            tplOwnBody = tbd;
           }
           tplOwnLabels = (t.labels || []).slice();
           tplOwnLabels.forEach(function (n) {
@@ -6858,7 +6862,7 @@
       '<div class="clone-row">' +
       UI.input({ id: 'in-' + id, type: 'text', autocomplete: 'off',
           attrs: 'readonly spellcheck="false"', placeholder: window.I18n.t('输入仓库名称后自动生成') }) +
-      '<button class="btn" id="cp-' + id + window.I18n.t('" title="复制">') + window.icon('copy', 14) + '</button>' +
+      '<button class="btn" id="cp-' + id + '" title="' + U.esc(window.I18n.t('复制')) + '">' + window.icon('copy', 14) + '</button>' +
       '</div>' +
       '<div class="clone-tip" id="tip-' + id + '">' + (opts.hint || window.I18n.t('点击输入框可全选地址，长按可复制。')) + '</div>' +
       '</div>';
