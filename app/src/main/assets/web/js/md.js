@@ -932,7 +932,7 @@
     /** 渲染并把结果写入容器，同时绑定图片点击查看 */
     /** 渲染并把结果写入容器，同时绑定图片点击查看 */
     mount: function (container, src, ctx) {
-      container.innerHTML = this.render(src, ctx) || '<p class="muted">（无内容）</p>';
+      container.innerHTML = this.render(src, ctx) || window.I18n.t('<p class="muted">（无内容）</p>');
       container.classList.add('md');
       postMount(container, ctx);
     },
@@ -969,7 +969,7 @@
        * 没有 controls 就是一块按不动的黑砖 —— 和 Markdown 那条路一样补上。 */
       clean = clean.replace(/<video\b(?![^>]*\bcontrols\b)([^>]*)>/g,
         '<video controls playsinline preload="metadata"$1>');
-      container.innerHTML = clean || '<p class="muted">（无内容）</p>';
+      container.innerHTML = clean || window.I18n.t('<p class="muted">（无内容）</p>');
       container.classList.add('md');
       /* 先把带签名的图床地址换回稳定的那份，再交给 postMount：
        * 预热和磁盘缓存都是按 URL 做 key 的，用带 jwt 的地址等于每 5 分钟

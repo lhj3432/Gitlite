@@ -157,7 +157,7 @@
         var headHtml = '<div class="profile-head">' +
           '<div class="profile-top">' + UI.avatar(login, u.avatar_url, 80) +
           '<div class="grow">' + nameCell(u, u.name || login) +
-          '<div class="profile-login">@' + U.esc(login) + (u.type === 'Organization' ? ' · 组织' : '') + '</div>' +
+          '<div class="profile-login">@' + U.esc(login) + (u.type === 'Organization' ? window.I18n.t(' · 组织') : '') + '</div>' +
           /*
             账号数字 ID —— 放在 @login 正下方。
             u.id 是 GitHub 的数字 ID：改用户名、改昵称、改头像都不变，
@@ -178,7 +178,7 @@
           '<div class="stat-row">' +
           '<a href="#/' + U.esc(login) + '?tab=repos"><b>' + U.num(repoCount(u)) + '</b>' + window.I18n.t('仓库') + '</a>' +
           (u.type === 'Organization'
-            ? '<a href="#/' + U.esc(login) + '?tab=followers"><b>' + U.num(u.followers) + '</b>成员</a>'
+            ? '<a href="#/' + U.esc(login) + '?tab=followers"><b>' + U.num(u.followers) + window.I18n.t('</b>成员</a>')
             : '<a href="#/' + U.esc(login) + '?tab=followers"><b>' + U.num(u.followers) + '</b>' + window.I18n.t('粉丝') + '</a>' +
               '<a href="#/' + U.esc(login) + '?tab=following"><b>' + U.num(u.following) + '</b>' + window.I18n.t('关注') + '</a>') +
           '<a href="#/' + U.esc(login) + '?tab=stars"><b id="starcount">—</b>Star</a>' +
@@ -316,7 +316,7 @@
         var evs = (r && r.data) || [];
         var slot = UI.$('#ovevs', box);
         if (!slot || !evs.length) return;
-        slot.innerHTML = '<div class="section-title">' + window.icon('rss', 14) + ' 近期动态</div>' +
+        slot.innerHTML = '<div class="section-title">' + window.icon('rss', 14) + window.I18n.t(' 近期动态</div>') +
           '<div class="list">' + evs.slice(0, 8).map(window.renderEvent).join('') + '</div>';
         window.bindHashLinks(slot);
       });
@@ -363,8 +363,8 @@
         }).join('') + '</div>'
         : (isSelf ? (q ? UI.empty('repo', window.I18n.t("没有匹配的仓库"), window.I18n.t('换个关键词试试'))
           : UI.empty({
-            icon: 'repo', title: '还没有仓库', desc: '创建第一个仓库，开始托管你的代码。',
-            actions: '<button class="btn primary mt12" id="newrepo2">' + window.icon('plus', 14) + ' 新建仓库</button>'
+            icon: 'repo', title: window.I18n.t('还没有仓库'), desc: window.I18n.t('创建第一个仓库，开始托管你的代码。'),
+            actions: '<button class="btn primary mt12" id="newrepo2">' + window.icon('plus', 14) + window.I18n.t(' 新建仓库</button>')
           }))
           : UI.empty('repo', window.I18n.t("没有仓库"), '')));
       /* 流式尾行：还有下一页没回来就挂一行「正在读取…」，回来即摘掉。
@@ -614,7 +614,7 @@
   function relMetaHtml(r, times, sortVal) {
     if (!times || !Object.prototype.hasOwnProperty.call(times, r.full_name)) return '';
     var t = times[r.full_name];
-    if (!t) return '<span class="muted">' + window.icon('tag', 12) + '无发布</span>';
+    if (!t) return '<span class="muted">' + window.icon('tag', 12) + window.I18n.t('无发布</span>');
     /* 版本时间比最近一次推代码还老 → 不挂这个角标。这一行的位置已经由那串
        「x 天前」说明了，旁边再来一个「新版 2 年前」，看着就像顺序又乱了。 */
     if (sortVal && t < sortVal) return '';
@@ -992,7 +992,7 @@
         return '<button class="chip' + (curList === l.id ? ' active' : '') + '" data-c="' + U.esc(l.id) + '">' +
           U.esc(l.name) + ' ' + n + '</button>';
       }).join('');
-      html += '<button class="chip" data-new="1">' + window.icon('plus', 12) + '新建</button>';
+      html += '<button class="chip" data-new="1">' + window.icon('plus', 12) + window.I18n.t('新建</button>');
       /* 官网同步入口。同步层一直都在（gql-lists.js），但开关默认关着、
          又没有入口能打开 —— 等于功能不存在。这个 chip 就是那个入口。
          开着时打个勾，让人一眼知道列表现在跟账号走。 */
@@ -1300,7 +1300,7 @@
       var ok = st.list((r.data || []).map(function (u) {
         return '<button class="list-row" data-go="/' + U.esc(u.login) + '">' + UI.avatar(u.login, u.avatar_url, 40) +
           '<span class="row-main"><span class="row-title">' + U.esc(u.login) + '</span>' +
-          '<span class="row-desc">' + (u.type === 'User' ? window.I18n.t('成员') : '机器人') + '</span></span></button>';
+          '<span class="row-desc">' + (u.type === 'User' ? window.I18n.t('成员') : window.I18n.t('机器人')) + '</span></span></button>';
       }));
       if (!ok) st.empty('people', window.I18n.t("没有公开成员"));
       if (panel) panel.filter();
@@ -1313,7 +1313,7 @@
     return window.API.get('/users/' + login + '/events/public', { per_page: 50 }, { cache: 30000 }).then(function (r) {
       if (!document.body.contains(box)) return;
       var ok = st.list((r.data || []).map(window.renderEvent));
-      if (!ok) st.empty('rss', '暂无公开动态');
+      if (!ok) st.empty('rss', window.I18n.t('暂无公开动态'));
       window.bindHashLinks(box);
       if (panel) panel.filter();
     }).catch(function (e) { st.error(e); });
@@ -2542,10 +2542,10 @@
       if (s && s.provider) social[s.provider] = s.url || '';
     });
     var PROVIDERS = [
-      { k: 'twitter', label: 'X / Twitter', ph: 'https://x.com/用户名' },
-      { k: 'mastodon', label: 'Mastodon', ph: 'https://mastodon.social/@用户名' },
-      { k: 'linkedin', label: 'LinkedIn', ph: 'https://linkedin.com/in/用户名' },
-      { k: 'zhihu', label: window.I18n.t("知乎"), ph: 'https://zhihu.com/people/用户名' },
+      { k: 'twitter', label: 'X / Twitter', ph: window.I18n.t('https://x.com/用户名') },
+      { k: 'mastodon', label: 'Mastodon', ph: window.I18n.t('https://mastodon.social/@用户名') },
+      { k: 'linkedin', label: 'LinkedIn', ph: window.I18n.t('https://linkedin.com/in/用户名') },
+      { k: 'zhihu', label: window.I18n.t("知乎"), ph: window.I18n.t('https://zhihu.com/people/用户名') },
       { k: 'bilibili', label: window.I18n.t("哔哩哔哩"), ph: 'https://space.bilibili.com/UID' }
     ];
 
@@ -2553,23 +2553,23 @@
       /* 头像：展示 + 跳网页端修改 */
       '<div class="rowflex" style="gap:12px;align-items:center;margin-bottom:14px">' +
       UI.avatar(u.login, u.avatar_url, 56) +
-      '<span class="grow"><b>头像</b>' +
-      '<div class="tiny muted" style="margin-top:4px">GitHub 未开放头像上传接口，需在网页端修改。</div></span>' +
-      '<button class="btn sm" style="flex:none" id="ep_avatar">去修改</button></div>' +
+      window.I18n.t('<span class="grow"><b>头像</b>') +
+      window.I18n.t('<div class="tiny muted" style="margin-top:4px">GitHub 未开放头像上传接口，需在网页端修改。</div></span>') +
+      window.I18n.t('<button class="btn sm" style="flex:none" id="ep_avatar">去修改</button></div>') +
 
-      '<div class="form-row"><label>昵称</label>' + UI.input({ id: 'ep_name', value: u.name || '', placeholder: '显示名称' }) + '</div>' +
-      '<div class="form-row"><label>简介</label><textarea class="input" id="ep_bio" rows="3" placeholder="' + window.I18n.t("一句话介绍自己") + '">' + U.esc(u.bio || '') + '</textarea></div>' +
-      '<div class="form-row"><label>公司</label>' + UI.input({ id: 'ep_company', value: u.company || '', placeholder: '@company' }) + '</div>' +
-      '<div class="form-row"><label>地区</label>' + UI.input({ id: 'ep_location', value: u.location || '', placeholder: '城市' }) + '</div>' +
-      '<div class="form-row"><label>博客</label>' + UI.input({ id: 'ep_blog', value: u.blog || '', placeholder: 'https://' }) + '</div>' +
+      window.I18n.t('<div class="form-row"><label>昵称</label>') + UI.input({ id: 'ep_name', value: u.name || '', placeholder: window.I18n.t('显示名称') }) + '</div>' +
+      window.I18n.t('<div class="form-row"><label>简介</label><textarea class="input" id="ep_bio" rows="3" placeholder="') + window.I18n.t("一句话介绍自己") + '">' + U.esc(u.bio || '') + '</textarea></div>' +
+      window.I18n.t('<div class="form-row"><label>公司</label>') + UI.input({ id: 'ep_company', value: u.company || '', placeholder: '@company' }) + '</div>' +
+      window.I18n.t('<div class="form-row"><label>地区</label>') + UI.input({ id: 'ep_location', value: u.location || '', placeholder: window.I18n.t('城市') }) + '</div>' +
+      window.I18n.t('<div class="form-row"><label>博客</label>') + UI.input({ id: 'ep_blog', value: u.blog || '', placeholder: 'https://' }) + '</div>' +
 
-      '<div class="set-group-title" style="padding-left:0">社交账号</div>' +
+      window.I18n.t('<div class="set-group-title" style="padding-left:0">社交账号</div>') +
       PROVIDERS.map(function (p) {
         return '<div class="form-row"><label>' + U.esc(p.label) + '</label>' +
           UI.input({ id: 'ep_soc_' + p.k, value: social[p.k] || '', placeholder: p.ph }) + '</div>';
       }).join('') +
 
-      '<div class="set-group-title" style="padding-left:0">其他</div>' +
+      window.I18n.t('<div class="set-group-title" style="padding-left:0">其他</div>') +
       '<label class="rowflex" style="gap:10px;padding:10px 0">' +
       '<input type="checkbox" id="ep_hire" style="width:16px;height:16px"' + (u.hireable ? ' checked' : '') + '>' +
       window.I18n.t("<span>愿意接受工作机会（显示「可雇佣」标记）</span></label>") +
@@ -2577,14 +2577,14 @@
       '<input type="checkbox" id="ep_emailvis" style="width:16px;height:16px"' + (u.email ? ' checked' : '') + '>' +
       window.I18n.t("<span>公开显示邮箱") + (u.email ? '：' + U.esc(u.email) : window.I18n.t("（未设置）")) + '</span></label>' +
 
-      '<div class="set-note">头像与用户名暂不支持在应用内修改，GitHub 未开放对应接口。</div>';
+      window.I18n.t('<div class="set-note">头像与用户名暂不支持在应用内修改，GitHub 未开放对应接口。</div>');
 
     UI.sheet({
       title: window.I18n.t("编辑资料"),
       icon: 'pencil',
       full: true,
       body: body,
-      foot: UI.sheetFoot({ ok: '保存' }),
+      foot: UI.sheetFoot({ ok: window.I18n.t('保存') }),
       onMount: function (b, close) {
         var root = document.getElementById('sheet-root');
         var get = function (id) { var el = root.querySelector('#' + id); return el ? el.value : ''; };
@@ -2854,19 +2854,19 @@
     }
 
     var body = '<div style="display:flex;flex-direction:column;gap:6px">' +
-      (list.length ? list.map(function (a, i) { return row(a, i); }).join('') : '<div class="muted" style="padding:16px;text-align:center">还没有保存的账号</div>') +
+      (list.length ? list.map(function (a, i) { return row(a, i); }).join('') : window.I18n.t('<div class="muted" style="padding:16px;text-align:center">还没有保存的账号</div>')) +
       '</div>' +
       '<button class="set-row" id="acAdd" style="margin-top:12px"><span class="ico">' + window.icon('plus', 16) +
-      '</span><span class="k">添加账号</span>' + window.icon('chevron-right', 16) + '</button>' +
-      '<div class="set-note">切换不会删除任何账号，令牌都留在本机，可随时切回来。</div>';
+      window.I18n.t('</span><span class="k">添加账号</span>') + window.icon('chevron-right', 16) + '</button>' +
+      window.I18n.t('<div class="set-note">切换不会删除任何账号，令牌都留在本机，可随时切回来。</div>');
 
     UI.sheet({
       title: window.I18n.t("切换账号"),
       icon: 'people',
       body: body,
-      foot: '<button class="btn" data-close="1">取消</button>' +
+      foot: window.I18n.t('<button class="btn" data-close="1">取消</button>') +
         (window.Session.isLogin && !onBuiltin
-          ? '<button class="btn danger" id="acQuit">退出当前账号</button>' : '')
+          ? window.I18n.t('<button class="btn danger" id="acQuit">退出当前账号</button>') : '')
     });
 
     var root = document.getElementById('sheet-root');
@@ -3072,7 +3072,7 @@
       '</div></div>';
     UI.sheet({
       title: window.I18n.t('下载保存位置'), body: body,
-      foot: UI.sheetFoot({ ok: '保存' }),
+      foot: UI.sheetFoot({ ok: window.I18n.t('保存') }),
       onMount: function () {
         var root = document.getElementById('sheet-root');
         if (!root) return;
@@ -3177,18 +3177,18 @@
       UI.sheet({
         title: window.I18n.t("API 配额"),
         body: '<div class="card" style="padding:14px">' +
-          '<div class="rowflex" style="justify-content:space-between"><span>核心接口</span><b>' + d.remaining + ' / ' + d.limit + '</b></div>' +
+          window.I18n.t('<div class="rowflex" style="justify-content:space-between"><span>核心接口</span><b>') + d.remaining + ' / ' + d.limit + '</b></div>' +
           '<div class="skel" style="height:6px;margin:10px 0;border-radius:3px;position:relative;overflow:hidden">' +
           '<span style="position:absolute;left:0;top:0;bottom:0;width:' + (d.remaining / d.limit * 100) + '%;background:var(--success)"></span></div>' +
-          '<div class="tiny muted">重置时间：' + new Date(d.reset * 1000).toLocaleString() + '</div>' +
+          window.I18n.t('<div class="tiny muted">重置时间：') + new Date(d.reset * 1000).toLocaleString() + '</div>' +
           '</div>' +
           (g ? '<div class="card" style="padding:14px;margin-top:10px">' +
-            '<div class="rowflex" style="justify-content:space-between"><span>GraphQL 点数</span><b>' + g.remaining + ' / ' + g.limit + '</b></div>' +
+            window.I18n.t('<div class="rowflex" style="justify-content:space-between"><span>GraphQL 点数</span><b>') + g.remaining + ' / ' + g.limit + '</b></div>' +
             '<div class="skel" style="height:6px;margin:10px 0;border-radius:3px;position:relative;overflow:hidden">' +
             '<span style="position:absolute;left:0;top:0;bottom:0;width:' + (g.limit ? (g.remaining / g.limit * 100) : 0) + '%;background:var(--attention)"></span></div>' +
-            '<div class="tiny muted">重置时间：' + (g.resetAt ? new Date(g.resetAt).toLocaleString() : '—') + '　本次查询花费 ' + (g.cost || 0) + ' 点</div>' +
+            window.I18n.t('<div class="tiny muted">重置时间：') + (g.resetAt ? new Date(g.resetAt).toLocaleString() : '—') + window.I18n.t('　本次查询花费 ') + (g.cost || 0) + window.I18n.t(' 点</div>') +
             '</div>' : '') +
-          '<div class="muted tiny" style="padding:0 4px">未登录时每小时 60 次；登录后提升至每小时 5000 次。搜索接口另有独立配额，GraphQL 按「点」另算。</div>'
+          window.I18n.t('<div class="muted tiny" style="padding:0 4px">未登录时每小时 60 次；登录后提升至每小时 5000 次。搜索接口另有独立配额，GraphQL 按「点」另算。</div>')
       });
     });
   }

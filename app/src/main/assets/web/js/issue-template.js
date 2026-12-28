@@ -182,12 +182,12 @@
      自己并没有 .github/ISSUE_TEMPLATE/ —— 只认仓库文件的话，用户装上新版
      在自家仓库里仍然看不到任何变化。这三个分类不需要仓库做任何配置。 */
   var BUILTIN = [
-    { kind: 'md', name: '问题反馈', about: '可复现的异常 / Bug', title: '[Bug] ', labels: ['bug'],
-      body: '## 问题描述\n\n\n## 复现步骤\n1. \n2. \n\n## 期望结果\n\n\n## 实际结果\n\n\n## 环境\n- 软件版本：\n- 设备 / 系统：\n' },
-    { kind: 'md', name: '功能建议', about: '新想法或改进', title: '[Feature] ', labels: ['enhancement'],
-      body: '## 想解决什么问题\n\n\n## 期望的效果\n\n\n## 备选方案（可选）\n\n' },
-    { kind: 'md', name: '提问 / 讨论', about: '使用上的疑问', title: '[Question] ', labels: ['question'],
-      body: '## 问题\n\n\n## 已经尝试过\n\n' }
+    { kind: 'md', name: window.I18n.t('问题反馈'), about: window.I18n.t('可复现的异常 / Bug'), title: '[Bug] ', labels: ['bug'],
+      body: window.I18n.t('## 问题描述\n\n\n## 复现步骤\n1. \n2. \n\n## 期望结果\n\n\n## 实际结果\n\n\n## 环境\n- 软件版本：\n- 设备 / 系统：\n') },
+    { kind: 'md', name: window.I18n.t('功能建议'), about: window.I18n.t('新想法或改进'), title: '[Feature] ', labels: ['enhancement'],
+      body: window.I18n.t('## 想解决什么问题\n\n\n## 期望的效果\n\n\n## 备选方案（可选）\n\n') },
+    { kind: 'md', name: window.I18n.t('提问 / 讨论'), about: window.I18n.t('使用上的疑问'), title: '[Question] ', labels: ['question'],
+      body: window.I18n.t('## 问题\n\n\n## 已经尝试过\n\n') }
   ];
   function builtinData() {
     return { templates: BUILTIN.slice(), blank: true, contacts: [], builtin: true };
@@ -269,8 +269,8 @@
 
     var inner = '<div class="muted tiny" style="margin-bottom:6px">' +
       window.I18n.t(data && data.builtin
-        ? '本仓库未配置议题模板，可先选一个通用分类；选了会自动带出标题与正文骨架'
-        : '仓库维护者预设了议题模板，选一个会自动填好标题、正文和标签') + '</div>';
+        ? window.I18n.t('本仓库未配置议题模板，可先选一个通用分类；选了会自动带出标题与正文骨架')
+        : window.I18n.t('仓库维护者预设了议题模板，选一个会自动填好标题、正文和标签')) + '</div>';
     tpls.forEach(function (t, i) {
       inner += '<button type="button" class="itpl-card" data-i="' + i + '" style="' + card + '">' +
         '<strong>' + U.esc(t.name) + '</strong>' +

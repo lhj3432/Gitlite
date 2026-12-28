@@ -449,8 +449,8 @@
     rateSpan: function (e) {
       if (!e || !e.rateLimited) return '';
       var at = e.resetAt || 0;
-      if (!at || at <= Date.now()) return '接口频率已达上限，稍等片刻再试。';
-      return '<span data-rate="' + at + '">接口频率已达上限，' + Math.ceil((at - Date.now()) / 1000) + ' 秒后可重试。</span>';
+      if (!at || at <= Date.now()) return window.I18n.t('接口频率已达上限，稍等片刻再试。');
+      return '<span data-rate="' + at + window.I18n.t('">接口频率已达上限，') + Math.ceil((at - Date.now()) / 1000) + window.I18n.t(' 秒后可重试。</span>');
     },
     startRateTicker: function () {
       if (UI._rateTimer) return;
@@ -461,9 +461,9 @@
           var at = +el.getAttribute('data-rate') || 0;
           var left = Math.ceil((at - Date.now()) / 1000);
           if (left > 0) {
-            el.textContent = '接口频率已达上限，' + left + ' 秒后可重试。';
+            el.textContent = window.I18n.t('接口频率已达上限，') + left + window.I18n.t(' 秒后可重试。');
           } else {
-            el.textContent = '现在可以重试了。';
+            el.textContent = window.I18n.t('现在可以重试了。');
             el.removeAttribute('data-rate');
             var box = el.parentNode;
             var btns = box ? box.querySelectorAll('button') : [];
@@ -499,24 +499,24 @@
       opt = opt || {};
       var f = opt.raw ? function (x) { return String(x); } : U.esc;
       return '<div class="empty">' + window.icon(iconName || 'inbox', 40) +
-        '<div class="t">' + f(title || '空空如也') + '</div>' +
+        '<div class="t">' + f(title || window.I18n.t('空空如也')) + '</div>' +
         (desc ? '<div class="d">' + f(desc) + '</div>' : '') +
         (opt.actions || '') + '</div>';
     },
 
     stateBadge: function (it, isPR) {
       if (isPR) {
-        if (it.merged) return '<span class="state merged">' + window.icon('git-merge', 14) + ' 已合并</span>';
-        if (it.draft) return '<span class="state draft">' + window.icon('git-pull-request-draft', 14) + ' 草稿</span>';
-        if (it.state === 'closed') return '<span class="state closed">' + window.icon('git-pull-request', 14) + ' 已关闭</span>';
-        return '<span class="state open">' + window.icon('git-pull-request', 14) + ' 待合并</span>';
+        if (it.merged) return '<span class="state merged">' + window.icon('git-merge', 14) + window.I18n.t(' 已合并</span>');
+        if (it.draft) return '<span class="state draft">' + window.icon('git-pull-request-draft', 14) + window.I18n.t(' 草稿</span>');
+        if (it.state === 'closed') return '<span class="state closed">' + window.icon('git-pull-request', 14) + window.I18n.t(' 已关闭</span>');
+        return '<span class="state open">' + window.icon('git-pull-request', 14) + window.I18n.t(' 待合并</span>');
       }
       if (it.state === 'closed' || it.state_reason) {
         return '<span class="state ' + (it.state_reason === 'completed' ? 'merged' : 'closed') + '">' +
           window.icon(it.state_reason === 'completed' ? 'issue-closed' : 'skip', 14) +
           (it.state_reason === 'not_planned' ? window.I18n.t(" 未计划") : window.I18n.t(" 已关闭")) + '</span>';
       }
-      return '<span class="state open">' + window.icon('issue-opened', 14) + ' 待处理</span>';
+      return '<span class="state open">' + window.icon('issue-opened', 14) + window.I18n.t(' 待处理</span>');
     },
 
     langBar: function (langs) {
@@ -750,7 +750,7 @@
          不会再出现半边英文半边中文 */
       var say = U.i18nText;
       var h = '';
-      if (o.cancel !== false) h += '<button class="btn" data-no>' + say(o.cancel || '取消') + '</button>';
+      if (o.cancel !== false) h += '<button class="btn" data-no>' + say(o.cancel || window.I18n.t('取消')) + '</button>';
       if (o.extra) h += o.extra;
       if (o.ok != null) {
         h += '<button class="btn ' + (o.danger ? 'danger' : 'primary') + '" data-yes' +

@@ -775,7 +775,7 @@
                 '<span class="ch-ico">' + window.icon('globe', 15) + '</span>' +
                 '<span class="row-main">' +
                 '<span class="row-title">' + r.name +
-                (r.verified ? '' : ' <span class="ch-tag">待观察</span>') +
+                (r.verified ? '' : window.I18n.t(' <span class="ch-tag">待观察</span>')) +
                 ' <span class="ch-host">' + r.host + '</span></span>' +
                 '<span class="row-desc">' + (stale ? window.I18n.t('上次实测，正在刷新…')
                   : (r.state === 'ok' && r.bps > 0 ? (window.I18n.t('实测 ') + fmtBps(r.bps)) : v)) + '</span>' +
@@ -811,8 +811,8 @@
               } else {
                 warnEl.hidden = false;
                 warnEl.textContent = window.I18n.t(
-                  '测速用的样本文件这会儿取不到：直连和所有通道都没读到数据，' +
-                  '所以每条通道都测不出速度。这不代表你的通道坏了 —— 换个网络再点「重新测速」。');
+                  window.I18n.t('测速用的样本文件这会儿取不到：直连和所有通道都没读到数据，') +
+                  window.I18n.t('所以每条通道都测不出速度。这不代表你的通道坏了 —— 换个网络再点「重新测速」。'));
               }
             }
             render(rows, targetOk);

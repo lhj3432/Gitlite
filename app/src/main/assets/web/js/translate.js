@@ -348,7 +348,7 @@
       e = new Error(window.I18n.t('百度翻译超时或服务异常'));
       e.rate = true;
     } else {
-      e = new Error('百度翻译 ' + c + (msg ? '：' + msg : ''));
+      e = new Error(window.I18n.t('百度翻译 ') + c + (msg ? '：' + msg : ''));
     }
     return e;
   }
@@ -412,7 +412,7 @@
     }).then(function (res) {
       var d = null;
       try { d = JSON.parse(String(res.body || '')); } catch (e) { d = null; }
-      if (!d) throw new Error('百度翻译 HTTP ' + res.status);
+      if (!d) throw new Error(window.I18n.t('百度翻译 HTTP ') + res.status);
       if (d.error_code) throw baiduErr(d.error_code, d.error_msg);
       var list = d.trans_result || [];
       if (!list.length) throw new Error(window.I18n.t('百度翻译返回空译文'));

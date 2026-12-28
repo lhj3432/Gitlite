@@ -446,7 +446,7 @@
         UI.searchBox({ id: 'sl-name', clear: false,
           inputAttrs: 'maxlength="40"',
           placeholder: window.I18n.t("列表名称，比如：工具 / 追更 / 以后再看") }) + '</div>' +
-        (isNew ? '' : '<p class="muted tiny" style="text-align:center;margin:6px 0 0">重命名不影响列表里已加入的仓库</p>'),
+        (isNew ? '' : window.I18n.t('<p class="muted tiny" style="text-align:center;margin:6px 0 0">重命名不影响列表里已加入的仓库</p>')),
       foot: '<button class="btn primary block" id="sl-ok">' + (isNew ? window.I18n.t('创建') : window.I18n.t('保存')) + '</button>',
       onMount: function (body, close) {
         var input = document.getElementById('sl-name');
@@ -502,10 +502,10 @@
           '<span class="muted tiny" style="margin-left:auto">' + (l.repos ? Object.keys(l.repos).length : 0) + '</span>' +
           '</button>';
       }).join('');
-      return (rows || '<p class="muted" style="text-align:center;margin:8px 0">还没有列表，先建一个</p>') +
+      return (rows || window.I18n.t('<p class="muted" style="text-align:center;margin:8px 0">还没有列表，先建一个</p>')) +
         '<div class="sep-line"></div>' +
         '<button class="opt" data-new="1" style="color:var(--accent)">' +
-        '<span class="opt-ico">' + window.icon('plus', 18) + '</span><span>新建列表</span></button>';
+        '<span class="opt-ico">' + window.icon('plus', 18) + window.I18n.t('</span><span>新建列表</span></button>');
     }
 
     UI.sheet({
