@@ -698,8 +698,8 @@
       'border:1px dashed var(--accent);border-radius:8px;background:var(--accent-subtle);' +
       'align-items:center;justify-content:space-between;gap:10px;font-size:13px;display:none">' +
       '<span>' + window.icon('sync', 14) +
-      '<span id="sync-fork-text">正在比对上游进度…</span></span>' +
-      '<button class="btn sm" id="btn-sync-upstream">同步上游</button>' +
+      window.I18n.t('<span id="sync-fork-text">正在比对上游进度…</span></span>') +
+      window.I18n.t('<button class="btn sm" id="btn-sync-upstream">同步上游</button>') +
       '</div>';
   }
 
@@ -717,7 +717,7 @@
         var n = r && r.data && typeof r.data.behind_by === 'number' ? r.data.behind_by : null;
         /* 已是最新（behind_by=0）或查不到进度：整条消失，不留空框。 */
         if (n === null || n === 0) { hideSyncForkBanner(box); return; }
-        if (txt) txt.textContent = '此分支落后上游 ' + n + ' 个提交';
+        if (txt) txt.textContent = window.I18n.t('此分支落后上游 ') + n + window.I18n.t(' 个提交');
         banner.style.display = 'flex';
       })
       .catch(function () { hideSyncForkBanner(box); });
@@ -910,8 +910,8 @@
          回默认分支的口子。放在面包屑**外面**——面包屑是单行横向滚动的，
          塞进去会被文件按钮挤到视野外，等于白给。 */
       (ref !== repo.default_branch ? '<div class="ref-note" id="refnote">' +
-        window.icon('info', 12) + '<span>正在看 <b class="mono">' + U.esc(ref) + '</b>，不是默认分支</span>' +
-        '<span class="ref-note-go">回到 ' + U.esc(repo.default_branch) + '</span></div>' : '');
+        window.icon('info', 12) + window.I18n.t('<span>正在看 <b class="mono">') + U.esc(ref) + window.I18n.t('</b>，不是默认分支</span>') +
+        window.I18n.t('<span class="ref-note-go">回到 ') + U.esc(repo.default_branch) + '</span></div>' : '');
     var bc = UI.$('#bc', box);
     bc.innerHTML = '<button data-root="1">' + window.icon('repo', 14) + '</button>' +
       '<button data-root="1" style="margin-left:4px">' + U.esc(repo.name) + '</button>' +
@@ -1008,7 +1008,7 @@
         var langs = rs[2] && rs[2].data;
         if (langs && Object.keys(langs).length) {
           html += '<div class="card"><div class="list-row static" style="flex-direction:column;align-items:stretch">' +
-            '<div style="font-weight:600;margin-bottom:4px">语言</div>' + UI.langBar(langs) + '</div></div>';
+            window.I18n.t('<div style="font-weight:600;margin-bottom:4px">语言</div>') + UI.langBar(langs) + '</div></div>';
         }
         var readme = rs[1] && rs[1].data;
         if (readme && readme.content) {
@@ -1661,7 +1661,7 @@
       '<div class="clone-row">' +
       UI.input({ id: 'clone-input', type: 'text', autocomplete: 'off', attrs: 'readonly spellcheck="false"' }) +
       '</div>' +
-      '<div class="clone-tip" id="clone-tip">点击输入框可全选地址，长按可复制。</div>' +
+      window.I18n.t('<div class="clone-tip" id="clone-tip">点击输入框可全选地址，长按可复制。</div>') +
       '</div></div>';
   }
 
@@ -1787,7 +1787,7 @@
             isTag ? window.I18n.t("还没有打过任何版本标签。也点下面「手动输入」直接填提交号看某一版。")
                   : window.I18n.t("点下面「手动输入」可以直接填名字。"));
         }
-        return '<div class="ref-loading"><div class="spinner"></div><span>正在加载' + noun + '…</span></div>';
+        return window.I18n.t('<div class="ref-loading"><div class="spinner"></div><span>正在加载') + noun + '…</span></div>';
       }
       return '<div class="list">' + hit.map(function (x) {
         var name = x.name;
@@ -1799,7 +1799,7 @@
           '<span class="row-main"><span class="row-title mono">' + U.esc(name) + '</span>' +
           (x.commit && x.commit.sha ? '<span class="row-desc mono">' + U.esc(x.commit.sha.substring(0, 7)) + '</span>' : '') + '</span>' +
           (when ? '<span class="row-desc">' + U.esc(when) + '</span>' : '') +
-          (isDef ? '<span class="chip">默认</span>' : '') +
+          (isDef ? window.I18n.t('<span class="chip">默认</span>') : '') +
           (x.protected ? '<span class="chip">' + window.icon('shield', 12) + '</span>' : '') +
           (name === cur ? '<span style="color:var(--accent)">' + window.icon('check', 16) + '</span>' : '') + '</button>';
       }).join('') + '</div>' +
@@ -1809,15 +1809,15 @@
     UI.sheet({
       title: window.I18n.t("切换分支 / 标签"), full: true,
       body: '<div class="ref-pick">' +
-        '<div class="ref-hint">当前：<b class="mono">' + U.esc(cur || repo.default_branch) + '</b>' +
-        (path ? '　·　切完仍停在 <span class="mono">' + U.esc(path) + '</span>' : '') + '</div>' +
+        window.I18n.t('<div class="ref-hint">当前：<b class="mono">') + U.esc(cur || repo.default_branch) + '</b>' +
+        (path ? window.I18n.t('　·　切完仍停在 <span class="mono">') + U.esc(path) + '</span>' : '') + '</div>' +
         '<div id="refsegwrap">' + UI.seg('refseg',
           [{ key: 'branches', label: segLabel('branches', window.I18n.t('分支')) },
            { key: 'tags', label: segLabel('tags', window.I18n.t('标签 / 版本')) }], 'branches') + '</div>' +
         '<div class="search-bar" style="position:static;border:0;padding:8px 0">' +
         UI.searchBox({ id: 'refq', type: 'search', placeholder: window.I18n.t("搜索分支名") }) + '</div>' +
-        '<div id="reflist">' + '<div class="ref-loading"><div class="spinner"></div><span>正在加载…</span></div>' + '</div>' +
-        '<button class="btn block mt8" id="refmanual">手动输入分支名 / 标签名 / 提交号</button>' +
+        '<div id="reflist">' + window.I18n.t('<div class="ref-loading"><div class="spinner"></div><span>正在加载…</span></div>') + '</div>' +
+        window.I18n.t('<button class="btn block mt8" id="refmanual">手动输入分支名 / 标签名 / 提交号</button>') +
         '</div>',
       onMount: function (body) {
         var listBox = UI.$('#reflist', body);
@@ -1850,7 +1850,7 @@
               st.q = input.value = '';
               input.placeholder = st.tab === 'tags' ? window.I18n.t("搜索标签 / 版本号") : window.I18n.t("搜索分支名");
               if (!st.loaded[st.tab] && !st.done[st.tab]) {
-                listBox.innerHTML = '<div class="ref-loading"><div class="spinner"></div><span>正在加载…</span></div>';
+                listBox.innerHTML = window.I18n.t('<div class="ref-loading"><div class="spinner"></div><span>正在加载…</span></div>');
                 load(st.tab, paint);
               } else paint();
             };
@@ -2134,11 +2134,11 @@
             ? '<div style="padding:24px 16px;text-align:center">' +
               '<div style="color:var(--fg-muted);margin-bottom:12px">' +
               window.icon('file', 28) + '</div>' +
-              '<div style="font-weight:600;margin-bottom:4px">' + U.esc(name) + window.I18n.t(' 在 ') + U.esc(ref) + ' 上不存在</div>' +
+              '<div style="font-weight:600;margin-bottom:4px">' + window.tf('“{name}” 在 {ref} 上不存在', { name: name, ref: ref }) + '</div>' +
               '<div style="color:var(--fg-muted);font-size:13px;margin-bottom:14px">' +
               window.I18n.t("这个分支 / 版本里可能还没有这个文件，或者它已被删除。</div>") +
-              '<button class="btn primary" id="gotodir">看看 ' + U.esc(ref) + ' 的目录</button>' +
-              '<button class="btn block mt8" id="goref">换个分支 / 版本</button></div>'
+              window.I18n.t('<button class="btn primary" id="gotodir">看看 ') + U.esc(ref) + window.I18n.t(' 的目录</button>') +
+              window.I18n.t('<button class="btn block mt8" id="goref">换个分支 / 版本</button></div>')
             : UI.empty('file', window.I18n.t("无法预览"), window.I18n.t("文件可能过大或为二进制格式，请点击下载"));
           var gd = UI.$('#gotodir', box);
           if (gd) gd.onclick = function () { window.Router.go(refUrl(repo, 'tree', path.split('/').slice(0, -1).join('/'), ref)); };
@@ -2317,7 +2317,7 @@
     }
     /* 模板 + 占位：中文原句本身就是键，英文走 i18n-strings，占位值（括号、行号）
        是符号与数字，两种语言都不用翻 */
-    var msg = window.I18n.t(li.msg);
+    var msg = li.msg || '';   /* lint 侧已经翻好，这里不再二次查表 */
     if (li.p) Object.keys(li.p).forEach(function (k) { msg = msg.split('{' + k + '}').join(li.p[k]); });
     return '<span class="code-lint bad" data-ln="' + li.line + '">' + window.icon('alert', 12) + ' ' +
       U.esc(label) + ' · ' + window.I18n.t('第') + li.line + window.I18n.t('行：') +
@@ -2755,16 +2755,16 @@
       var tail;
       if (st.done) {
         /* 到底了：给一个交代，让人知道确实加载完了、不是卡住。 */
-        tail = '<div class="list-end">已加载全部 ' + st.items.length + window.I18n.t(' 条') + noun + '</div>';
+        tail = window.I18n.t('<div class="list-end">已加载全部 ') + st.items.length + window.I18n.t(' 条') + noun + '</div>';
       } else if (st.failed) {
         /* 后续某页失败：已加载的保留，给一个重试入口。
            这不是「加载更多」按钮 —— 只在失败时出现。 */
-        tail = '<button class="list-retry" id="' + listId + '-retry">加载失败，点此重试</button>';
+        tail = '<button class="list-retry" id="' + listId + '-retry">' + window.I18n.t('加载失败，点此重试') + '</button>';
       } else {
         /* 哨兵：滚到它附近就自动拉下一页。平时只有一行「加载中…」。 */
         tail = '<div class="list-sentinel" id="' + listId + '-sentinel">' +
           '<span class="list-loading">' +
-          (st.loading ? '<i class="spinner"></i>加载中…' : '') + '</span></div>';
+          (st.loading ? window.I18n.t('<i class="spinner"></i>加载中…') : '') + '</span></div>';
       }
       b.innerHTML = rows + tail;
       window.bindRepoCards(b);
@@ -3182,7 +3182,7 @@
               elapsedText(run.run_started_at || run.created_at) + '</span>' : '') +
             '<span class="mono">' + U.esc((run.head_sha || '').substring(0, 7)) + '</span>' +
             '<span># ' + run.run_number + '</span></span></span>' +
-            (canRun ? '<span class="row-side"><span class="icon-btn" data-rmenu="' + run.id + '" role="button" aria-label="更多操作">' + window.icon('kebab-horizontal', 16) + '</span></span>' : '') +
+            (canRun ? '<span class="row-side"><span class="icon-btn" data-rmenu="' + run.id + window.I18n.t('" role="button" aria-label="更多操作">') + window.icon('kebab-horizontal', 16) + '</span></span>' : '') +
             '</button>';
         }).join('') + '</div>';
 
@@ -3271,35 +3271,35 @@
         var names = branches.map(function (x) { return x.name; });
         if (names.indexOf(repo.default_branch) < 0) names.unshift(repo.default_branch);
         var body =
-          '<div class="field"><label>工作流</label>' +
+          window.I18n.t('<div class="field"><label>工作流</label>') +
           '<div class="del-target">' + window.icon('workflow', 15) +
           '<span class="mono">' + U.esc(wfName || wfId) + '</span></div></div>' +
-          '<div class="field"><label>在哪个分支上构建</label>' +
+          window.I18n.t('<div class="field"><label>在哪个分支上构建</label>') +
           '<select class="input" id="wf-ref">' + names.map(function (n) {
             return '<option value="' + U.esc(n) + '"' + (n === repo.default_branch ? ' selected' : '') + '>' + U.esc(n) + '</option>';
           }).join('') + '</select>' +
-          '<div class="hint">换分支会重新读取那个分支上的工作流参数。</div></div>' +
-          '<div id="wf-inputs"><div class="muted tiny">正在读取这个工作流声明的参数…</div></div>' +
-          '<div class="hint" style="margin-top:8px">触发后 GitHub 会开始构建，完成后回到这里点开运行记录即可下载产物（APK）。</div>';
+          window.I18n.t('<div class="hint">换分支会重新读取那个分支上的工作流参数。</div></div>') +
+          window.I18n.t('<div id="wf-inputs"><div class="muted tiny">正在读取这个工作流声明的参数…</div></div>') +
+          window.I18n.t('<div class="hint" style="margin-top:8px">触发后 GitHub 会开始构建，完成后回到这里点开运行记录即可下载产物（APK）。</div>');
         var root = document.getElementById('sheet-root');
         var inputs = [];
         UI.sheet({
           title: window.I18n.t('触发构建'), body: body,
-          foot: UI.sheetFoot({ ok: '开始构建' }),
+          foot: UI.sheetFoot({ ok: window.I18n.t('开始构建') }),
           onMount: function () {
             var sel = root.querySelector('#wf-ref');
             // 参数写在 .yml 里，不同分支可能不一样，所以换分支就重读一次
             function load() {
               var box = root.querySelector('#wf-inputs');
-              if (box) box.innerHTML = '<div class="muted tiny">正在读取这个工作流声明的参数…</div>';
+              if (box) box.innerHTML = window.I18n.t('<div class="muted tiny">正在读取这个工作流声明的参数…</div>');
               fetchDispatchInputs(repo, wfPath, sel.value).then(function (list) {
                 inputs = list || [];
                 var b = root.querySelector('#wf-inputs');
                 if (!b) return;
                 b.innerHTML = inputs.length
-                  ? '<div class="muted tiny" style="margin-bottom:2px">这个工作流声明了 ' + inputs.length + ' 个参数</div>' +
+                  ? window.I18n.t('<div class="muted tiny" style="margin-bottom:2px">这个工作流声明了 ') + inputs.length + window.I18n.t(' 个参数</div>') +
                     dispatchInputsHtml(inputs)
-                  : '<div class="muted tiny">这个工作流没有声明参数，直接开始即可。</div>';
+                  : window.I18n.t('<div class="muted tiny">这个工作流没有声明参数，直接开始即可。</div>');
               });
             }
             sel.onchange = load;
@@ -3483,8 +3483,8 @@
       } else if (it.type === 'boolean') {
         var dflt = String(it.default || '').toLowerCase() === 'true' ? 'true' : 'false';
         ctl = '<select class="input" id="' + id + '">' +
-          '<option value="true"' + (dflt === 'true' ? ' selected' : '') + '>是</option>' +
-          '<option value="false"' + (dflt === 'false' ? ' selected' : '') + '>否</option></select>';
+          '<option value="true"' + (dflt === 'true' ? ' selected' : '') + '>' + window.I18n.t('是') + '</option>' +
+          '<option value="false"' + (dflt === 'false' ? ' selected' : '') + '>' + window.I18n.t('否') + '</option></select>';
       } else {
         ctl = UI.input({
           id: id,
@@ -3495,7 +3495,7 @@
       }
       return '<div class="field"><label>' + U.esc(it.name) +
         (it.required ? ' <b style="color:var(--danger)">*</b>' : '') + '</label>' + ctl + hint +
-        (it.type && it.type !== 'string' ? '<div class="hint tiny">类型：' + U.esc(it.type) + '</div>' : '') +
+        (it.type && it.type !== 'string' ? window.I18n.t('<div class="hint tiny">类型：') + U.esc(it.type) + '</div>' : '') +
         '</div>';
     }).join('');
   }
@@ -3994,22 +3994,22 @@
     var MAX_ASSET = 200 * 1024 * 1024;
 
     var body =
-      '<div class="field"><label>标签版本 <span style="color:var(--danger)">*</span></label>' +
+      window.I18n.t('<div class="field"><label>标签版本 <span style="color:var(--danger)">*</span></label>') +
       UI.input({ id: 'rl-tag', mono: 1, placeholder: 'v1.0.0', autocomplete: 'off' }) +
-      '<div class="hint">如果标签不存在，会自动基于目标分支创建。</div></div>' +
-      '<div class="field"><label>目标分支</label>' +
+      window.I18n.t('<div class="hint">如果标签不存在，会自动基于目标分支创建。</div></div>') +
+      window.I18n.t('<div class="field"><label>目标分支</label>') +
       UI.input({ id: 'rl-branch', mono: 1, value: repo.default_branch || 'main', autocomplete: 'off' }) + '</div>' +
-      '<div class="field"><label>发布标题</label>' +
+      window.I18n.t('<div class="field"><label>发布标题</label>') +
       UI.input({ id: 'rl-name', placeholder: window.I18n.t("留空则使用标签名") }) + '</div>' +
-      '<div class="field"><label>说明</label>' +
+      window.I18n.t('<div class="field"><label>说明</label>') +
       '<textarea class="textarea" id="rl-body" rows="5" placeholder="' + window.I18n.t("本次更新内容…") + '"></textarea></div>' +
-      '<div class="field"><label>附加文件（APK 等）</label>' +
+      window.I18n.t('<div class="field"><label>附加文件（APK 等）</label>') +
       '<div class="upload-box">' +
-      '<button class="btn block" id="rl-pick">' + window.icon('upload', 15) + ' 选择文件</button>' +
+      '<button class="btn block" id="rl-pick">' + window.icon('upload', 15) + window.I18n.t(' 选择文件</button>') +
       '<div id="rl-files" class="upload-list"></div>' +
-      '<div class="hint">支持 APK / AAB / ZIP 等任意文件，单个不超过 200MB。</div>' +
+      window.I18n.t('<div class="hint">支持 APK / AAB / ZIP 等任意文件，单个不超过 200MB。</div>') +
       '</div></div>' +
-      '<div class="field"><label>选项</label>' +
+      window.I18n.t('<div class="field"><label>选项</label>') +
       '<label class="rowflex" style="gap:8px;padding:8px 0"><input type="checkbox" id="rl-pre" style="width:16px;height:16px">' +
       window.I18n.t("<span>标记为预发布版本</span></label>") +
       '<label class="rowflex" style="gap:8px;padding:8px 0"><input type="checkbox" id="rl-draft" style="width:16px;height:16px">' +
@@ -4019,7 +4019,7 @@
     var root = document.getElementById('sheet-root');
     UI.sheet({
       title: window.I18n.t("创建发布版本"), full: true, body: body,
-      foot: UI.sheetFoot({ ok: '发布' }),
+      foot: UI.sheetFoot({ ok: window.I18n.t('发布') }),
       onMount: function () {
         var pick = root.querySelector('#rl-pick');
         var listEl = root.querySelector('#rl-files');
@@ -4031,7 +4031,7 @@
               '<span class="fi">' + window.icon(isApk(f.name) ? 'package' : 'file', 18) + '</span>' +
               '<span class="grow"><span class="fn">' + U.esc(f.name) + '</span>' +
               '<span class="fs">' + U.bytes(f.size) + ' · ' + U.esc(f.mime) + '</span></span>' +
-              '<button class="icon-btn" data-rm="' + i + '" aria-label="移除">' + window.icon('x', 16) + '</button></div>';
+              '<button class="icon-btn" data-rm="' + i + window.I18n.t('" aria-label="移除">') + window.icon('x', 16) + '</button></div>';
           }).join('');
           UI.$$('[data-rm]', listEl).forEach(function (b) {
             b.onclick = function () {
@@ -4210,18 +4210,18 @@
     var root = document.getElementById('sheet-root');
 
     var body =
-      '<div class="field"><label>文件路径' + (isNew ? ' <span style="color:var(--danger)">*</span>' : '') + '</label>' +
+      window.I18n.t('<div class="field"><label>文件路径') + (isNew ? ' <span style="color:var(--danger)">*</span>' : '') + '</label>' +
       (isNew
-        ? UI.input({ id: 'ef-path', mono: 1, value: path, placeholder: '例如 docs/guide.md',
+        ? UI.input({ id: 'ef-path', mono: 1, value: path, placeholder: window.I18n.t('例如 docs/guide.md'),
               attrs: 'spellcheck="false"' })
         : UI.input({ id: 'ef-path', mono: 1, value: path, attrs: 'readonly' }) +
-          '<div class="hint">要改文件名请用/web 端的重命名，或直接新建到新路径。</div>') +
+          window.I18n.t('<div class="hint">要改文件名请用/web 端的重命名，或直接新建到新路径。</div>')) +
       '</div>' +
-      '<div class="field"><label>提交到分支</label>' + branchSelectHtml('ef-branch', branches, ref) +
+      window.I18n.t('<div class="field"><label>提交到分支</label>') + branchSelectHtml('ef-branch', branches, ref) +
       '<div class="hint">' + (isNew
         ? window.I18n.t("这个分支上还不存在该文件，提交后会新建它。")
         : window.I18n.t("换成本仓库其他分支就能把改动提交过去；当前分支以外的分支需要有写权限。")) + '</div></div>' +
-      '<div class="field"><label>文件内容' + (isNew ? '' : ' <span class="muted" style="font-weight:400">（' +
+      window.I18n.t('<div class="field"><label>文件内容') + (isNew ? '' : ' <span class="muted" style="font-weight:400">（' +
         U.esc(U.bytes(text.length)) + '）</span>') + '</label>' +
       '<div class="rowflex" style="justify-content:flex-end;margin-bottom:6px"><button class="btn sm" id="ef-wrap"></button></div>' +
       '<div class="editor' + (isCodeWrap() ? ' wrap' : '') + '" id="ef-ed" style="font-size:var(--code-font, 13px)">' +
@@ -4229,9 +4229,9 @@
         '<textarea class="ed-ta" id="ef-body" spellcheck="false" autocomplete="off" autocapitalize="off" autocorrect="off"></textarea>' +
       '</div>' +
       '<div class="hint" id="ef-stat"></div></div>' +
-      '<div class="field"><label>提交信息 <span style="color:var(--danger)">*</span></label>' +
+      window.I18n.t('<div class="field"><label>提交信息 <span style="color:var(--danger)">*</span></label>') +
       UI.input({ id: 'ef-msg', placeholder: isNew ? 'Create ' + name : 'Update ' + name }) + '</div>' +
-      '<div class="muted tiny">提交后会立即写入该分支。若改动涉及多个文件，建议在网页端一起处理。</div>';
+      window.I18n.t('<div class="muted tiny">提交后会立即写入该分支。若改动涉及多个文件，建议在网页端一起处理。</div>');
 
     UI.sheet({
       title: isNew ? window.I18n.t("新建文件") : window.I18n.t('编辑 ') + U.esc(name),
@@ -4332,7 +4332,7 @@
         var f = rs[0];
         if (!f) {
           return UI.confirm(window.I18n.t("无法在线编辑"),
-            window.I18n.t("这个文件太大（超过 1MB）、是二进制格式，或者在 ") + ref + ' 上不存在。\n\n可以新建一个同名文件覆盖它，二进制文件建议在网页端处理。',
+            window.I18n.t("这个文件太大（超过 1MB）、是二进制格式，或者在 ") + ref + window.I18n.t(' 上不存在。\n\n可以新建一个同名文件覆盖它，二进制文件建议在网页端处理。'),
             window.I18n.t("仍然新建"), true).then(function (ok) {
             if (!ok) return;
             openEditor(repo, ref, { isNew: true, path: path, branches: rs[1] });
@@ -4733,27 +4733,27 @@
     var files = null;     // 文件夹展开后的文件清单（含相对路径）
 
     var body =
-      '<div class="field"><label>选择文件或文件夹 <span style="color:var(--danger)">*</span></label>' +
+      window.I18n.t('<div class="field"><label>选择文件或文件夹 <span style="color:var(--danger)">*</span></label>') +
       '<div class="upload-box">' +
       '<div style="display:flex;gap:8px">' +
-      '<button class="btn block" style="flex:1" id="uf-pick">' + window.icon('upload', 15) + ' 选择文件</button>' +
-      '<button class="btn block" style="flex:1" id="uf-folder">' + window.icon('upload', 15) + ' 选择文件夹</button>' +
+      '<button class="btn block" style="flex:1" id="uf-pick">' + window.icon('upload', 15) + window.I18n.t(' 选择文件</button>') +
+      '<button class="btn block" style="flex:1" id="uf-folder">' + window.icon('upload', 15) + window.I18n.t(' 选择文件夹</button>') +
       '</div>' +
       '<div id="uf-file" class="upload-list"></div>' +
-      '<div class="hint">单个文件不超过 25MB；选文件夹会连同子目录一起上传，整批合成一个提交。</div>' +
+      window.I18n.t('<div class="hint">单个文件不超过 25MB；选文件夹会连同子目录一起上传，整批合成一个提交。</div>') +
       '</div></div>' +
-      '<div class="field"><label>上传到目录</label>' +
-      UI.input({ id: 'uf-dir', mono: 1, value: dirpath || '', placeholder: '留空则上传到仓库根目录' }) + '</div>' +
-      '<div class="field"><label>提交信息 <span style="color:var(--danger)">*</span></label>' +
+      window.I18n.t('<div class="field"><label>上传到目录</label>') +
+      UI.input({ id: 'uf-dir', mono: 1, value: dirpath || '', placeholder: window.I18n.t('留空则上传到仓库根目录') }) + '</div>' +
+      window.I18n.t('<div class="field"><label>提交信息 <span style="color:var(--danger)">*</span></label>') +
       UI.input({ id: 'uf-msg', placeholder: 'Add files via upload' }) + '</div>' +
-      '<div class="field"><label>分支</label>' +
+      window.I18n.t('<div class="field"><label>分支</label>') +
       UI.input({ id: 'uf-branch', mono: 1, value: ref || repo.default_branch }) + '</div>' +
       /* 上传进度。以前整段时间只有一个转圈的 indeterminate 条，
          文件一多用户完全不知道进行到哪了 —— 「慢」里有一半是这个造成的。
          现在明确写出「第几个 / 共几个 + 百分比」。 */
       '<div class="field" id="uf-progwrap" hidden>' +
       '<div class="up-prog"><div class="up-prog-bar" id="uf-progbar"></div></div>' +
-      '<div class="hint" id="uf-progtxt">准备中…</div></div>' +
+      window.I18n.t('<div class="hint" id="uf-progtxt">准备中…</div></div>') +
       /* 上传为什么比下载慢，得说清楚 —— 不然用户只会觉得「这软件有毛病」：
          下载走系统 DownloadManager（多线程、系统级调优），
          上传走 GitHub Contents API，必须先 Base64 编码（体积 +33%），
@@ -4764,7 +4764,7 @@
     var root = document.getElementById('sheet-root');
     UI.sheet({
       title: window.I18n.t("上传文件"), full: true, body: body,
-      foot: UI.sheetFoot({ ok: '提交' }),
+      foot: UI.sheetFoot({ ok: window.I18n.t('提交') }),
       onMount: function () {
         var fileEl = root.querySelector('#uf-file');
         var pick = root.querySelector('#uf-pick');
@@ -4820,7 +4820,7 @@
             fileEl.innerHTML = '<div class="upload-item">' +
               '<span class="fi">' + window.icon('file', 18) + '</span>' +
               '<span class="grow"><span class="fn">' + U.esc(folder.name) + '/</span>' +
-              '<span class="fs">' + files.length + ' 个文件 · ' + U.bytes(total) +
+              '<span class="fs">' + files.length + window.I18n.t(' 个文件 · ') + U.bytes(total) +
               (preview ? ' · ' + U.esc(preview) + (files.length > 3 ? ' …' : '') : '') +
               '</span></span></div>';
           } else {
@@ -5472,7 +5472,7 @@
             '<span class="row-main"><span class="row-title">' + U.esc((c.commit.message || '').split('\n')[0]) + '</span>' +
             '<span class="row-desc">' + U.esc(c.commit.author ? c.commit.author.name : '') + ' · ' + U.timeAgo(c.commit.author ? c.commit.author.date : '') + '</span></span>' +
             '<span class="row-side"><span class="mono tiny">' + U.esc(sha.substring(0, 7)) + '</span>' +
-            (canWrite ? '<span class="icon-btn" data-cmenu="' + U.esc(sha) + '" role="button" aria-label="更多操作">' + window.icon('kebab-horizontal', 16) + '</span>' : '') +
+            (canWrite ? '<span class="icon-btn" data-cmenu="' + U.esc(sha) + window.I18n.t('" role="button" aria-label="更多操作">') + window.icon('kebab-horizontal', 16) + '</span>' : '') +
             '</span></button>';
         }).join('') + '</div>';
 
@@ -5520,7 +5520,7 @@
           UI.avatar(c.login, c.avatar_url, 32) +
           '<span class="row-main"><span class="row-title">' + U.esc(c.login) + '</span>' +
           '<span class="skel" style="height:5px;border-radius:3px;margin-top:6px;width:' + Math.max(6, (c.contributions / max * 100)) + '%"></span></span>' +
-          '<span class="row-side tiny">' + U.num(c.contributions) + ' 次提交</span></button>';
+          '<span class="row-side tiny">' + U.num(c.contributions) + window.I18n.t(' 次提交</span></button>');
       }).join('') + '</div>';
       window.bindRepoCards(b);
     }).catch(function (e) { UI.$('#colist', box).innerHTML = UI.errorBox(e); });
@@ -5551,8 +5551,8 @@
           '<span style="color:var(--fg-muted)">' + window.icon(kind === 'tags' ? 'tag' : 'git-branch', 16) + '</span>' +
           '<span class="row-main"><span class="row-title mono">' + U.esc(name) + '</span>' +
           (x.commit ? '<span class="row-desc mono">' + U.esc((x.commit.sha || '').substring(0, 7)) + '</span>' : '') + '</span>' +
-          (isDefault ? '<span class="chip">默认</span>' : '') +
-          (x.protected ? '<span class="chip">' + window.icon('shield', 12) + '受保护</span>' : '') + '</button>';
+          (isDefault ? window.I18n.t('<span class="chip">默认</span>') : '') +
+          (x.protected ? '<span class="chip">' + window.icon('shield', 12) + window.I18n.t('受保护</span>') : '') + '</button>';
       }).join('') + '</div>';
       window.bindRepoCards(b);
     }).catch(function (e) { UI.$('#blist', box).innerHTML = UI.errorBox(e); });
@@ -5638,7 +5638,7 @@
     if (canEdit) {
       var newWrap = document.createElement('div');
       newWrap.style.cssText = 'padding:4px 12px 12px';
-      newWrap.innerHTML = '<button class="btn block" id="ms-new">' + window.icon('plus', 14) + ' 新建里程碑</button>';
+      newWrap.innerHTML = '<button class="btn block" id="ms-new">' + window.icon('plus', 14) + window.I18n.t(' 新建里程碑</button>');
       box.appendChild(newWrap);
       UI.$('#ms-new', box).onclick = function () { newMilestone(repo); };
     }
@@ -5657,7 +5657,7 @@
           '<span class="chip">' + (m.state === 'open' ? window.I18n.t('进行中') : window.I18n.t('已结束')) + '</span></div>' +
           (m.description ? '<div class="ms-desc">' + U.esc(m.description) + '</div>' : '') +
           '<div class="ms-bar"><i style="width:' + p.pct + '%"></i></div>' +
-          '<div class="ms-meta"><span>' + p.pct + '% 完成</span>' +
+          '<div class="ms-meta"><span>' + p.pct + window.I18n.t('% 完成</span>') +
           '<span>' + p.closed + window.I18n.t(' 已完成 · ') + p.open + window.I18n.t(" 待处理</span>") +
           msDueHtml(m) + '</div></div>';
       }).join('') + '</div>';
@@ -5698,16 +5698,16 @@
         '<div class="ms-detail-head">' +
         '<div class="bar"><span class="ms-bar wide"><i style="width:' + msStat(m).pct + '%"></i></span>' +
         '<b>' + msStat(m).pct + '%</b></div>' +
-        '<div class="ms-meta">' + msStat(m).closed + window.I18n.t(' 已完成 · ') + msStat(m).open + ' 待处理' +
+        '<div class="ms-meta">' + msStat(m).closed + window.I18n.t(' 已完成 · ') + msStat(m).open + window.I18n.t(' 待处理') +
         (m.due_on ? window.I18n.t(" · 截止 ") + U.esc(m.due_on) : '') + '</div>' +
         (m.description ? '<div class="ms-desc">' + U.esc(m.description) + '</div>' : '') +
         '</div>' +
-        '<div class="section-title">' + window.icon('issue-opened', 14) + ' 待处理（' + todo.length + '）</div>' +
+        '<div class="section-title">' + window.icon('issue-opened', 14) + window.I18n.t(' 待处理（') + todo.length + '）</div>' +
         (todo.length ? '<div class="list">' + todo.map(row).join('') + '</div>'
-          : '<div class="muted tiny" style="padding:8px 12px">全部勾完了。</div>') +
-        '<div class="section-title">' + window.icon('issue-closed', 14) + ' 已完成（' + done.length + '）</div>' +
+          : window.I18n.t('<div class="muted tiny" style="padding:8px 12px">全部勾完了。</div>')) +
+        '<div class="section-title">' + window.icon('issue-closed', 14) + window.I18n.t(' 已完成（') + done.length + '）</div>' +
         (done.length ? '<div class="list">' + done.map(row).join('') + '</div>'
-          : '<div class="muted tiny" style="padding:8px 12px">还没有。</div>') +
+          : window.I18n.t('<div class="muted tiny" style="padding:8px 12px">还没有。</div>')) +
         '<div class="muted tiny" style="padding:12px">' +
         (canEdit ? window.I18n.t("点一条议题就把它关闭 / 重新打开 —— GitHub 没有单独的「完成」语义，勾掉就是关闭。") +
           (items.some(function (i) { return i.pull_request; }) ? window.I18n.t("列表里的拉取请求也是同理，不会被真的合并。") : '')
@@ -5715,7 +5715,7 @@
 
       UI.sheet({
         title: U.esc(m.title), full: true, body: body,
-        foot: UI.sheetFoot({ cancel: '关闭',
+        foot: UI.sheetFoot({ cancel: window.I18n.t('关闭'),
           extra: canEdit ? '<button class="btn" data-more>' + window.icon('kebab-horizontal', 13) + '</button>' : '' }),
         onMount: function () {
           root.querySelector('[data-no]').onclick = function () { UI.closeSheet(); };
@@ -5772,12 +5772,12 @@
 
     UI.sheet({
       title: isNew ? window.I18n.t("新建里程碑") : window.I18n.t("编辑里程碑"),
-      body: '<div class="field"><label>标题 <span style="color:var(--danger)">*</span></label>' +
-        UI.input({ id: 'ms-t', value: edit ? edit.title : '', placeholder: '例如 v1.2.0' }) + '</div>' +
-        '<div class="field"><label>截止日期</label>' +
+      body: window.I18n.t('<div class="field"><label>标题 <span style="color:var(--danger)">*</span></label>') +
+        UI.input({ id: 'ms-t', value: edit ? edit.title : '', placeholder: window.I18n.t('例如 v1.2.0') }) + '</div>' +
+        window.I18n.t('<div class="field"><label>截止日期</label>') +
         UI.input({ id: 'ms-d', type: 'date', value: due }) +
-        '<div class="hint">Github 的时间按 UTC 计；留空表示不设期限。</div></div>' +
-        '<div class="field"><label>说明</label>' +
+        window.I18n.t('<div class="hint">Github 的时间按 UTC 计；留空表示不设期限。</div></div>') +
+        window.I18n.t('<div class="field"><label>说明</label>') +
         '<textarea class="textarea" id="ms-b" style="min-height:100px" placeholder="' + window.I18n.t("这一版要做什么") + '">' +
         U.esc(edit ? (edit.description || '') : '') + '</textarea></div>',
       foot: UI.sheetFoot({ ok: isNew ? window.I18n.t('创建') : window.I18n.t('保存') }),
@@ -5854,14 +5854,14 @@
       UI.input({ id: 's-name', value: repo.name, disabled: !canEdit }) +
       '<div class="hint">' + window.I18n.t('重命名后旧地址会自动跳转到新地址。') + '</div></div>' +
       '<div class="field"><label>' + window.I18n.t('简介') + '</label>' +
-      UI.input({ id: 's-desc', value: repo.description || '', placeholder: '一句话描述这个仓库',
+      UI.input({ id: 's-desc', value: repo.description || '', placeholder: window.I18n.t('一句话描述这个仓库'),
             disabled: !canEdit }) + '</div>' +
       '<div class="field"><label>' + window.I18n.t('网站') + '</label>' +
       UI.input({ id: 's-home', value: repo.homepage || '', placeholder: 'https://example.com',
             disabled: !canEdit }) + '</div>' +
       '<div class="field"><label>Topics</label>' +
       UI.input({ id: 's-topics', value: (repo.topics || []).join(', '),
-            placeholder: '用英文逗号分隔，如 android, root, kernel', disabled: !canEdit }) +
+            placeholder: window.I18n.t('用英文逗号分隔，如 android, root, kernel'), disabled: !canEdit }) +
       '<div class="hint">' + window.I18n.t('最多 20 个，只能包含小写字母、数字和连字符。') + '</div></div>' +
       (canEdit ? '<button class="btn primary block" id="s-save">' + window.icon('check', 15) + ' ' + window.I18n.t('保存修改') + '</button>' : '') +
       '</div>' +
@@ -6100,19 +6100,19 @@
           '<div class="del-target">' + window.icon('repo', 15) +
           '<span class="mono">' + U.esc(repo.full_name) + '</span></div></div>' +
           '<div class="field">' +
-          '<label>请输入仓库名称 <b class="mono">' + U.esc(repo.name) + '</b> 以确认删除</label>' +
+          window.I18n.t('<label>请输入仓库名称 <b class="mono">') + U.esc(repo.name) + window.I18n.t('</b> 以确认删除</label>') +
           UI.input({ id: 'del-cf', mono: 1, type: 'text', inputmode: 'text', autocomplete: 'off',
           autocapitalize: 'none', autocorrect: 'off',
           attrs: 'spellcheck="false" enterkeyhint="done"',
-          placeholder: '在此输入 ' + repo.name }) +
-          '<div class="hint">必须与仓库名称完全一致，包括大小写。删除后此仓库及其全部代码、议题、发布版本都会被永久移除，此操作不可撤销。</div>' +
+          placeholder: window.I18n.t('在此输入 ') + repo.name }) +
+          window.I18n.t('<div class="hint">必须与仓库名称完全一致，包括大小写。删除后此仓库及其全部代码、议题、发布版本都会被永久移除，此操作不可撤销。</div>') +
           '<div class="hint" id="del-tip"></div>' +
           '</div>';
         var root = document.getElementById('sheet-root');
         UI.sheet({
           title: window.I18n.t("删除仓库"),
           body: body,
-          foot: UI.sheetFoot({ ok: '确认删除', danger: 1, okDisabled: 1 }),
+          foot: UI.sheetFoot({ ok: window.I18n.t('确认删除'), danger: 1, okDisabled: 1 }),
           onMount: function () {
             var inp = root.querySelector('#del-cf');
             var yes = root.querySelector('[data-yes]');
@@ -6256,24 +6256,24 @@
       /* 议题 #36：仓库配了 ISSUE_TEMPLATE 时这里会展开分类卡片；没配就一直隐藏。
          放在最上面，用户第一眼就能选，不用先填一半再发现漏了模板。 */
       '<div class="field" id="itpl-wrap" hidden></div>' +
-      '<div class="field"><label>标题</label>' + UI.input({ id: 'it', placeholder: window.I18n.t("简洁描述问题") }) + '</div>' +
-      '<div class="field"><label>内容（支持 Markdown）</label>' +
+      window.I18n.t('<div class="field"><label>标题</label>') + UI.input({ id: 'it', placeholder: window.I18n.t("简洁描述问题") }) + '</div>' +
+      window.I18n.t('<div class="field"><label>内容（支持 Markdown）</label>') +
       '<div class="rowflex" style="gap:4px;margin-bottom:6px">' + ['bold', 'italic', 'quote', 'code', 'link', 'list-unordered', 'tasklist'].map(function (i) {
         var t = i === 'link' ? ' title="' + window.I18n.t("上传附件") + '"' : '';
         return '<button class="btn sm" data-md="' + i + '"' + t + '>' + window.icon(i, 14) + '</button>';
       }).join('') +
       '<button class="btn sm" data-md="attach" title="' + window.I18n.t("插入图片或视频") + '">' + window.icon('image', 14) + '</button>' +
-      '<button class="btn sm" data-md="preview" style="margin-left:auto">预览</button></div>' +
+      window.I18n.t('<button class="btn sm" data-md="preview" style="margin-left:auto">预览</button></div>') +
       '<textarea class="textarea issue-body" id="ib" placeholder="' + window.I18n.t("详细描述、复现步骤、环境信息…") + '"></textarea></div>' +
       '<div id="prev" class="card" hidden style="padding:12px"></div>' +
-      '<div class="field"><label>标签</label><div id="lbwrap" class="rowflex wrap"><span class="muted tiny">加载中…</span></div></div>' +
+      window.I18n.t('<div class="field"><label>标签</label><div id="lbwrap" class="rowflex wrap"><span class="muted tiny">加载中…</span></div></div>') +
       /* 官方新建议题侧栏：指派人、里程碑 */
-      '<div class="field"><label>指派人</label><div id="iawrap" class="rowflex wrap"><span class="muted tiny">加载中…</span></div></div>' +
-      '<div class="field"><label>里程碑</label><div id="imwrap" class="rowflex wrap"><span class="muted tiny">加载中…</span></div></div>';
+      window.I18n.t('<div class="field"><label>指派人</label><div id="iawrap" class="rowflex wrap"><span class="muted tiny">加载中…</span></div></div>') +
+      window.I18n.t('<div class="field"><label>里程碑</label><div id="imwrap" class="rowflex wrap"><span class="muted tiny">加载中…</span></div></div>');
     var root = document.getElementById('sheet-root');
     UI.sheet({
       title: window.I18n.t("新建议题"), full: true, body: body,
-      foot: UI.sheetFoot({ ok: '提交' }),
+      foot: UI.sheetFoot({ ok: window.I18n.t('提交') }),
       onMount: function () {
         var titleEl = root.querySelector('#it'), bodyEl = root.querySelector('#ib');
         var availableLabels = [];   // 阶段 AJ：模板/分类带的标签，仓库里真有的才提交
@@ -6390,7 +6390,7 @@
           availableLabels = ls.map(function (l) { return l.name; });
           root.querySelector('#lbwrap').innerHTML = ls.length ? ls.map(function (l) {
             return '<span class="chip" data-l="' + U.esc(l.name) + '" style="' + U.labelStyle(l.color) + '">' + U.esc(l.name) + '</span>';
-          }).join('') : '<span class="muted tiny">无可用标签</span>';
+          }).join('') : window.I18n.t('<span class="muted tiny">无可用标签</span>');
           UI.$$('#lbwrap .chip[data-l]', root).forEach(function (c) {
             c.onclick = function () {
               var n = c.getAttribute('data-l');
@@ -6426,7 +6426,7 @@
           var us = r.data || []; availAs = us.map(function (u) { return u.login; });
           root.querySelector('#iawrap').innerHTML = us.length ? us.map(function (u) {
             return '<span class="chip" data-a="' + U.esc(u.login) + '">' + window.icon('person', 13) + U.esc(u.login) + '</span>';
-          }).join('') : '<span class="muted tiny">无可指派协作者</span>';
+          }).join('') : window.I18n.t('<span class="muted tiny">无可指派协作者</span>');
           UI.$$('#iawrap .chip[data-a]', root).forEach(function (c) {
             c.onclick = function () {
               var n = c.getAttribute('data-a'), i = assignees.indexOf(n);
@@ -6440,7 +6440,7 @@
           var ms = r.data || []; availMs = ms.map(function (m) { return String(m.number); });
           root.querySelector('#imwrap').innerHTML = ms.length ? ms.map(function (m) {
             return '<span class="chip" data-m="' + m.number + '">' + window.icon('milestone', 13) + U.esc(m.title) + '</span>';
-          }).join('') : '<span class="muted tiny">没有开放的里程碑</span>';
+          }).join('') : window.I18n.t('<span class="muted tiny">没有开放的里程碑</span>');
           UI.$$('#imwrap .chip[data-m]', root).forEach(function (c) {
             c.onclick = function () {
               var v = c.getAttribute('data-m');
@@ -6576,34 +6576,34 @@
     var st = { head: guessHead, headBranch: '', baseBranch: base };
 
     var body =
-      '<div class="field"><label>来源仓库</label>' +
+      window.I18n.t('<div class="field"><label>来源仓库</label>') +
       UI.input({ id: 'pr-head', mono: 1, value: guessHead, autocomplete: 'off',
           attrs: 'spellcheck="false"' }) +
-      '<div class="hint">从哪个仓库拉代码。支持 <span class="mono">owner/repo</span>、' +
-      '<span class="mono">owner:分支</span>，只写分支名则视为本仓库的分支。</div></div>' +
+      window.I18n.t('<div class="hint">从哪个仓库拉代码。支持 <span class="mono">owner/repo</span>、') +
+      window.I18n.t('<span class="mono">owner:分支</span>，只写分支名则视为本仓库的分支。</div></div>') +
 
-      '<div class="field"><label>源分支 <span style="color:var(--danger)">*</span></label>' +
+      window.I18n.t('<div class="field"><label>源分支 <span style="color:var(--danger)">*</span></label>') +
       '<div id="pr-hb-wrap">' + UI.input({ id: 'pr-hb', mono: 1,
             placeholder: window.I18n.t("选择来源仓库后自动加载"), autocomplete: 'off' }) + '</div></div>' +
 
-      '<div class="field"><label>目标分支 <span style="color:var(--danger)">*</span></label>' +
+      window.I18n.t('<div class="field"><label>目标分支 <span style="color:var(--danger)">*</span></label>') +
       '<div id="pr-bb-wrap">' + UI.input({ id: 'pr-bb', mono: 1, value: base, autocomplete: 'off' }) + '</div>' +
-      '<div class="hint">合进 ' + U.esc(owner) + '/' + U.esc(name) + ' 的哪个分支。</div></div>' +
+      window.I18n.t('<div class="hint">合进 ') + U.esc(owner) + '/' + U.esc(name) + window.I18n.t(' 的哪个分支。</div></div>') +
 
-      '<div class="field"><label>标题 <span style="color:var(--danger)">*</span></label>' +
+      window.I18n.t('<div class="field"><label>标题 <span style="color:var(--danger)">*</span></label>') +
       UI.input({ id: 'pr-title', placeholder: window.I18n.t("简洁描述这次改动") }) + '</div>' +
 
-      '<div class="field"><label>说明（支持 Markdown）</label>' +
+      window.I18n.t('<div class="field"><label>说明（支持 Markdown）</label>') +
       '<div class="rowflex" style="gap:4px;margin-bottom:6px">' + ['bold', 'italic', 'quote', 'code', 'link', 'list-unordered', 'tasklist'].map(function (i) {
         var t = i === 'link' ? ' title="' + window.I18n.t("上传附件") + '"' : '';
         return '<button class="btn sm" data-md="' + i + '"' + t + '>' + window.icon(i, 14) + '</button>';
       }).join('') +
       '<button class="btn sm" data-md="attach" title="' + window.I18n.t("插入图片或视频") + '">' + window.icon('image', 14) + '</button>' +
-      '<button class="btn sm" data-md="preview" style="margin-left:auto">预览</button></div>' +
+      window.I18n.t('<button class="btn sm" data-md="preview" style="margin-left:auto">预览</button></div>') +
       '<textarea class="textarea" id="pr-body" placeholder="' + window.I18n.t("改了什么、为什么改、怎么验证…") + '"></textarea></div>' +
       '<div id="pr-prev" class="card" hidden style="padding:12px"></div>' +
 
-      '<div class="field"><label>选项</label>' +
+      window.I18n.t('<div class="field"><label>选项</label>') +
       '<label class="rowflex" style="gap:8px;padding:8px 0"><input type="checkbox" id="pr-draft" style="width:16px;height:16px">' +
       window.I18n.t("<span>创建为草稿（暂不请求审查）</span></label>") +
       '<label class="rowflex" style="gap:8px;padding:8px 0"><input type="checkbox" id="pr-maint" style="width:16px;height:16px" checked>' +
@@ -6615,7 +6615,7 @@
     var root = document.getElementById('sheet-root');
     UI.sheet({
       title: window.I18n.t("新建拉取请求"), full: true, body: body,
-      foot: UI.sheetFoot({ ok: '创建' }),
+      foot: UI.sheetFoot({ ok: window.I18n.t('创建') }),
       onMount: function () {
         var headEl = root.querySelector('#pr-head');
         var hbEl = root.querySelector('#pr-hb');
@@ -6695,7 +6695,7 @@
           if (!hb || !bb) { cmpEl.hidden = true; return; }
           st.headBranch = hb; st.baseBranch = bb;
           cmpEl.hidden = false;
-          cmpEl.innerHTML = '<span class="muted tiny">正在比对 ' + U.esc(hb) + ' → ' + U.esc(bb) + ' …</span>';
+          cmpEl.innerHTML = window.I18n.t('<span class="muted tiny">正在比对 ') + U.esc(hb) + ' → ' + U.esc(bb) + ' …</span>';
           window.API.get('/repos/' + repo.full_name + '/compare/' + encodeURIComponent(bb) + '...' +
             h.split('/')[0] + ':' + encodeURIComponent(hb), null, { cache: 0 }).then(function (r) {
             var d = r.data || {};
@@ -6709,7 +6709,7 @@
             cmpEl.innerHTML = '<div class="muted tiny" style="line-height:1.7">' +
               window.icon('git-commit', 13) + ' ' + n + window.I18n.t(" 个提交　") +
               window.icon('file', 13) + ' ' + files + window.I18n.t(" 个文件变更</div>") +
-              ((d.commits && d.commits[0]) ? '<div class="tiny" style="margin-top:4px">最新：' +
+              ((d.commits && d.commits[0]) ? window.I18n.t('<div class="tiny" style="margin-top:4px">最新：') +
                 U.esc(d.commits[0].commit.message.split('\n')[0]) + '</div>' : '');
             // 标题留空时用最新提交的标题兜底，跟 GitHub 网页版一样
             var tEl = root.querySelector('#pr-title');
@@ -6857,8 +6857,8 @@
       '</div>' +
       '<div class="clone-row">' +
       UI.input({ id: 'in-' + id, type: 'text', autocomplete: 'off',
-          attrs: 'readonly spellcheck="false"', placeholder: '输入仓库名称后自动生成' }) +
-      '<button class="btn" id="cp-' + id + '" title="复制">' + window.icon('copy', 14) + '</button>' +
+          attrs: 'readonly spellcheck="false"', placeholder: window.I18n.t('输入仓库名称后自动生成') }) +
+      '<button class="btn" id="cp-' + id + window.I18n.t('" title="复制">') + window.icon('copy', 14) + '</button>' +
       '</div>' +
       '<div class="clone-tip" id="tip-' + id + '">' + (opts.hint || window.I18n.t('点击输入框可全选地址，长按可复制。')) + '</div>' +
       '</div>';
@@ -6942,65 +6942,65 @@
       '<div class="seg-wrap" style="margin-bottom:12px">' + UI.seg('nmode', [
         { key: 'create', label: window.I18n.t('新建仓库') }, { key: 'import', label: window.I18n.t('导入仓库') }], 'create') + '</div>' +
       '<div class="card" style="margin:0 0 12px;padding:12px">' +
-      '<div class="muted tiny">仓库将创建在你的账号 <b>@' + U.esc(owner) + '</b> 下</div></div>' +
+      window.I18n.t('<div class="muted tiny">仓库将创建在你的账号 <b>@') + U.esc(owner) + window.I18n.t('</b> 下</div></div>') +
 
       /* ---------- 新建模式 ---------- */
       '<div id="m-create">' +
-      '<div class="field"><label>仓库名称 <span style="color:var(--danger)">*</span></label>' +
+      window.I18n.t('<div class="field"><label>仓库名称 <span style="color:var(--danger)">*</span></label>') +
       UI.input({ id: 'rn', placeholder: 'my-awesome-project', autocomplete: 'off',
           autocapitalize: 'off', autocorrect: 'off', attrs: 'spellcheck="false"' }) +
-      '<div class="hint">只能包含字母、数字、连字符（-）、下划线（_）和点（.）</div></div>' +
-      '<div class="field"><label>简介</label>' +
+      window.I18n.t('<div class="hint">只能包含字母、数字、连字符（-）、下划线（_）和点（.）</div></div>') +
+      window.I18n.t('<div class="field"><label>简介</label>') +
       UI.input({ id: 'rd', placeholder: window.I18n.t("一句话描述这个仓库（可选）") }) + '</div>' +
-      '<div class="field"><label>可见性</label>' +
+      window.I18n.t('<div class="field"><label>可见性</label>') +
       '<div class="newrepo-radio on" data-vis="public"><span class="dot"></span><span class="grow">' +
       '<span class="rt">' + window.I18n.t('公开') + '</span><span class="rd">' + window.I18n.t('任何人都可以看到这个仓库') + '</span></span></div>' +
       '<div class="newrepo-radio" data-vis="private"><span class="dot"></span><span class="grow">' +
       '<span class="rt">' + window.I18n.t('私有') + '</span><span class="rd">' + window.I18n.t('只有你和你选择的人可以看到') + '</span></span></div>' +
       '</div>' +
-      '<div class="field"><label>初始化选项</label>' +
+      window.I18n.t('<div class="field"><label>初始化选项</label>') +
       '<label class="rowflex" style="gap:8px;padding:8px 0"><input type="checkbox" id="rreadme" checked style="width:16px;height:16px">' +
       window.I18n.t("<span>添加 README 文件</span></label>") +
       '<div class="subfield">' +
-      '<label class="tiny muted">.gitignore 模板</label>' +
+      window.I18n.t('<label class="tiny muted">.gitignore 模板</label>') +
       '<select class="input" id="rgi">' + gitignore.map(function (g) {
         return '<option value="' + U.esc(g.v) + '">' + U.esc(g.t) + '</option>';
       }).join('') + '</select></div>' +
       '<div class="subfield">' +
-      '<label class="tiny muted">开源许可证</label>' +
+      window.I18n.t('<label class="tiny muted">开源许可证</label>') +
       '<select class="input" id="rlic">' + licenses.map(function (l) {
         return '<option value="' + U.esc(l.v) + '">' + U.esc(l.t) + '</option>';
       }).join('') + '</select></div>' +
       '</div>' +
       /* 克隆地址实时预览 */
-      '<div class="field"><label>克隆地址（创建后即可使用）</label>' +
+      window.I18n.t('<div class="field"><label>克隆地址（创建后即可使用）</label>') +
       cloneWidget('new', { hint: window.I18n.t("地址会随仓库名称自动生成，可先复制备用。") }) +
       '</div>' +
       '</div>' +
 
       /* ---------- 导入模式 ---------- */
       '<div id="m-import" hidden>' +
-      '<div class="field"><label>源仓库地址 <span style="color:var(--danger)">*</span></label>' +
-      UI.input({ id: 'iurl', type: 'text', placeholder: 'https://github.com/用户名/仓库.git',
+      window.I18n.t('<div class="field"><label>源仓库地址 <span style="color:var(--danger)">*</span></label>') +
+      UI.input({ id: 'iurl', type: 'text', placeholder: window.I18n.t('https://github.com/用户名/仓库.git'),
           autocomplete: 'off', autocapitalize: 'off', autocorrect: 'off',
           attrs: 'spellcheck="false"' }) +
-      '<div class="hint">填写要导入的 Git 仓库地址，支持 GitHub / GitLab / Bitbucket 等公开仓库。</div></div>' +
-      '<div class="field"><label>新仓库名称 <span style="color:var(--danger)">*</span></label>' +
+      window.I18n.t('<div class="hint">填写要导入的 Git 仓库地址，支持 GitHub / GitLab / Bitbucket 等公开仓库。</div></div>') +
+      window.I18n.t('<div class="field"><label>新仓库名称 <span style="color:var(--danger)">*</span></label>') +
       UI.input({ id: 'iname', placeholder: window.I18n.t("导入后在你账号下的仓库名"),
           autocomplete: 'off', autocapitalize: 'off', autocorrect: 'off',
           attrs: 'spellcheck="false"' }) + '</div>' +
-      '<div class="field"><label>可见性</label>' +
+      window.I18n.t('<div class="field"><label>可见性</label>') +
       '<div class="newrepo-radio on" data-vis="public"><span class="dot"></span><span class="grow">' +
       '<span class="rt">' + window.I18n.t('公开') + '</span><span class="rd">' + window.I18n.t('任何人都可以看到这个仓库') + '</span></span></div>' +
       '<div class="newrepo-radio" data-vis="private"><span class="dot"></span><span class="grow">' +
       '<span class="rt">' + window.I18n.t('私有') + '</span><span class="rd">' + window.I18n.t('只有你和你选择的人可以看到') + '</span></span></div>' +
       '</div>' +
       '<div class="card" style="padding:12px;margin-bottom:12px">' +
-      '<div class="muted tiny">导入说明</div>' +
+      window.I18n.t('<div class="muted tiny">导入说明</div>') +
       '<div class="tiny muted" style="margin-top:6px;line-height:1.6">' +
       window.I18n.t("GitHub 会在服务端拉取源仓库的全部提交历史与分支，大型仓库可能需要较长时间。") +
       window.I18n.t("导入开始后可在仓库页查看进度。</div></div>") +
-      '<div class="field"><label>克隆地址（创建后即可使用）</label>' +
+      window.I18n.t('<div class="field"><label>克隆地址（创建后即可使用）</label>') +
       cloneWidget('imp', { hint: window.I18n.t("地址会随新仓库名称自动生成，可先复制备用。") }) +
       '</div>' +
       '</div>';
@@ -7009,7 +7009,7 @@
     var mode = 'create';
     UI.sheet({
       title: window.I18n.t('新建仓库'), full: true, body: body,
-      foot: UI.sheetFoot({ ok: '创建仓库' }),
+      foot: UI.sheetFoot({ ok: window.I18n.t('创建仓库') }),
       onMount: function () {
         var vis = { create: 'public', import: 'public' };
         var cloneNew = bindClone(root, 'new');
@@ -7114,7 +7114,7 @@
           var src = impUrl.value.trim();
           var name = impName.value.trim();
           if (!src) return UI.toast(window.I18n.t("请填写源仓库地址"));
-          if (!/^(https?:\/\/|git@)/.test(src)) return UI.toast('源地址需以 https:// 或 git@ 开头');
+          if (!/^(https?:\/\/|git@)/.test(src)) return UI.toast(window.I18n.t('源地址需以 https:// 或 git@ 开头'));
           if (!name) return UI.toast(window.I18n.t("请填写新仓库名称"));
           if (!/^[A-Za-z0-9._-]+$/.test(name)) return UI.toast(window.I18n.t('仓库名只能包含字母、数字、- _ .'));
 
@@ -7169,8 +7169,8 @@
                 '<span class="grow"><b>' + U.esc(full) + '</b>' +
                 '<div class="tiny muted" style="margin-top:2px">' + (repo.private ? window.I18n.t('私有仓库') : window.I18n.t('公开仓库')) +
                 window.I18n.t(" · 可直接克隆到本地</div></span></div></div>") +
-                '<div class="field"><label>克隆地址</label>' + cloneWidget('done', { zip: true }) + '</div>',
-              foot: UI.sheetFoot({ cancel: '留在首页', ok: '前往仓库' }),
+                window.I18n.t('<div class="field"><label>克隆地址</label>') + cloneWidget('done', { zip: true }) + '</div>',
+              foot: UI.sheetFoot({ cancel: window.I18n.t('留在首页'), ok: window.I18n.t('前往仓库') }),
               onMount: function () {
                 var u = cloneUrls(owner, name);
                 u.zip = url + '/archive/refs/heads/main.zip';
@@ -7303,12 +7303,12 @@
 
   /** 五档选择器：每档都带一句说明，不然光看 Read/Triage 没人知道差在哪 */
   function pickLevel(title, cur, onPick) {
-    var body = '<div class="tiny muted" style="padding:0 0 8px">点一档就立刻生效。</div>' +
+    var body = window.I18n.t('<div class="tiny muted" style="padding:0 0 8px">点一档就立刻生效。</div>') +
       '<div class="list">' + COLLAB_LEVELS.map(function (l) {
         return '<button class="list-row" data-k="' + U.esc(l.key) + '">' +
           '<span class="row-main">' +
           '<span class="row-title">' + U.esc(l.label + '（' + l.cn + '）') +
-          (l.key === cur ? '　<span class="chip" style="padding:0 6px">当前</span>' : '') + '</span>' +
+          (l.key === cur ? window.I18n.t('　<span class="chip" style="padding:0 6px">当前</span>') : '') + '</span>' +
           '<span class="row-desc">' + U.esc(l.desc) + '</span>' +
           '</span>' +
           (l.key === cur ? '<span class="row-side">' + window.icon('check', 16) + '</span>' : '') +
@@ -7356,8 +7356,8 @@
         UI.avatar(u.login, u.avatar_url, 32) +
         '<span class="row-main">' +
         '<span class="row-title">' + U.esc(u.login) +
-        (u.login === ownerLogin ? ' <span class="chip" style="padding:0 6px">所有者</span>' : '') +
-        (u.login === me ? ' <span class="chip" style="padding:0 6px">我</span>' : '') + '</span>' +
+        (u.login === ownerLogin ? window.I18n.t(' <span class="chip" style="padding:0 6px">所有者</span>') : '') +
+        (u.login === me ? window.I18n.t(' <span class="chip" style="padding:0 6px">我</span>') : '') + '</span>' +
         '<span class="row-desc">' + U.esc(levelText(level)) + '</span>' +
         '</span>' +
         '<span class="row-side">' + window.icon(lv.icon || 'person', 16) + '</span>' +
@@ -7371,7 +7371,7 @@
         UI.avatar(who, v.invitee && v.invitee.avatar_url, 32) +
         '<span class="row-main">' +
         '<span class="row-title">' + U.esc(who) + '</span>' +
-        '<span class="row-desc">' + U.esc(levelText(level)) + '　待接受</span>' +
+        '<span class="row-desc">' + U.esc(levelText(level)) + window.I18n.t('　待接受</span>') +
         '</span>' +
         '<span class="row-side">' + window.icon('hourglass', 16) + '</span>' +
         '</button>';
@@ -7380,7 +7380,7 @@
     function draw() {
       box.innerHTML =
         /* ---- 我的权限 ---- */
-        '<div class="set-group-title">我的权限</div>' +
+        window.I18n.t('<div class="set-group-title">我的权限</div>') +
         '<div class="card" style="padding:14px">' +
         '<div class="rowflex" style="gap:10px;align-items:flex-start">' +
         '<span style="flex:none;margin-top:2px">' + window.icon((levelOf(mine) || {}).icon || 'person', 18) + '</span>' +
@@ -7394,7 +7394,7 @@
 
         /* ---- 协作者 ---- */
         '<div class="section"></div>' +
-        '<div class="set-group-title">协作者（' + people.length + '）</div>' +
+        window.I18n.t('<div class="set-group-title">协作者（') + people.length + '）</div>' +
         (people.length ? '<div class="list">' + people.map(personRow).join('') + '</div>'
           : '<div class="card" style="padding:12px 14px"><div class="tiny muted">' +
             (listErr || window.I18n.t("还没有协作者。")) + '</div></div>') +
@@ -7406,7 +7406,7 @@
 
         /* ---- 待处理邀请 ---- */
         '<div class="section"></div>' +
-        '<div class="set-group-title">待处理邀请（' + invites.length + '）</div>' +
+        window.I18n.t('<div class="set-group-title">待处理邀请（') + invites.length + '）</div>' +
         (invites.length ? '<div class="list">' + invites.map(inviteRow).join('') + '</div>'
           : '<div class="card" style="padding:12px 14px"><div class="tiny muted">' +
             (invErr || window.I18n.t("没有待处理的邀请。")) + '</div></div>') +
@@ -7499,7 +7499,7 @@
           '<div class="card" style="margin-top:12px">' +
           '<button class="btn block" id="iv-lv"' + (isAdmin ? '' : ' disabled') + '>' +
           window.icon('shield', 15) + window.I18n.t(" 改邀请的权限</button>") +
-          '<button class="btn block" id="iv-link">' + window.icon('link', 15) + ' 复制链接催他</button>' +
+          '<button class="btn block" id="iv-link">' + window.icon('link', 15) + window.I18n.t(' 复制链接催他</button>') +
           '<button class="btn block danger" id="iv-cancel"' + (isAdmin ? '' : ' disabled') + '>' +
           window.icon('trash', 15) + window.I18n.t(" 撤销邀请</button>") +
           '</div>' +

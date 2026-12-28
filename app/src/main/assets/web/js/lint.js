@@ -66,8 +66,8 @@
   /* 徽标上的语言名：中文界面要出中文，所以这里给的是键，
      渲染方再过一遍 I18n（英文包里 括号/标签 有对照，其余原样） */
   var KIND_LABEL = {
-    json: 'JSON', json5: 'JSON5', jsonl: 'JSON Lines', code: '括号配对', shell: 'Shell', css: 'CSS',
-    xml: '标签配对', yaml: 'YAML', markdown: 'Markdown'
+    json: 'JSON', json5: 'JSON5', jsonl: 'JSON Lines', code: window.I18n.t('括号配对'), shell: 'Shell', css: 'CSS',
+    xml: window.I18n.t('标签配对'), yaml: 'YAML', markdown: 'Markdown'
   };
 
   /** 位置（字符下标）→ { line, col }，行列都从 1 起 */
@@ -195,17 +195,17 @@
 
   /** 报错文本 → { msg 模板, p 占位 }；pos 未知时传 -1 */
   function jsonReason(msg, text, pos) {
-    if (RE_END.test(msg)) return { msg: '内容不完整' };
+    if (RE_END.test(msg)) return { msg: window.I18n.t('内容不完整') };
     /* 官方实现报的是「下一个 token」的位置；缺逗号时人要看的是上一行行尾 */
-    if (RE_COMMA_OBJ.test(msg) || RE_COMMA_ARR.test(msg)) return { msg: '少逗号', lineEnd: true };
+    if (RE_COMMA_OBJ.test(msg) || RE_COMMA_ARR.test(msg)) return { msg: window.I18n.t('少逗号'), lineEnd: true };
     if (RE_DQ_KEY.test(msg)) {
       /* V8 对尾逗号报的就是这句，位置正指着那个 } 或 ] */
       var prev = pos >= 0 ? charBefore(text, pos) : '';
-      if (prev === ',') return { msg: '尾逗号', commaPos: commaBefore(text, pos) };
-      return { msg: '键要加引号' };
+      if (prev === ',') return { msg: window.I18n.t('尾逗号'), commaPos: commaBefore(text, pos) };
+      return { msg: window.I18n.t('键要加引号') };
     }
-    if (RE_KEY.test(msg)) return { msg: '缺键名' };
-    if (RE_CTRL.test(msg)) return { msg: '含控制字符' };
+    if (RE_KEY.test(msg)) return { msg: window.I18n.t('缺键名') };
+    if (RE_CTRL.test(msg)) return { msg: window.I18n.t('含控制字符') };
     if (RE_TOKEN.test(msg)) {
       var m = /token '(.)'/.exec(msg);
       var ch = '';
@@ -221,12 +221,12 @@
       /* `[1, 2,]` 这种尾逗号：位置指着 ] 或 }，改成指着那个多余的逗号 */
       if ((ch === ']' || ch === '}') && pos >= 0) {
         var ci = commaBefore(text, pos);
-        if (ci >= 0) return { msg: '尾逗号', commaPos: ci };
+        if (ci >= 0) return { msg: window.I18n.t('尾逗号'), commaPos: ci };
       }
-      return ch ? { msg: '异常字符 {c}', p: { c: '“' + ch + '”' }, pos: pos }
-        : { msg: '异常字符', pos: pos };
+      return ch ? { msg: window.I18n.t('异常字符 {c}'), p: { c: '“' + ch + '”' }, pos: pos }
+        : { msg: window.I18n.t('异常字符'), pos: pos };
     }
-    return { msg: 'JSON 有错' };
+    return { msg: window.I18n.t('JSON 有错') };
   }
 
   function checkJSON(text) {
@@ -296,7 +296,7 @@
       唯一要修的是两类「位置指着下一个 token」的情况：字符串忘了收尾、
       少了逗号 —— 人要看的是出问题那一行的行尾，不是下一行的开头。 */
   function json5Reason(msg, text, idx, line) {
-    if (/invalid end of input/.test(msg)) return { msg: '内容不完整' };
+    if (/invalid end of input/.test(msg)) return { msg: window.I18n.t('内容不完整') };
     var m = /invalid character '((?:\\.|[^'])*)'/.exec(msg);
     if (m) {
       var ch = json5Char(m[1]);
@@ -308,18 +308,18 @@
           var from = text.lastIndexOf('\n', end.at) + 1;
           var seg = text.slice(from, end.at + 1);
           if (((seg.match(/["']/g) || []).length) % 2 === 1) {
-            return { msg: '引号没闭合', at: { line: end.line, col: 1 } };
+            return { msg: window.I18n.t('引号没闭合'), at: { line: end.line, col: 1 } };
           }
-          return { msg: '少逗号', at: end };
+          return { msg: window.I18n.t('少逗号'), at: end };
         }
-        return { msg: '多了换行', at: { line: Math.max(1, line - 1), col: 1 } };
+        return { msg: window.I18n.t('多了换行'), at: { line: Math.max(1, line - 1), col: 1 } };
       }
       var e2 = looksLikeMissingComma(text, idx, ch);
-      if (e2) return { msg: '少逗号', at: e2 };
-      return { msg: '异常字符 {c}', p: { c: '“' + ch + '”' } };
+      if (e2) return { msg: window.I18n.t('少逗号'), at: e2 };
+      return { msg: window.I18n.t('异常字符 {c}'), p: { c: '“' + ch + '”' } };
     }
-    if (/invalid identifier character/.test(msg)) return { msg: '标识符有异常字符' };
-    return { msg: 'JSON5 有错' };
+    if (/invalid identifier character/.test(msg)) return { msg: window.I18n.t('标识符有异常字符') };
+    return { msg: window.I18n.t('JSON5 有错') };
   }
 
   function checkJSON5(text) {
@@ -447,7 +447,7 @@
         }
         /* 字符串没闭合只在「真的到文件末尾或行尾就断了」时才报；
            js 里还有一处例外：`'` 出现在正则里（上面已跳过），不会走到这 */
-        if (q !== '`' && !closed) return fail(kindName, startLine, 1, '引号没闭合');
+        if (q !== '`' && !closed) return fail(kindName, startLine, 1, window.I18n.t('引号没闭合'));
         prev = q;
         word = '';
         continue;
@@ -457,9 +457,9 @@
       }
       if (c === ')' || c === ']' || c === '}') {
         var top = stack.pop();
-        if (!top) return fail(kindName, line, 1, '多出 {c}', { c: '“' + c + '”' });
+        if (!top) return fail(kindName, line, 1, window.I18n.t('多出 {c}'), { c: '“' + c + '”' });
         if (top.ch !== CLOSE[c]) {
-          return fail(kindName, line, 1, '{c} 不配对（第{n}行）',
+          return fail(kindName, line, 1, window.I18n.t('{c} 不配对（第{n}行）'),
             { c: '“' + c + '”', n: top.line });
         }
         prev = c; word = ''; i++;
@@ -475,7 +475,7 @@
     }
     if (stack.length) {
       var sk = stack[stack.length - 1];
-      return fail(kindName, sk.line, 1, '{c} 没闭合', { c: '“' + sk.ch + '”' });
+      return fail(kindName, sk.line, 1, window.I18n.t('{c} 没闭合'), { c: '“' + sk.ch + '”' });
     }
     return pass(kindName);
   }
@@ -612,10 +612,10 @@
         }
         var tk = stack.pop();
         if (!tk) {
-          return fail(kindName, line, 1, '多出 {c}', { c: '\u201c' + c + '\u201d' });
+          return fail(kindName, line, 1, window.I18n.t('多出 {c}'), { c: '\u201c' + c + '\u201d' });
         }
         if (tk.ch !== CLOSE[c]) {
-          return fail(kindName, line, 1, '{c} 不配对（第{n}行）',
+          return fail(kindName, line, 1, window.I18n.t('{c} 不配对（第{n}行）'),
             { c: '\u201c' + c + '\u201d', n: tk.line });
         }
         i++; continue;
@@ -625,11 +625,11 @@
 
     /* 还挂在引号里：这是 shell 真会挂的错，报引号本身 */
     for (var fi = frames.length - 1; fi > 0; fi--) {
-      if (frames[fi].t !== 'code') return fail(kindName, frames[fi].line, 1, '引号没闭合');
+      if (frames[fi].t !== 'code') return fail(kindName, frames[fi].line, 1, window.I18n.t('引号没闭合'));
     }
     if (stack.length) {
       var sk = stack[stack.length - 1];
-      return fail(kindName, sk.line, 1, '{c} 没闭合', { c: '\u201c' + sk.ch + '\u201d' });
+      return fail(kindName, sk.line, 1, window.I18n.t('{c} 没闭合'), { c: '\u201c' + sk.ch + '\u201d' });
     }
     return pass(kindName);
   }
@@ -674,14 +674,14 @@
         var name = m[1].toLowerCase();
         var idx = -1;
         for (var k = stack.length - 1; k >= 0; k--) if (stack[k].name === name) { idx = k; break; }
-        if (idx < 0) return fail(kindName, lineAt(text, m.index), 1, '{c} 缺开始标签', { c: '</' + name + '>' });
+        if (idx < 0) return fail(kindName, lineAt(text, m.index), 1, window.I18n.t('{c} 缺开始标签'), { c: '</' + name + '>' });
         /* 中间那几层如果全是「本来就可以不写结束标签」的（<li> 里套 <p>），
            就当浏览器那样隐式关掉；只有真的漏了 <div> 这种才报 */
         var bad = null;
         for (var j = stack.length - 1; j > idx; j--) {
           if (!(html && OPTIONAL_END[stack[j].name])) { bad = stack[j]; break; }
         }
-        if (bad) return fail(kindName, lineAt(text, m.index), 1, '{o} 还没关',
+        if (bad) return fail(kindName, lineAt(text, m.index), 1, window.I18n.t('{o} 还没关'),
           { o: '<' + bad.name + '>' });
         stack.length = idx;                 // idx 自身连同上面几层一起出栈
       } else if (m[2]) {
@@ -691,7 +691,7 @@
            整段跳到它的结束标签，里面的尖括号一律不认 */
         if (html && RAWTEXT[tn]) {
           var cm = new RegExp('</' + tn + '\\s*>', 'i').exec(text.slice(re.lastIndex));
-          if (!cm) return fail(kindName, lineAt(text, m.index), 1, '{c} 没闭合', { c: '<' + tn + '>' });
+          if (!cm) return fail(kindName, lineAt(text, m.index), 1, window.I18n.t('{c} 没闭合'), { c: '<' + tn + '>' });
           re.lastIndex = re.lastIndex + cm.index + cm[0].length;
           continue;
         }
@@ -704,7 +704,7 @@
     }
     if (stack.length) {
       var s = stack[stack.length - 1];
-      return fail(kindName, s.line, 1, '{c} 没闭合', { c: '<' + s.name + '>' });
+      return fail(kindName, s.line, 1, window.I18n.t('{c} 没闭合'), { c: '<' + s.name + '>' });
     }
     return pass(kindName);
   }
@@ -717,7 +717,7 @@
       var ln = lines[i];
       if (/^\s*#/.test(ln)) continue;                   // 整行注释不管
       var indent = ln.slice(0, ln.length - ln.replace(/^\s+/, '').length);
-      if (indent.indexOf('\t') >= 0) return fail('yaml', i + 1, 1, '缩进用了 Tab');
+      if (indent.indexOf('\t') >= 0) return fail('yaml', i + 1, 1, window.I18n.t('缩进用了 Tab'));
     }
     return pass('yaml');
   }
@@ -729,7 +729,7 @@
       fence++;
       if (fence % 2 === 1) openAt = i + 1;
     }
-    if (fence % 2 === 1) return fail('markdown', openAt, 1, '``` 没闭合');
+    if (fence % 2 === 1) return fail('markdown', openAt, 1, window.I18n.t('``` 没闭合'));
     return pass('markdown');
   }
 
