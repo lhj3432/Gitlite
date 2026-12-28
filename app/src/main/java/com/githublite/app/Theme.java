@@ -8,7 +8,7 @@ import android.content.res.Configuration;
  * 「主题外观」在原生侧的读法与落地。
  *
  * <p>设置页那一项是前端存的：`hub_prefs` 里一条 `gh_settings` JSON 的 `theme` 字段，
- * 取值 `auto` / `light` / `dark`。内置浏览器（{@link WebViewActivity}）是纯原生页面，
+ * 取值 `auto` / `light` / `dark`。
  * 需要把同一个选择翻译成两件事：
  *
  * <ol>

@@ -103,7 +103,7 @@
           title: window.I18n.t('创建访问令牌'),
           icon: 'key',
           body: '<div style="font-size:14px;line-height:1.75">' +
-            window.I18n.t("<p>将在<b>应用内置浏览器</b>中打开 GitHub 的令牌创建页，按下面步骤操作：</p>") +
+            window.I18n.t("<p>将在<b>系统浏览器</b>中打开 GitHub 的令牌创建页，按下面步骤操作：</p>") +
             '<p>1. 页面底部 <b>Note</b> 随便填个名字，例如 <span class="mono">GitLite</span></p>' +
             window.I18n.t("<p>2. <b>Expiration</b> 建议选 90 天或 No expiration</p>") +
             window.I18n.t("<p>3. 勾选权限（本应用需要这些）：</p>") +
@@ -134,15 +134,12 @@
             '<p class="mono tiny" style="background:var(--field);padding:10px;border-radius:6px">' +
             window.I18n.t("repo（仓库读写）<br>workflow（Actions）<br>read:org（组织）<br>gist（代码片段）<br>user:follow / read:user（资料与关注）<br>notifications（通知）</p>") +
             window.I18n.t("<p>3. 生成后复制令牌，粘贴到上方输入框。</p></div>"),
-          foot: '<button class="btn" id="open">用系统浏览器打开</button><button class="btn primary" id="openin">应用内打开</button>',
+          /* 只有一枚按钮：内置浏览器没了，「应用内打开 / 用系统浏览器打开」
+             这个二选一本身就不存在了。 */
+          foot: '<button class="btn primary" id="open">用系统浏览器打开</button>',
           onMount: function () {
             var target = 'https://github.com/settings/tokens/new?description=GitLite&scopes=' + encodeURIComponent('repo,workflow,read:org,gist,user,notifications');
             UI.$('#open').onclick = function () {
-              window.NativeBridge && NativeBridge.openExternal
-                ? NativeBridge.openExternal(target)
-                : window.open(target, '_blank');
-            };
-            UI.$('#openin').onclick = function () {
               UI.closeSheet();
               window.Native.openInApp(target, window.I18n.t('创建访问令牌'));
             };
@@ -617,7 +614,7 @@
   /*
     这一格原来是「头像 + 名字 + @login」。它跟「我的」页那张资料卡是同一份信息，
     摆在首页占掉一整行却不干别的事，删掉头像和用户名之后这块就空出来了。
-    改成一枚可自定义的快捷按钮：默认是本项目的 GitHub 地址，点一下用内置浏览器打开，
+    改成一枚可自定义的快捷按钮：默认是本项目的 GitHub 地址，点一下用系统浏览器打开，
     长按改名/改链接。存 home_shortcut，清缓存不动它（app.js 的 KEEP_KEYS）。
 
     为什么不留头像：想认「我是谁」看「我的」页；首页要的是「一进来能顺手点去哪」。
@@ -652,7 +649,7 @@
     if (b) b.innerHTML = shortcutInner();
   }
 
-  /** 点开：内置浏览器；长按（550ms）：改名与链接 */
+  /** 点开：系统浏览器；长按（550ms）：改名与链接 */
   function bindShortcut(host) {
     var b = UI.$('#homeshortcut', host);
     if (!b) return;
@@ -684,7 +681,7 @@
    *     的，私有仓库直接 404 —— 这正是要分流的理由）。
    *   不可渲染的文件（Release 附件、codeload 源码包）→ 内置下载器，
    *     带 Authorization 头，私有仓库的附件也下得下来。
-   *   其余（github 之外的站、App 没有的 GitHub 页面）→ 内置浏览器。
+   *   其余（github 之外的站、App 没有的 GitHub 页面）→ 系统浏览器。
    *
    * 判断整个交给 GhLink.parse：正文里点链接走的也是它，
    * 这里再写一套正则迟早两边对不上（同一条链接在首页和正文里去向不同）。
@@ -1345,12 +1342,12 @@
    * 打开一条通知。
    *
    * 分流顺序（原则：能在站内渲染的一律站内打开，带登录态）：
-   *   ① 议题 / PR / 讨论 → 站内议题页（讨论没有站内页面，走内置浏览器）
+   *   ① 议题 / PR / 讨论 → 站内议题页（讨论没有站内页面，走系统浏览器）
    *   ② Actions（CheckSuite / WorkflowRun）→ 先找对应的工作流运行，
    *      找得到就进运行页；找不到退到那次提交
    *   ③ 发布 → 站内发布页（?tag=，标签名带斜杠也不会被拆开）
    *   ④ 提交 → 站内提交页
-   *   ⑤ 其余类型 → 有 html_url 就交给 GhLink.parse 统一分流（站内 / 下载 / 内置浏览器）
+   *   ⑤ 其余类型 → 有 html_url 就交给 GhLink.parse 统一分流（站内 / 下载 / 系统浏览器）
    *
    * 以前只有 ①③ 里的一小截 + ④，其他一律「暂不支持打开该类型」——
    * Actions 通知因此是点不动的死行。
@@ -1434,7 +1431,7 @@
     /* ④ 提交 */
     if (d.sha) { window.Router.go('/' + full + '/commit/' + d.sha); return; }
 
-    /* ⑤ 剩下的一律按链接类型分流（站内 / 下载 / 内置浏览器） */
+    /* ⑤ 剩下的一律按链接类型分流（站内 / 下载 / 系统浏览器） */
     if (html) {
       var hit = (window.GhLink && window.GhLink.parse) ? window.GhLink.parse(html) : null;
       if (hit && hit.kind === 'route') { window.Router.go(hit.path); return; }
@@ -2008,7 +2005,7 @@
         };
       }
 
-      /** 按识别结果执行：跳转 / 内置浏览器 / 下载 */
+      /** 按识别结果执行：跳转 / 系统浏览器 / 下载 */
       function openHit(hit) {
         if (!hit) return;
         if (hit.kind === 'route') { window.Router.go(hit.path); return; }
@@ -3643,7 +3640,7 @@
 
   /*
     启动页可以直接指向这枚按钮（设置 → 启动页 → 「快捷地址」）：
-    开机跳完首页就按它分流打开 —— 站内路由走 Router，附件走下载器，其余给内置浏览器。
+    开机跳完首页就按它分流打开 —— 站内路由走 Router，附件走下载器，其余给系统浏览器。
     分流规则只在 openShortcut() 里有一份，这里不复制。
     挂 `window.HomeShortcut` 而不是 `App.xxx`：这个文件在 app.js **之前**加载，
     那时 window.App 还不存在（挂在它身上会直接抛错，等于没挂）。

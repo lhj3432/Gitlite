@@ -316,23 +316,6 @@ svg { display: block; }
   flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .appbar-actions { display: flex; align-items: center; gap: 2px; }
-/* 顶栏右侧那枚「回到浏览器」：内置浏览器被最小化时才出现。
-   做成一小颗蓝色药丸（地球 + 「网页」两字）：
-     · 首页「快捷地址」也长着地球图标，只放一个地球两枚并排分不出来；
-     · 它代表「后台还挂着一页」，属于状态位，蓝色和普通操作按钮拉开一档。
-   底色写死一层很淡的蓝，不用 color-mix（旧 WebView 不认），深浅色都还能看。 */
-.icon-btn.browser-chip {
-  width: auto; min-width: 40px; height: 28px;
-  padding: 0 9px 0 7px; gap: 4px;
-  border-radius: 999px;
-  color: var(--accent);
-  background: rgba(52, 130, 255, .13);
-  font-size: 12px; font-weight: 600; letter-spacing: .2px;
-  margin-left: 4px;
-}
-.icon-btn.browser-chip > svg { flex: none; }
-.icon-btn.browser-chip:active { background: rgba(52, 130, 255, .22); }
-
 /* 顶栏未读通知图标右上角那颗小红点：只表示「有未读」，
    不显示条数 —— 条数在通知页里数，顶栏塞数字更挤。 */
 .notif-action { position: relative; }

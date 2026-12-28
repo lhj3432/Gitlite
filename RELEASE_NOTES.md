@@ -1,3 +1,48 @@
+# GitLite v1.3.87（移除内置浏览器：外部链接一律交给系统）
+
+> 版本 1.3.87 / 1003087。
+
+应用里那个自带的网页浏览器（独立 `WebViewActivity`、小窗任务、地址栏、注入脚本）
+整块删掉了。现在点任何外部链接 —— 网页、`mailto:`、`tg://`、应用市场链接 ——
+都直接交给系统：由默认浏览器或能处理该 scheme 的 App 打开，回到本应用就是正常返回。
+
+## 删掉了什么
+
+- `WebViewActivity.java` 整个文件；`AndroidManifest.xml` 里对应的 activity 块
+  （含 `taskAffinity=com.githublite.app.browser`、`launchMode=singleTask`、
+  `excludeFromRecents`、小窗 `<layout>`）一并切除；
+- 顶栏那枚「回到浏览器」按钮及其全部状态机（`browserChip` / `syncBrowserChip` /
+  `browserStaged` / 冷启同步 / `AppOnResume` 里的复查）；
+- 只服务于浏览器页面的四个注入脚本：`browser-links.js` / `browser-cleanup.js` /
+  `browser-firstpaint.js` / `browser-fit.js`；
+- 浏览器的挂起/恢复接口 `browserSuspended` / `resumeBrowser`；
+- 只为浏览器页面铺底色而存在的背景图中转：原生 `setBackdrop` / `clearBackdrop` /
+  `backdropFile` / `BG_LOCK`，前端 `syncBackdrop` 与 `bgSync` 指纹；
+- 设置页那句「进过内置浏览器后，下一次点底栏就清一次」的说明；
+  `browser_visit` 老键在「清除全部数据」时顺手删掉。
+
+## 没改名字的部分（有意为之）
+
+前端几十处调用点是 `Native.openInApp(url, title)` 与 `NativeBridge.openLink(url, title)`，
+只改语义不改方法名 —— 把「进内置浏览器」换成「交系统」，避免漏改的调用点静默失效。
+`title` 参数保留不用（系统浏览器没有我们能写的标题栏）。
+
+## 行为变化
+
+- GitHub 之外的站点、App 没有原生页面的 GitHub 页面（如设置页、讨论区），
+  现在跳出应用；返回时应用页面状态不丢（原本也在同一个 Activity 里，不是新任务）。
+- 令牌创建引导面板原本有「应用内打开 / 用系统浏览器打开」两颗按钮，
+  现在只剩一颗「用系统浏览器打开」；正文里的「应用内置浏览器」改为「系统浏览器」。
+- 不再需要为浏览器放行 `http://`（明文）—— 内嵌页面只有应用自己的 `file://` 资源。
+
+## 验证
+
+- 八个页面中英冒烟 `ERR: []`；`qa-desc.js` / `qa-desc2.js` / `qa-repodl.js` 回归全绿
+  （仓库文件下载仍是 `raw` / `api` / `cdn` 三参）；
+- 双锁 `1.3.87 / 1003087` 构建通过；包内前端核对 **32 个文件 0 个有问题**
+  （比上一版少 4 个，正是删掉的那四个 browser 脚本）；
+- 证书 `d824a1d4…1dd88` 与历版一致；存储体检 0 违规。
+
 # GitLite v1.3.86（搜索页筛选面板新增「简介字符数上限」，作为首要条件参与筛选）
 
 > 版本 1.3.86 / 1003086。

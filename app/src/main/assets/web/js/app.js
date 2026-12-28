@@ -118,7 +118,9 @@
              就是在说一件已经做完的事。自动触发那条路本来就先归零，这里一起兜住。
              同一个理由也要把「已算满一轮」的标记收掉，否则下次点底栏会白清一遍。 */
       try { window.Store.setJSON('tab_clicks', 0); } catch (e) { }
-      try { window.Store.setJSON('browser_visit', 0); } catch (e) { }
+      /* 老版本留给「内置浏览器回来」用的 browser_visit 标记：浏览器没了，
+         这里顺手把它从老用户的设置里删掉，免得一直躺着一条死键。 */
+      try { window.Store.delJSON('browser_visit'); } catch (e) { }
       try { if (this.refreshCacheTally) this.refreshCacheTally(); } catch (e) { }
 
       /* 4) 原生侧：清空 B + WebView 缓存（见 JsBridge.clearCacheDeep） */
@@ -167,34 +169,7 @@
         if (!v || typeof v !== 'string') return App.clearBackground();
         root.style.setProperty('--bg-image', 'url("' + v + '")');
         root.setAttribute('data-bg', 'photo');
-        App.syncBackdrop(v);
       }).catch(function () { });
-    },
-
-    /**
-     * 把背景图同步一份到原生（内置浏览器的页面基底用）。
-     *
-     * 图本体只在 IndexedDB 里，原生读不到；内置浏览器是纯原生页面，
-     * 所以要把同一个 data URL 递给原生落成文件。用 bgSync 指纹判重 ——
-     * 每次启动都重写一遍几百 KB 不值当。
-     */
-    syncBackdrop: function (dataUrl) {
-      try {
-        if (!dataUrl || typeof dataUrl !== 'string') return;
-        /* 指纹取「长度 + 头 + 中 + 尾」三段：只看长度和尾巴的话，同一尺寸、
-           同一压缩参数导出的两张不同壁纸，base64 尾巴可能撞上（都是 '=' 补位
-           附近的常量），于是换图被误判成没换、原生那份还是旧的。三段取样
-           成本是几次 slice，不会慢。 */
-        var n = dataUrl.length;
-        var stamp = n + ':' + dataUrl.slice(0, 24) + '|' +
-                    dataUrl.slice((n / 2) | 0, ((n / 2) | 0) + 16) + '|' +
-                    dataUrl.slice(-24);
-        if (window.Store.get('bgSync') === stamp) return;
-        var nb = window.NativeBridge;
-        if (!nb || typeof nb.setBackdrop !== 'function') return;
-        nb.setBackdrop(dataUrl);
-        window.Store.set('bgSync', stamp);
-      } catch (e) { }
     },
 
     /**
@@ -238,12 +213,6 @@
     /** 恢复默认背景：抹掉图、关开关位、撤掉根节点上的属性 */
     clearBackground: function () {
       window.Store.set('bgPhoto', false);
-      try {
-        if (window.NativeBridge && window.NativeBridge.clearBackdrop) {
-          window.NativeBridge.clearBackdrop();
-        }
-        window.Store.set('bgSync', '');
-      } catch (e) { }
       document.documentElement.removeAttribute('data-bg');
       document.documentElement.style.removeProperty('--bg-image');
       return bgTx('readwrite', function (s) { return s['delete']('img'); })
@@ -504,41 +473,6 @@
       return this.tabClicks() + '/' + at;
     },
 
-    /* ---------------- 内置浏览器最小化 ----------------
-       内置浏览器（WebViewActivity）被「最小化」后并没有关掉，那一页还停在后台
-       —— 页面、滚动位置、输入过的内容全都在。此时主界面顶栏多出一枚
-       「回到浏览器」，点它只是把那个任务叫回前台，一次都不重载。
-
-       这里的状态是**进程内状态**，不放 Store：
-       它反映的是「我这一趟进程里有没有挂着的浏览器页面」，进程重启就一定没有，
-       存下来反而会出现「按钮在、点进去是空白」的假状态。
-       权威值在原生（WebViewActivity.isSuspended），每次回前台问一次。 */
-    browserChipOn: false,
-
-    /** 显示 / 收起顶栏那枚「回到浏览器」 */
-    setBrowserChip: function (on) {
-      on = !!on;
-      var btn = document.getElementById('browser-chip');
-      if (!btn) return;
-      if (this.browserChipOn !== on) {
-        this.browserChipOn = on;
-        btn.hidden = !on;
-        /* 挂起期间底栏那串「还差几下」的算法跟着变（见 tabClicks），
-           页面上正显示着它就得重画一遍，否则数字和下一次点击对不上 */
-        try { if (window.App && App.refreshCacheTally) App.refreshCacheTally(); } catch (e) { }
-      }
-    },
-
-    /** 问原生要一次权威状态（冷启动、切前后台、小窗回来都走这条） */
-    syncBrowserChip: function () {
-      var on = false;
-      try {
-        if (window.NativeBridge && NativeBridge.browserSuspended) on = !!NativeBridge.browserSuspended();
-      } catch (e) { on = false; }
-      this.setBrowserChip(on);
-      return on;
-    },
-
     /** 重写「清除缓存」行右侧那串「已点/阈值」。
      *  只有挂起状态变了才需要（算法本身变了，见 tabClicks），页面重新渲染时
      *  本来就会重算一遍，所以这里只补当前可见的那一行。 */
@@ -549,23 +483,8 @@
       el.textContent = t;
     },
 
-    /* 进去过内置浏览器（WebViewActivity）就置了这个标记。
-       它代表「这一轮已经算满」：浏览器里看网页留下的缓存不进另一套清理流程，
-       下一次点底栏直接当第 N 下 —— 清的还是上面那一个 clearAllData。 */
-    browserStaged: function () {
-      try { return !!window.Store.getJSON('browser_visit', 0); } catch (e) { return false; }
-    },
-
     /* 当前这一轮已经点了多少下（设置页右侧要显示它） */
     tabClicks: function () {
-      /* 内置浏览器回来后这一轮按「还差 1 下」显示：下一次点底栏就清，
-         右侧要是还写着「3/50」，那个数跟即将发生的事对不上。
-         ⚠️ 浏览器「最小化挂在后台」时不算「回来了」：那一下点底栏并不清
-         （计数被暂停，见 bumpTabClick），还得按真实累计数显示。 */
-      if (this.browserStaged() && !this.browserChipOn) {
-        var at = this.cacheClearAt();
-        if (at) return at - 1;
-      }
       var n = +window.Store.getJSON('tab_clicks', 0) || 0;
       return (isFinite(n) && n > 0) ? Math.round(n) : 0;
     },
@@ -575,19 +494,9 @@
        不用在心里多加一格。（以前写成严格大于，等于第 N+1 下才清，右侧那个
        「还差几次」就永远比人想的少一格。） */
     bumpTabClick: function () {
-      /* 浏览器被最小化挂在后台时，底栏点击**一律不计数**（用户要求）：
-         这时点底栏只是在应用里正常切页，没有「浏览器缓存已攒满」这回事，
-         真按满了还会在浏览器还活着的时候把它的缓存清掉。
-         注意这里连 staged 标记都不消费 —— 等浏览器真关了再按老规矩算。 */
-      if (this.browserChipOn) return false;
       var rule = this.cacheClearAt();
-      /* 标记只认一次，无论阈值是不是 0 都先收掉：留着它，用户之后哪天
-         把条件从 0 改成 30，下一次点底栏就会莫名其妙立刻清一遍。 */
-      var staged = this.browserStaged();
-      if (staged) { try { window.Store.setJSON('browser_visit', 0); } catch (e) { } }
       if (!rule) return false;
-      /* 内置浏览器回来：这一下就当已累计到阈值 */
-      var n = staged ? rule : this.tabClicks() + 1;
+      var n = this.tabClicks() + 1;
       if (n >= rule) {
         window.Store.setJSON('tab_clicks', 0);
         /* 清的是「删了也能正常用」的缓存与页面缓存，登录与设置一律不动
@@ -704,8 +613,7 @@
           attrs: 'min="0" max="10000" step="1"',
           value: String(cur), placeholder: '0' }) +
         '<div class="muted tiny" style="margin-top:8px;line-height:1.55">' +
-          window.I18n.t('填 0 表示不自动清理') + '<br>' +
-          window.I18n.t('进过内置浏览器后，下一次点底栏就清一次') + '</div></div>';
+          window.I18n.t('填 0 表示不自动清理') + '</div></div>';
       UI.sheet({
         title: window.I18n.t('清除缓存条件'), body: body,
         foot: UI.sheetFoot({ ok: window.I18n.t('保存') }),
@@ -2209,20 +2117,6 @@
     };
   });
 
-  /* 「回到浏览器」：把最小化挂起的那一页叫回前台（不重载、不丢状态）。
-     按钮平时是 hidden 的，只在浏览器挂起期间出现 —— 见 App.setBrowserChip。 */
-  (function () {
-    var chip = document.getElementById('browser-chip');
-    if (chip) {
-      chip.onclick = function () {
-        try {
-          if (window.NativeBridge && NativeBridge.resumeBrowser) NativeBridge.resumeBrowser();
-        } catch (e) { }
-      };
-    }
-    /* 冷启动就把状态对一次：进程还活着、重进应用时不会漏掉挂着的页面 */
-    try { App.syncBrowserChip(); } catch (e) { }
-  })();
   // 胶囊宽度随视口变化，等分步长要跟着重算，旋屏/分屏后指示器才不会错位
   window.addEventListener('resize', function () { App.paintTabIndicator(); });
 
@@ -2720,7 +2614,7 @@
       if (dest) { e.preventDefault(); window.Router.go(dest); }
     }, true);
 
-    // 外链统一由应用接管（网页进内置浏览器，非网页 scheme 才交系统）
+    // 外链统一交给系统（内置浏览器已移除，网页与非网页 scheme 都走系统）
     document.addEventListener('click', function (e) {
       var a = e.target && e.target.closest ? e.target.closest('a[target="_blank"]') : null;
       if (!a) return;
@@ -2732,10 +2626,10 @@
       e.preventDefault();
       var href = a.getAttribute('href') || '';
       if (/^https?:/i.test(href)) {
-        /* 网页链接不再甩去系统浏览器：应用自己接（内置浏览器里能看、能下载、能翻） */
+        /* 网页链接交给系统浏览器 / 用户默认的浏览器 App */
         var n = window.NativeBridge || {};
         if (n.openLink) n.openLink(href, '');
-        else if (n.openInApp) n.openInApp(href, '');
+        else if (n.openExternal) n.openExternal(href);
         else window.open(href, '_blank');
       } else if (/^(mailto:|tel:)/i.test(href)) {
         if (window.NativeBridge && NativeBridge.openExternal) NativeBridge.openExternal(href);
@@ -2750,9 +2644,6 @@
         try { if (window.iconFill) window.iconFill(document); } catch (e) {}
         try { if (window.App && App.paintTabIndicator) App.paintTabIndicator(); } catch (e) {}
         try { if (window.App && App.applySafeInsets) App.applySafeInsets(); } catch (e) {}
-        /* 内置浏览器最小化后回过应用：这时才该出现「回到浏览器」那枚按钮
-           （关掉浏览器再回来就自动收起来，判断全在原生那边） */
-        try { if (window.App && App.syncBrowserChip) App.syncBrowserChip(); } catch (e) {}
         /* 部分 ROM 回前台时视口尚未稳定，延迟一帧再补一次 */
         setTimeout(function () {
           try { if (window.iconFill) window.iconFill(document); } catch (e) {}

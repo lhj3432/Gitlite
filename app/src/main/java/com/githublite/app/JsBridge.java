@@ -293,25 +293,7 @@ public class JsBridge {
     /** 申请通知权限的请求码（结果不需要回传，系统自己会改权限状态）。 */
     static final int REQ_NOTIF_PERM = 4713;
 
-    /**
-     * 当前进程里那个（主界面创建的）bridge。
-     *
-     * <p>内置浏览器是另一个 Activity、也没有自己的 bridge —— 它下载文件时要走
-     * 「下载通道 + 落盘位置 + 进度通知 + 换道续传」那一整套，而这套只有一份实现，
-     * 在 bridge 上。所以让它借这一份，而不是在浏览器里再写一遍。
-     *
-     * <p>只有一个静态引用，不带任何清理：MainActivity 是 singleTask 的入口页，
-     * 只要进程活着它就活着，进程没了引用自然也没了。
-     */
-    private static volatile JsBridge LIVE;
-
-    /** 给内置浏览器用的只读入口；没建过就是 null */
-    static JsBridge live() {
-        return LIVE;
-    }
-
     JsBridge(Activity activity, WebView webView) {
-        LIVE = this;
         this.activity = activity;
         refreshDlRoot();   /* 自定义下载位置：进程启动即读入用户设定，留空=默认 Download/GitLite */
         refreshDlTuning(); /* 换道阈值（下载设置面板可调），进程启动即读入 */
@@ -1572,126 +1554,6 @@ public class JsBridge {
         try { AppStore.purge(new java.io.File(AppStore.dirB(activity), "tr")); } catch (Throwable ignored) { }
     }
 
-    /* ---------------- 背景图（内置浏览器要用） ---------------- */
-
-    /**
-     * 背景图在私有目录里的落点。
-     *
-     * <p>它属于「用户选的资料」—— 删了会少一张壁纸，所以按 A/B 规则该在 A。
-     * 以前写在 {@code filesDir} 根上：既不在 A 也不在 B，清缓存扫不到（B 才算缓存），
-     * 也就不算「用户数据」额度里的一份，目录上说不通。
-     *
-     * <p>老机器上那份还在原地，这里顺手搬进 A：同一分区 rename，不留第二份。
-     */
-    static java.io.File backdropFile(android.content.Context c) {
-        java.io.File f = new java.io.File(AppStore.dirA(c), "backdrop.jpg");
-        try {
-            /* @store-ok 老位置迁移：1.3.x 之前壁纸存在 filesDir 根上，读到就搬进 A */
-            java.io.File old = new java.io.File(c.getFilesDir(), "backdrop.jpg");
-            if (old.isFile()) {
-                if (!f.exists()) {
-                    /* A 里还没有：搬过来。同一分区 rename，不留第二份 */
-                    if (!old.renameTo(f)) {
-                        try (java.io.FileInputStream in = new java.io.FileInputStream(old);
-                             java.io.FileOutputStream out = new java.io.FileOutputStream(f)) {
-                            byte[] buf = new byte[8192];
-                            int n;
-                            while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
-                        }
-                        //noinspection ResultOfMethodCallIgnored
-                        old.delete();
-                    }
-                } else {
-                    /* A 里已有（换过图 / 已迁移过）：老位置那份是废稿，必须删掉。
-                       不删的话它一直占着几百 KB，而且「恢复默认背景」删掉 A 之后，
-                       下次读又会把这份陈旧的搬回来 —— 壁纸自己复活。 */
-                    //noinspection ResultOfMethodCallIgnored
-                    old.delete();
-                }
-            }
-        } catch (Throwable ignored) { }
-        return f;
-    }
-
-    /**
-     * 背景图写入串行锁。
-     *
-     * <p>{@code setBackdrop} 走的是线程池：连点两次换图，两个任务会同时往
-     * 同一个 {@code backdrop.jpg.tmp} 里写，字节互相插花，最后 rename 出来的
-     * 是一张坏图。加锁后按到达顺序写，后一次自然覆盖前一次。
-     */
-    private static final Object BG_LOCK = new Object();
-
-    /**
-     * 把设置页那张背景图存一份到原生。
-     *
-     * <p>为什么需要：背景图本体存在前端 IndexedDB 里（长边 1440 的 JPEG 的
-     * data URL），原生读不到；而内置浏览器是纯原生页面。用户选完图时前端把
-     * 同一个 data URL 递过来，这里落成文件，浏览器打开时拿它当页面基底
-     * ——「加载中 / 打不开」看到的是你自己的壁纸，而不是一片空白。
-     *
-     * <p>只在换图时写一次（前端用 bgSync 指纹判重），失败的都静默：
-     * 一张底图不值得为它弹错误框。
-     */
-    @JavascriptInterface
-    public void setBackdrop(String dataUrl) {
-        if (dataUrl == null) return;
-        int comma = dataUrl.indexOf(',');
-        if (comma < 0 || !dataUrl.startsWith("data:image/")) return;
-        final String b64 = dataUrl.substring(comma + 1);
-        pool.execute(() -> {
-            try {
-                byte[] raw = android.util.Base64.decode(b64, android.util.Base64.DEFAULT);
-                if (raw == null || raw.length == 0 || raw.length > 6 * 1024 * 1024) return;
-                synchronized (BG_LOCK) {
-                    java.io.File f = backdropFile(activity);
-                    java.io.File tmp = new java.io.File(f.getPath() + ".tmp");
-                    try (java.io.FileOutputStream out = new java.io.FileOutputStream(tmp)) {
-                        out.write(raw);
-                        out.flush();
-                        out.getFD().sync();
-                    }
-                    if (tmp.length() != raw.length) { //noinspection ResultOfMethodCallIgnored
-                        tmp.delete();
-                        return;
-                    }
-                    /* 直接 rename 盖过去（同一分区是原子的），不再“先删后改”：
-                       旧的那样在两步之间有一段没有壁纸的空窗，rename 失败还会
-                       把原来那张弄丢。失败才退回覆盖写。 */
-                    if (!tmp.renameTo(f)) {
-                        try (java.io.FileInputStream in = new java.io.FileInputStream(tmp);
-                             java.io.FileOutputStream out = new java.io.FileOutputStream(f)) {
-                            byte[] buf = new byte[8192];
-                            int n;
-                            while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
-                        }
-                        //noinspection ResultOfMethodCallIgnored
-                        tmp.delete();
-                    }
-                }
-            } catch (Throwable t) { }
-        });
-    }
-
-    /** 恢复默认背景：把落盘那份也删掉 */
-    @JavascriptInterface
-    public void clearBackdrop() {
-        pool.execute(() -> {
-            synchronized (BG_LOCK) {
-                try {
-                    java.io.File f = backdropFile(activity);
-                    if (f.exists()) //noinspection ResultOfMethodCallIgnored
-                        f.delete();
-                    /* 半截的 .tmp 也一并收掉：正好在写入中被“恢复默认”时，
-                       rename 完成后会留个孤儿 */
-                    java.io.File tmp = new java.io.File(f.getPath() + ".tmp");
-                    if (tmp.exists()) //noinspection ResultOfMethodCallIgnored
-                        tmp.delete();
-                } catch (Throwable ignored) { }
-            }
-        });
-    }
-
     /* ---------------- 系统能力 ---------------- */
     @JavascriptInterface
     public void copy(String text) {
@@ -1716,70 +1578,32 @@ public class JsBridge {
         });
     }
 
-    @SuppressWarnings("deprecation")
-    /* ---------------- 应用内浏览器 ---------------- */
+    /* ---------------- 外链 ---------------- */
+    /*
+     * 内置浏览器（独立的 WebView Activity）已整个删掉：外部网页一律交给系统
+     * 浏览器，或者用户自己装的其它 App。理由很直接 ——
+     *   · 它自成一页，进去就离开了应用，还得再点一次才能回来；
+     *   · 它和主界面共用 Cookie 与同一个 WebView 进程，一边崩了另一边跟着遭殃；
+     *   · 真要登录、用密码管理器、装扩展，系统浏览器本来就比它强。
+     * 所以这里只留一条路：能交系统就交系统，交不出去才提示。
+     */
 
-    /** 在应用内置浏览器中打开链接（共享 Cookie，可复用网页登录态）。 */
+    /**
+     * 打开一个链接。方法名保留 —— 前端 api.js 和各页面都在调它，
+     * 改名会让旧调用点静默失效；语义已经改成「交给系统」。
+     */
     @JavascriptInterface
     public void openInApp(String url, String title) {
-        if (url == null || url.isEmpty()) return;
-        activity.runOnUiThread(() -> {
-            try {
-                Intent i = new Intent(activity, WebViewActivity.class);
-                /* NEW_TASK：浏览器在独立任务里（见 AndroidManifest），不加这个标志
-                   会直接抛 ActivityNotFoundException。同一个任务里已开着一页时，
-                   singleTask 会走 onNewIntent —— 带地址就换页，页面状态不受影响。 */
-                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                i.putExtra(WebViewActivity.EXTRA_URL, url);
-                i.putExtra(WebViewActivity.EXTRA_TITLE, title);
-                activity.startActivity(i);
-                activity.overridePendingTransition(0, 0);
-            } catch (Exception e) {
-                Toast.makeText(activity, "无法打开页面", Toast.LENGTH_SHORT).show();
-            }
-        });
-    }
-
-    /** 内置浏览器是否正挂在后台（主界面顶栏据此显示「回到浏览器」）。
-     *  <p>没有用 push：前端在 AppOnResume 里主动问一次就够了，
-     *  这样冷启动、切前后台、从小窗回来都走同一条路。 */
-    @JavascriptInterface
-    public boolean browserSuspended() {
-        try {
-            return WebViewActivity.isSuspended();
-        } catch (Throwable t) {
-            return false;
-        }
-    }
-
-    /** 点「回到浏览器」：把挂着的那个任务叫回前台。
-     *  <p>故意**不带** EXTRA_URL —— 不带地址 = 只叫窗口，不重载，
-     *  网页的滚动位置、输入过的内容、播放进度全都留着。 */
-    @JavascriptInterface
-    public void resumeBrowser() {
-        activity.runOnUiThread(() -> {
-            try {
-                Intent i = new Intent(activity, WebViewActivity.class);
-                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                activity.startActivity(i);
-                activity.overridePendingTransition(0, 0);
-            } catch (Exception ignored) { }
-        });
+        openExternal(url);
     }
 
     /**
-     * 打开一个链接：网页走内置浏览器，其它 scheme 交系统。
-     *
-     * <p>前端页面里到处是「打开这个地址」，以前分成两派：`openInApp`（内置）
-     * 与 `openExternal`（系统）。分派成两派的结果是同一个链接在不同入口
-     * 落到不同地方，用户被甩到系统浏览器里回不来。现在统一走这里：
-     * 只有 mailto: / tel: / 其它 App 的 scheme 才真的离开应用。
+     * 打开一个链接 —— 一律交给系统（见上面「外链」那段）。
+     * 保留这个入口是因为前端不少地方只认 `openLink`。
      */
     @JavascriptInterface
     public void openLink(String url, String title) {
-        if (url == null || url.trim().isEmpty()) return;
-        if (isWebUrl(url)) openInApp(url, title);
-        else openExternal(url);
+        openExternal(url);
     }
 
     @JavascriptInterface

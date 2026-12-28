@@ -13,7 +13,7 @@
  *
  *  2. 够得着的一律进原生的那一页 —— 这才是「用 App 看 GitHub」的意义；
  *     够不着的（网页端的设置页、marketplace、wiki、discussions…）
- *     明明白白标成 external，交给内置浏览器，绝不硬塞进路由。
+ *     明明白白标成 external，交给系统浏览器，绝不硬塞进路由。
  *     别偷那种手脚：parseHash 里第 3 段不在白名单就会被当成文件路径，
  *     硬塞过去的结果是一个空空的代码页，还不如直接交给浏览器。
  *
@@ -94,14 +94,14 @@
     if (top === 'pulls') return wrap('/pulls', window.I18n.t('打开我的拉取请求'));
     if (top === 'gists') return wrap('/gists', window.I18n.t('打开我的 Gist'));
     /* 话题：App 没有「话题」这一页，但它在 GitHub 上等价于
-       `topic:xxx` 的仓库搜索 —— 直接落到搜索结果比内置浏览器有用。 */
+       `topic:xxx` 的仓库搜索 —— 直接落到搜索结果比丢给浏览器有用。 */
     if (top === 'topics' && segs[1]) {
       return wrap('/search?q=' + encodeURIComponent('topic:' + segs[1]) +
         '&type=repositories', window.I18n.t('搜索话题 ') + segs[1]);
     }
     /* 组织：/orgs/<org>/people 这类二级路径也还是那个组织的主页 */
     if (top === 'orgs' && segs[1]) return wrap(joinPath([segs[1]]), window.I18n.t('打开组织 ') + segs[1]);
-    return null;   // 其余（含网页版设置、marketplace、登录…）一律走内置浏览器
+    return null;   // 其余（含网页版设置、marketplace、登录…）一律交给系统浏览器
   }
 
   /** owner/repo 之下的东西。segsRaw 是未解码的同一份分段（分 ref 要用） */
@@ -206,7 +206,7 @@
        App 里没有对应页面，别硬塞。 */
     return {
       kind: 'external', url: 'https://github.com' + joinPath(segs),
-      label: window.I18n.t('用内置浏览器打开'), sub: short(url, 40)
+      label: window.I18n.t('用系统浏览器打开'), sub: short(url, 40)
     };
   }
 
@@ -217,7 +217,7 @@
    *
    * @returns null 不是 GitHub 链接（调用方当普通关键词处理）
    *          { kind:'route',    path, label, sub }  可以直接 Router.go 的内部路径
-   *          { kind:'external', url,   label, sub }  App 没有那一页，交给内置浏览器
+   *          { kind:'external', url,   label, sub }  App 没有那一页，交给系统浏览器
    *          { kind:'download', url,   name, label, sub }  下载直链
    */
   function parse(txt) {
@@ -247,7 +247,7 @@
           return { kind: 'route', path: '/gist/' + segs[i], label: window.I18n.t('打开 Gist'), sub: short(url, 40) };
         }
       }
-      return { kind: 'external', url: 'https://' + host + rawPath, label: window.I18n.t('用内置浏览器打开'), sub: short(url, 40) };
+      return { kind: 'external', url: 'https://' + host + rawPath, label: window.I18n.t('用系统浏览器打开'), sub: short(url, 40) };
     }
 
     if (host === 'raw.githubusercontent.com') {
@@ -261,7 +261,7 @@
           sub: short(url, 40)
         };
       }
-      return { kind: 'external', url: 'https://' + host + rawPath, label: window.I18n.t('用内置浏览器打开'), sub: short(url, 40) };
+      return { kind: 'external', url: 'https://' + host + rawPath, label: window.I18n.t('用系统浏览器打开'), sub: short(url, 40) };
     }
 
     if (host === 'codeload.github.com') {
@@ -278,12 +278,12 @@
           sub: short(url, 40)
         };
       }
-      return { kind: 'external', url: 'https://' + host + rawPath, label: window.I18n.t('用内置浏览器打开'), sub: short(url, 40) };
+      return { kind: 'external', url: 'https://' + host + rawPath, label: window.I18n.t('用系统浏览器打开'), sub: short(url, 40) };
     }
 
-    /* host === 'github.com'：一级是保留字就按保留规则走，认不出来 -> 内置浏览器 */
+    /* host === 'github.com'：一级是保留字就按保留规则走，认不出来 -> 系统浏览器 */
     var res = RESERVED_TOP.indexOf(segs[0].toLowerCase()) >= 0
-      ? (reservedLevel(segs, url) || { kind: 'external', label: window.I18n.t('用内置浏览器打开'), sub: short(url, 40) })
+      ? (reservedLevel(segs, url) || { kind: 'external', label: window.I18n.t('用系统浏览器打开'), sub: short(url, 40) })
       : repoLevel(segs, url, segsRaw);
     /* 要浏览器打开 / 要下载的地址统一回填：直接用 rawPath，
        百分号编码和特殊字符统统保真（查询串早在 URL_RE 那步就剥掉了，

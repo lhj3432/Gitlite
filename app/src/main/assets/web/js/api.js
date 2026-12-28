@@ -158,10 +158,16 @@
         try { window.NativeBridge.setSavedToken(t || ''); } catch (e) {}
       }
     },
-    /** 在应用内置浏览器中打开（原生 WebView Activity）；无原生环境时降级为系统浏览器/新标签 */
+    /**
+     * 打开外链 —— 一律交给系统（内置浏览器已移除）。
+     *
+     * 名字保留 openInApp：全应用几十处调用点都写着它，改名只会让漏改的地方
+     * 静默失效。原生那边 openInApp 现在也只是转手给 openExternal。
+     */
     openInApp: function (url, title) {
-      if (window.NativeBridge && typeof window.NativeBridge.openInApp === 'function') {
-        try { window.NativeBridge.openInApp(url, title || ''); return; } catch (e) {}
+      if (!url) return;
+      if (window.NativeBridge && typeof window.NativeBridge.openLink === 'function') {
+        try { window.NativeBridge.openLink(url, title || ''); return; } catch (e) {}
       }
       if (window.NativeBridge && typeof window.NativeBridge.openExternal === 'function') {
         try { window.NativeBridge.openExternal(url); return; } catch (e) {}
@@ -832,7 +838,7 @@
    * 现在只留这一个 —— 想要系统浏览器的地方显式调用 openExternal。
    *
    * @param url   目标地址（http/https/mailto 都行，原生那边自己判断）
-   * @param title 内置浏览器标题栏文案
+   * @param title 已不再使用（内置浏览器没了，没有标题栏可写），保留参数位兼容旧调用
    */
   window.openWeb = function (url, title) {
     if (!url) return;
@@ -1894,7 +1900,7 @@
      * 拿输出的哈希对「设置 → 关于 → 源码指纹」里显示的那串，
      * 一致就说明手上的包确实来自这份源码。
      */
-    SRC_SHA256: 'bd2db664484cfcbe6b441f211bd31b29595e8cd2fb983f7f5569994041512988'
+    SRC_SHA256: '0db7aa78a0de34d36f1daf5e3919b6ceb5f09df2f61afed2b281f451b4112c5f'
   };
 
   window.API = API;

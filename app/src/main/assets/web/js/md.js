@@ -639,7 +639,7 @@
         var hit = window.GhLink.parse(h);
         if (hit && hit.kind === 'route') return '#' + hit.path;
         if (hit && hit.kind === 'download') return h;         // 下载让点击层去处理
-        if (hit) return hit.url;                              // external：内置浏览器打开
+        if (hit) return hit.url;                              // external：系统浏览器打开
       }
       var gh = h.match(/^https?:\/\/(?:www\.)?github\.com\/([^\s#?]+)/i);
       if (gh) return '#/' + gh[1];                            // GhLink 不在（老页面）时的兜底
@@ -859,7 +859,7 @@
    *   #xxx  → 页内锚点。marked 关了 headerIds，标题本来就没有 id，
    *           锚点跳了也白跳，按住不动比把 location.hash 弄脏强；
    *   http… → 不许 WebView 自己导航。主帧一导航，SPA 就没了 ——
-   *           外链交给内置浏览器，下载直链交给原生下载通道；
+   *           外链交给系统浏览器，下载直链交给原生下载通道；
    *   mailto 等其他协议放行，原生层认得。 */
   window.UI.$$('.md a', container).forEach(function (a) {
     a.onclick = function (e) {

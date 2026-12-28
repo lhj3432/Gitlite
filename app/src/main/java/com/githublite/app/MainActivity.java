@@ -464,12 +464,11 @@ public class MainActivity extends Activity {
                     return !url.startsWith(HOME_URL);
                 }
                 if (url.startsWith("about:") || url.startsWith("data:") || url.startsWith("blob:")) return false;
-                /* 应用内指向外部的链接，由**应用自己**接下 —— 走内置浏览器（共享 Cookie、
-                   能下载、能整页翻译），不再把人甩到系统浏览器里回不来。
+                /* 指向外部的链接一律交给系统浏览器（内置浏览器已移除）。
                    主界面是 SPA，站内路由走 pushState 不会到这里；到这里的都是
                    真·外部地址（target=_blank、第三方站点、raw 文件等）。 */
                 if (url.startsWith("http://") || url.startsWith("https://")) {
-                    openInBrowser(url, null);
+                    openExternal(url);
                     return true;
                 }
                 /* 非网页 scheme（mailto:、tel:、tg://、intent://…）只能交给系统 */
@@ -665,30 +664,12 @@ public class MainActivity extends Activity {
     }
 
     /**
-     * 打开外链（页面内的 http/https 跳转、mailto:、tel: 都会走到这里）。
-     *
-     * CATEGORY_BROWSABLE 只对 http/https 加：它是「浏览器可安全打开的网页」
-     * 这一层过滤，加在自定义 scheme 上会让系统匹配不到任何 Activity，
-     * 直接抛 ActivityNotFoundException（表现就是点了没反应 / 「无法打开链接」）。
+     * 打开外链。内置浏览器已移除，网页一律交给系统浏览器 —— 这里只负责把
+     * 「http/https 要带 CATEGORY_BROWSABLE」这条规则守住：
+     * 它是「浏览器可安全打开的网页」这层过滤，加在自定义 scheme 上会让系统
+     * 匹配不到任何 Activity（表现就是点了没反应 / 「无法打开链接」）。
      * mailto:、tel: 这类非网页 scheme 同样不能带。
      */
-    /** 用应用内置浏览器接住外部网页；起不来才退回系统 */
-    private void openInBrowser(String url, String title) {
-        try {
-            Intent i = new Intent(this, WebViewActivity.class);
-            /* 浏览器在独立任务里（见 AndroidManifest 的 taskAffinity），
-               不加 NEW_TASK 会 ActivityNotFoundException；同任务已有页面时
-               singleTask 走 onNewIntent，带地址就换页。 */
-            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            i.putExtra(WebViewActivity.EXTRA_URL, url);
-            i.putExtra(WebViewActivity.EXTRA_TITLE, title);
-            startActivity(i);
-            overridePendingTransition(0, 0);
-        } catch (Exception e) {
-            openExternal(url);
-        }
-    }
-
     private void openExternal(String url) {
         if (url == null || url.trim().isEmpty()) return;
         try {

@@ -140,40 +140,6 @@
             </intent-filter>
         </activity>
 
-        <!-- 应用内浏览器：用于打开 GitHub 网页（如创建访问令牌） -->
-        <!--
-          不要在 configChanges 里声明 uiMode：本页的主题来自设置页的「主题外观」，
-          由 attachBaseContext 覆盖 Configuration 得到，而系统的深色/浅色切换
-          同样落在这一个位上。声明了它，系统主题变化时 Activity 不重建，WebView
-          里的 prefers-color-scheme 就停在旧值（跟随系统时会出现「系统变深、页面
-          还是白的」）。去掉之后，这种变化按默认流程重建一次，配置重新解析。
-          转屏 / 字体缩放仍旧不重建。
-        -->
-        <activity
-            android:name=".WebViewActivity"
-            android:exported="false"
-            android:resizeableActivity="true"
-            android:taskAffinity="com.githublite.app.browser"
-            android:launchMode="singleTask"
-            android:excludeFromRecents="true"
-            android:configChanges="orientation|screenSize|smallestScreenSize|keyboardHidden|screenLayout|density|fontScale"
-            android:windowSoftInputMode="adjustResize|stateHidden"
-            android:label="@string/app_name">
-            <!-- 独立任务 + singleTask：主界面是 singleTask，若浏览器还在同一个任务里，
-                 点「回到应用」会把压在它上面的浏览器 Activity 清掉（内容就没了）。
-                 单开一个任务后，回应用只是把主界面那个任务提到前台，
-                 浏览器整个停在后头等着，页面一次都不重载。
-                 excludedFromRecents：这个任务不单独出现在「最近任务」里，
-                 免得用户看见两张同一个 App 的卡片。 -->
-            <!-- 内置浏览器一样能进小窗：加 smallestScreenSize，拖拽改变窗口大小时
-                 不重建 Activity，网页不会重新加载、登录态与滚动位置不受影响。 -->
-            <layout
-                android:defaultWidth="360dp"
-                android:defaultHeight="640dp"
-                android:minWidth="240dp"
-                android:minHeight="280dp" />
-        </activity>
-
         <!--
           从构建产物 ZIP 里解压出的 APK 存在私有目录，
           通过它授予系统安装器临时读权限（不引入 androidx 依赖）。
