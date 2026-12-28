@@ -3,6 +3,8 @@
 一个**轻量美观实用的 GitHub 安卓客户端**：能读代码、能改文件、能管议题和合并请求、能触发和查看 Actions、能下载 Release...
 
 - **[点此查看最新发布版本](https://github.com/lhj3432/Gitlite/releases/latest)**
+- **当前版本 1.4.0**：**界面全站中英双语**（设置里一键切换，中文 / English / 跟随系统），
+  切完即时重画，不再需要重启
 
 ---
 
@@ -13,7 +15,7 @@
 - 首页：顶部卡片第一格是一枚**可自定义的快捷按钮**（默认 GitLite → 本项目仓库，长按改名 / 改链接，
   改完清缓存不动它，文字居中）。点开按链接类型分流：GitHub 站内可渲染的（仓库 / 目录 / 文件 / gist /
   议题 / 发布页…）直接进站内页、带登录态；Release 附件、codeload 源码包交给下载器（带令牌）；
-  其余交内置浏览器；
+  其余交给系统浏览器（点开前先确认）；
 - 首页「快捷列表」：从**完整的 Star 列表**（仓库 + Gist，两端都翻页到底）里勾选要放在首页的项目，
   存快照、一次请求都不用发；仓库行走 `repoRow`、Gist 行走 `gistRow`，与「我的 Star」同一套行。
   顶上一条「仓库 / Gist」切换条（与「我的 Star」同一个 `UI.pairTabs`，主题圆角）——一屏里几个仓库夹着
@@ -127,59 +129,17 @@
 - **targetSdk 35（Android 15）**：compileSdk/targetSdk 一起抬到 35，AGP 8.1.4→8.6.1、Gradle 8.2→8.7。
   主界面本来就是全屏画 + 前端按 insets 留白，视觉不变；应用内浏览器原本靠窗口默认留白躲系统栏，
   现在自己补 `systemBars | displayCutout` 四边内边距。**不再往上抬 36**：36 起 `onBackPressed()` 不再被调用。
-- **内置浏览器走通道、能下载、关掉即清**：主文档直连，打不开时按「下载通道管理」的清单
-  `直连 → 各条前缀` 轮流换道（没配通道就保持原来的失败页）；网页里的下载交给 `JsBridge.live()`
-  那条现有的下载器（通道、落盘、进度、续传同一份实现），原来这里没有 `DownloadListener`，
-  点了等于没反应。浏览留下的存量不另设清理逻辑：进来时给 `hub_prefs/browser_visit` 打一个标记，
-  下一次点底部导航栏就当「这一轮已攒满」，走「我的 → 清除缓存」那条既有实现（Cookie 与已下载文件保留）。
-- **内置浏览器跟随应用主题**：新增 `Theme`（读 `hub_prefs/gh_settings` 里的 `theme`），
-  在 `attachBaseContext` 里覆盖 `Configuration.uiMode` —— 页面 `prefers-color-scheme` 直接命中
-  深色分支（github.com 用自己的深色皮肤，不做二次反色），`-night` 资源同时生效；
-  没写深色的页面（raw 文件、纯文本）由 `setAlgorithmicDarkeningAllowed(true)` 强制反转。
-  深色下窗口 / 容器 / WebView 三层底色都先铺 `#0D1117`，加载过程不再闪白。
-- **背景图铺进内置浏览器**：设置里那张图由前端 `App.syncBackdrop()` 同步给原生（指纹判重），
-  落到 `filesDir/backdrop.jpg`；内置浏览器按屏宽采样解码 + 一层主题蒙版铺成页面基底，
-  加载中 / 打不开时看到的是自己的壁纸，不是一块纯色。清背景时删文件、回到纯色。
-- **内置浏览器顶栏「译」**：一键翻整页正文，再点一次「原」还原。收集与落地在注入脚本
-  `assets/web/js/browser-translate.js` 里做（只改文本节点，跳过代码块、可编辑区、URL、SHA、路径），
-  引擎选择与失败接力仍走 `translate.js`（`GhTranslator.browserBatch`）—— 设置里的引擎顺序、
-  Key、停用状态都直接生效，不另起一套。
-- **外部链接由应用接管**：主界面里所有 http/https 外链（`target=_blank`、第三方站点、raw 文件）
-  都开在内置浏览器里，不再甩去系统浏览器；只有 `mailto:` / `tel:` / 其它 App 的 scheme 才离开应用。
-  统一入口是 `NativeBridge.openLink()`，`openExternal` 只留给「用系统浏览器打开」这类显式选择。
-  内置浏览器里 `target="_blank"` 与 `window.open()` 也会收回当前页（`browser-links.js`）。
-- **内置浏览器地址栏可改**：那行灰字换成无边框输入框，点一下全选即可换域名 / 改路径；
-  键盘「前往」才导航（无协议按 `https://` 补），失焦不提交、还原成当前地址。
-- **不发白闪**：原生在 `onPageStarted` 就注入 `browser-firstpaint.js` —— html 底色钉成主题色
-  （有背景图时透明），`body` 先藏起来，等 `browser-fit.js` 逐元素上完色再放行；
-  1.2 秒 / 3 秒两级兜底，慢站也不会空屏太久。WebView 与容器一律透明，底色只由根布局那一层决定。
-- **网页配色强制跟随主题**：注入 `assets/web/js/browser-fit.js`，**逐元素重上色**（只改中性色，
-  彩色品牌块原样保留）：纯白底 → `#0D1117`、浅灰面 → `#161B22`、深字 → `#E6EDF3`，浅色主题反向；
-  **渐变也算底色**（`mapGradient` 逐色标换，保住方向与断点，透明色标与 alpha 原样）；
-  普通链接给主题链接色，按钮样式的链接不动；图片一律不反色。同一元素只处理一次（`data-gl-fit`），
-  首屏先扫屏幕附近一批、其余后台每 16ms 补 900 个，站内 JS 后建的浮层由 `MutationObserver`
-  颜色按新版写法解析（`color(srgb …)`、`oklch()`、`hsl()`、`#rrggbbaa` 都认，`oklch` 自己算矩阵），
-  渐变逐色标换；放行后再按 8×14 网格 `elementFromPoint` 反查「这一块实际是什么颜色」，
-  连 `::before` / `::after` 画的白罩、色标全读不出的渐变一起就地补掉（1.3.33）；
-  藏在 `display:none` 里的元素**不打标**（1.3.34：打了标就等于处理过，等页头/面板/路由丢显示出来
-  就成了永远不改的白块），观察器也盯 `class`/`style`/`hidden`，显示出来即补扫；
-  补色同时挂在 DOM 变化、`hashchange`、点击、滚动停下上（限频 400ms），子页与弹层后出现的浅色也管；
-  「启动页」的去向表 `App.startTargets()` 是唯一一份：面板选项、行右侧、开机跳转共用；
-  入口在「我的」页「设置」按钮下方（`App.startTabSheet()`，设置页不再放第二份）；
-  含底栏四项、我的-查看合集八行、首页快捷地址（1.3.36）。
-  视口顶部一带另有一趟**逐个强制复查**（1.3.35 `bandFix`：不认 `data-gl-fit`，自己的底色/渐变/
-  `::before`/`::after` 全查，粘顶与固定定位的整宽条一律改不透明 —— 「半透明白 + 浅色底」正是
-  zm94.com/lite#/discover 顶部那片白的来路）；
-  观察器**无条件装上**（1.3.32 修掉「首屏一个都没改就不装」的门槛，那正是「又闪白」的真因），
-  新节点进 DOM 即换色、跟着同一帧画出来，`class`/`style` 原地改也重判；设了背景图时底板转半透明，
-  壁纸透得出来。
-- **网页里的杂物收掉**：注入 `assets/web/js/browser-cleanup.js` —— 广告联盟的 `iframe`
-  （googlesyndication / doubleclick / amazon-adsystem / taboola / criteo…）、`ins.adsbygoogle`
-  与 id/class 写着 `ad-slot` / `ad-unit` 的广告位、`fixed|sticky` 且内容是「下载 App / 打开 App /
-  扫码」或名字像浮窗的推广块、右下角高 z-index 的飘图。`html`/`body`/`main`/`article`/`nav`/`header`/
-  `footer`、装着正文的块、占屏 >60% 的固定层一律不碰；命中只 `display:none !important` 并留
-  `data-gl-hide` 原因，不删节点（有些框架拿节点状态做逻辑）。实测 zm94.com/lite 收掉 57 个广告位，
-  正文 0 误伤，python.org / example.com 一个都不动。
+- **外部链接交给系统浏览器**（1.3.87 起）：内置浏览器整块删除 ——
+  `WebViewActivity`、清单里那一整个 activity 配置块、`assets/web/js/browser-*.js`
+  与 `browser-translate.js` 全部移除，包内前端文件数从 36 降到 32。
+  主界面里的 http/https 外链统一走 `NativeBridge.openExternal()`，**点开前先弹一次确认**
+  （「打开外部链接」面板，显示目标域名；令牌页那条 `{confirm:false}` 是唯一例外）。
+  `mailto:` / `tel:` / 其它 App 的 scheme 同样交给系统。
+- **站内链接仍在应用内打开**：仓库页顶部信息区里的网站链接会判定一次 —— 指向 GitHub 站内
+  （仓库 / 目录 / 文件 / 议题 / 发布 / gist）就按站内路由打开，带登录态；指向外站才交给系统。
+- **随内置浏览器一起消失的**：页面配色强制跟随主题（`browser-fit.js`）、广告位清理
+  （`browser-cleanup.js`）、地址栏、顶上那条「译 / 原」按钮、浏览残留自动清缓存。
+  内容翻译本身还在（README、议题正文的「翻译」按钮走 `translate.js`），只是不再翻整页网页。
 - **通知权限补上申请**：`POST_NOTIFICATIONS` 之前只声明、只检查，全工程唯一一处
   `requestPermissions()` 还是选图用的 —— Android 13+ 全新安装后它恒为拒，后台轮询抓到新通知也发不出去。
   现在登录后（周期 > 0）与设置页把周期改成 > 0 时各申请一次，且**整个安装只弹一次**。
@@ -190,7 +150,7 @@
   设备形态识别（`data-device` / `data-form` / `deviceInfo().splitPane`）与设置页「当前形态」行；
   `resizeableActivity` 改 `false`，不参与分屏 / 自由窗口 / 折叠屏双栏。那套双栏本来就是死的：原生侧从没有实现。
 - **targetSdk 37（Android 17）+ AGP 9.4.1 + Gradle 9.9.2**：36 起系统不再调 `onBackPressed()`，
-  两个 Activity 的返回逻辑（关弹层 → 退 WebView 历史 → 两次返回退出）已迁到
+  主界面的返回逻辑（关弹层 → 退页面栈 → 两次返回退出）已迁到
   `OnBackInvokedDispatcher.registerOnBackInvokedCallback`。AGP 9 删掉的四个 gradle.properties 开关一并清掉。
 - **代码高亮修好了**：`vendor/highlight.min.js` 是打包器产物，API 全挂在 `.default` 上，
   三处调用用的都是 `hljs.getLanguage(...)`，一直抛异常被冲成纯文本 —— 引入后补一行解包，代码页才真的上色。
@@ -260,7 +220,7 @@
 - 通知类型按 GitHub 的 `subject.type` 全量认（议题 / 拉取请求 / 讨论 / 提交 / 发布 / **CheckSuite（Actions）** /
   WorkflowRun / 安全告警 / 邀请），各有自己的图标和中文类型名 —— 不再把英文原样 `CheckSuite` 打在界面上；
   点开按类型分流：议题、PR 进站内页；Actions 通知按 `head_sha` 反查工作流运行、直接进运行详情（日志、重新运行都在）；
-  发布进站内发布页；讨论等站内没有页面的交内置浏览器 —— 只有真没线索的才提示暂不支持
+  发布进站内发布页；讨论等站内没有页面的交给系统浏览器 —— 只有真没线索的才提示暂不支持
 - Actions 通知（`reason=ci_activity`，工作流跑失败就是它）在系统通知栏里也有自己的说明「有工作流运行了」，
   不再混成一句「GitHub 通知」
 - 「我的」页顺序：资料卡 → 编辑资料 / 新建仓库 / 新建 Gist / 查看合集 → 清除缓存 / 设置 /
@@ -276,7 +236,7 @@
   先写 `.tmp` 再 rename，掉电不会留半截文件；老版本的 XML 设置在首次启动时自动搬进来。
   官网那边的 Star 列表镜像（`gqlists_mirror_v1_*`）算缓存，照清不误。
   清缓存目标之外只剩两样：一是 `files/backdrop.jpg`（背景图，是设置的产物，
-  删了「我的」页和内置浏览器就回到无图，所以刻意留着 —— 单独换图时才覆盖）；
+  删了「我的」页就回到无图（内置浏览器已随 1.3.87 移除），所以刻意留着 —— 单独换图时才覆盖）；
   二是各类 `.tmp` 残骸（设置文件、背景图都先写 `.tmp` 再 rename，进程在 rename 前被杀会留下半截），
   它们既不算设置也不在 `b` 里，启动时按后缀扫一遍删掉（`AppStore.sweepTmp`，1.3.38）
 - **清除缓存条件**：设置里一行，填一个次数（默认 0 = 不自动清）。之后每点一次底栏算一次，
@@ -326,6 +286,23 @@
 
 ---
 
+### 10. 界面语言（中英双语）
+
+- 设置里「界面语言」三档：**跟随系统 / 简体中文 / English**。选择写在设置文件里，
+  切完当场重画整页 —— 不用重启，也不丢当前所在的页面。
+- 实现方式是「**中文原句就是词条键**」：代码里写 `t('删除')`，中文模式下原样返回，
+  英文模式下查 `js/i18n-strings.js` 这张表（现在 2 000+ 条）。好处是漏一条也只是那一处退回中文，
+  不会整屏报错或空白。
+- 覆盖范围：底栏与顶栏、首页 / 探索 / 搜索 / 我的、仓库页（代码树、文件、提交、动作、发布、设置）、
+  议题与 PR（含模板、表情、标签、里程碑、指派人）、通知、Gist、星标列表、设置与所有面板、
+  各类 toast 与报错；**代码、日志、用户名、仓库名、分支名一律不翻**。
+- 切换靠三条规矩保证不出残留：
+  1) 路由标题写成函数（`title: function () { return t('搜索'); }`），每次画页才求值；
+  2) 模块级常量（搜索分类、表情名、锁定理由、议题模板）**只存中文原句**，渲染时才翻；
+  3) `t()` 对「整块 HTML 当一个词条」的老写法做兜底：查不到就把串里的文字片段逐段再翻，
+     `placeholder` / `title` / `aria-label` 也一起翻。
+- 语言名按惯例用各自母语写（`简体中文` / `English`），不跟着界面语言变。
+
 ## 二、不再提供的功能
 
 | 去掉的 | 原因 |
@@ -338,6 +315,7 @@
 | 错误日志与诊断上报 | 不做遥测，日志不出设备 |
 | 首页的「Star 本仓库换全速下载」门槛 | 下载通道无条件全速 |
 | 两套皮肤与切换开关（v1.2.124 移除） | 结构只该有一套，皮肤那层等于把每个令牌写两遍、几何规则再写一遍；现在为重新设计的 Miuix 观感 |
+| 内置浏览器（v1.3.87 移除） | 自带 WebView 要自己维护配色注入、广告清理、下载接管、语言适配一整套，成本高且体验不如系统浏览器；现在外链交给系统、站内链接仍留在应用内 |
 | 「一键打包 APK」向导（v1.2.86 移除） | 它会替用户往仓库写 `.github/workflows/build-apk.yml` 并触发构建，
   而模板靠 `sed` / `find` 拼出来的 YAML 在多模块、多 ABI 工程上容易出错（还会改到 library 模块的版本号）。
   想要 CI 的人在网页端加工作流更可控；App 内仍可手动触发已有工作流、看日志、下产物 |
@@ -355,7 +333,7 @@
 
 ## 四、构建
 
-需要 JDK 17、Android SDK（build-tools 37.0.0、platform android-37）、Gradle 9.9.2、AGP 9.4.1。
+需要 JDK 17、Android SDK（build-tools 34.0.0、platform android-37）、Gradle 9.9.2、AGP 9.4.1。
 包体 `minSdk 35` / `targetSdk 37` / `compileSdk 37`，只出 arm64-v8a。
 
 ```bash
@@ -396,7 +374,7 @@ keytool -genkeypair -keystore keystore/gitlite-release.jks -storetype PKCS12 \
 ## 六、技术备注
 
 前端是 `app/src/main/assets/web` 下的原生 JS（无框架、无构建步骤），Java 侧只做网络、下载、通知、
-WebView 桥接与签名/指纹读取。请求层做了这些事：
+主界面 WebView 的桥接与签名/指纹读取。请求层做了这些事：
 
 - **ETag 条件请求**：缓存条目带 ETag，过期后带 `If-None-Match`，304 直接复用并续期
 - **限流与重试**：429 / 403 + `Retry-After`、`x-ratelimit-remaining: 0` 自动等待；502/503/504 与超时退避重试
