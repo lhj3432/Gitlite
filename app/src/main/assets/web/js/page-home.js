@@ -15,22 +15,22 @@
         '<div class="login-wrap">' +
         '<div class="login-logo">' + window.icon('mark-github', 64) + '</div>' +
         '<div class="login-title">GitLite</div>' +
-        '<div class="login-sub">使用 GitHub 账号登录，畅享完整的仓库与协作功能</div>' +
+        window.I18n.t('<div class="login-sub">使用 GitHub 账号登录，畅享完整的仓库与协作功能</div>') +
         '<div class="login-card">' +
         UI.field({
-          label: '个人访问令牌（Personal Access Token）',
+          label: window.I18n.t('个人访问令牌（Personal Access Token）'),
           control: '<div class="tk-wrap">' +
-            UI.input({ id: 'tk', type: 'password', placeholder: 'ghp_xxxxxxxxxxxx 或 github_pat_xxxx',
+            UI.input({ id: 'tk', type: 'password', placeholder: window.I18n.t('ghp_xxxxxxxxxxxx 或 github_pat_xxxx'),
               autocomplete: 'off', autocapitalize: 'off', autocorrect: 'off', attrs: 'spellcheck="false"' }) +
             '<button type="button" class="tk-eye" id="tkeye" aria-label="' + window.I18n.t("显示令牌") + '">' + window.icon('eye-closed', 16) + '</button>' +
             '</div>',
-          hint: '令牌仅保存在本机加密存储中，不会上传任何服务器。'
+          hint: window.I18n.t('令牌仅保存在本机加密存储中，不会上传任何服务器。')
         }) +
-        '<button class="btn primary block lg" id="go">登录</button>' +
-        '<button class="btn block mt12" id="create">' + window.icon('plus', 15) + ' 在 GitHub 官网创建 Token</button>' +
+        window.I18n.t('<button class="btn primary block lg" id="go">登录</button>') +
+        '<button class="btn block mt12" id="create">' + window.icon('plus', 15) + window.I18n.t(' 在 GitHub 官网创建 Token</button>') +
         '</div>' +
         '<div class="login-alt">' +
-        '<button id="how">如何获取令牌？</button> · <button id="dev">设备码登录</button> · <button id="skip">先随便看看</button>' +
+        window.I18n.t('<button id="how">如何获取令牌？</button> · <button id="dev">设备码登录</button> · <button id="skip">先随便看看</button>') +
         '</div></div>';
 
       // 记住上次用过的令牌：输入框自动回填，直接点登录即可
@@ -104,15 +104,15 @@
           icon: 'key',
           body: '<div style="font-size:14px;line-height:1.75">' +
             window.I18n.t("<p>将在<b>系统浏览器</b>中打开 GitHub 的令牌创建页，按下面步骤操作：</p>") +
-            '<p>1. 页面底部 <b>Note</b> 随便填个名字，例如 <span class="mono">GitLite</span></p>' +
+            window.I18n.t('<p>1. 页面底部 <b>Note</b> 随便填个名字，例如 <span class="mono">GitLite</span></p>') +
             window.I18n.t("<p>2. <b>Expiration</b> 建议选 90 天或 No expiration</p>") +
             window.I18n.t("<p>3. 勾选权限（本应用需要这些）：</p>") +
             '<p class="mono tiny" style="background:var(--field);padding:10px;border-radius:6px">' +
             window.I18n.t("repo（仓库读写）<br>workflow（Actions）<br>read:org（组织）<br>gist（代码片段）<br>user（资料与关注）<br>notifications（通知）</p>") +
-            '<p>4. 点 <b>Generate token</b>，复制生成的 <span class="mono">ghp_...</span></p>' +
+            window.I18n.t('<p>4. 点 <b>Generate token</b>，复制生成的 <span class="mono">ghp_...</span></p>') +
             window.I18n.t("<p>5. 返回本页，粘贴到输入框并登录。</p>") +
-            '<div class="set-note">令牌只保存在本机加密存储中，不会上传。下次打开会自动回填。</div></div>',
-          foot: '<button class="btn" data-close="1">稍后</button><button class="btn primary" id="createGo">立即前往创建</button>',
+            window.I18n.t('<div class="set-note">令牌只保存在本机加密存储中，不会上传。下次打开会自动回填。</div></div>'),
+          foot: window.I18n.t('<button class="btn" data-close="1">稍后</button><button class="btn primary" id="createGo">立即前往创建</button>'),
           onMount: function () {
             UI.$('#createGo').onclick = function () {
               UI.closeSheet();
@@ -136,7 +136,7 @@
             window.I18n.t("<p>3. 生成后复制令牌，粘贴到上方输入框。</p></div>"),
           /* 只有一枚按钮：内置浏览器没了，「应用内打开 / 用系统浏览器打开」
              这个二选一本身就不存在了。 */
-          foot: '<button class="btn primary" id="open">用系统浏览器打开</button>',
+          foot: window.I18n.t('<button class="btn primary" id="open">用系统浏览器打开</button>'),
           onMount: function () {
             var target = 'https://github.com/settings/tokens/new?description=GitLite&scopes=' + encodeURIComponent('repo,workflow,read:org,gist,user,notifications');
             UI.$('#open').onclick = function () {
@@ -158,12 +158,12 @@
   function deviceFlow(host, redirect) {
     UI.sheet({
       title: window.I18n.t("设备码登录"),
-      body: '<p class="muted tiny">需要你自己的 OAuth App Client ID（OAuth Apps → 勾选 Enable Device Flow）。' +
+      body: window.I18n.t('<p class="muted tiny">需要你自己的 OAuth App Client ID（OAuth Apps → 勾选 Enable Device Flow）。') +
         window.I18n.t("授权后应用会自动换取访问令牌。</p>") +
         UI.field({ label: 'Client ID',
           control: UI.input({ id: 'cid', placeholder: 'Iv1.xxxxxxxxxxxxxxxx' }) }) +
         '<div id="dfbox"></div>',
-      foot: '<button class="btn primary" id="start">开始授权</button>',
+      foot: window.I18n.t('<button class="btn primary" id="start">开始授权</button>'),
       onMount: function () {
         UI.$('#start').onclick = function () {
           var cid = UI.$('#cid').value.trim();
@@ -182,10 +182,10 @@
             })
             .catch(function (e) {
               box.innerHTML = '<div class="center mt12" style="font-size:13px">' +
-                '<div style="margin-bottom:8px">请在浏览器中打开下方地址并输入设备码完成授权：</div>' +
+                window.I18n.t('<div style="margin-bottom:8px">请在浏览器中打开下方地址并输入设备码完成授权：</div>') +
                 '<div class="mono" style="font-size:20px;letter-spacing:2px">' + (e.user_code || '----') + '</div>' +
-                '<button class="btn mt12" id="opendev">打开 ' + U.esc(e.verify || 'github.com/login/device') + '</button>' +
-                '<div class="muted tiny mt12">完成后请重新点击「开始授权」。错误信息：' + U.esc(e.message || '') + '</div></div>';
+                window.I18n.t('<button class="btn mt12" id="opendev">打开 ') + U.esc(e.verify || 'github.com/login/device') + '</button>' +
+                window.I18n.t('<div class="muted tiny mt12">完成后请重新点击「开始授权」。错误信息：') + U.esc(e.message || '') + '</div></div>';
               if (e.verify) UI.$('#opendev').onclick = function () {
                 window.openWeb(e.verify);
               };
@@ -768,11 +768,11 @@
       '<div class="page">' +
       '<div class="card" style="padding:16px">' +
       '<div class="rowflex" style="gap:12px">' + window.icon('mark-github', 34) +
-      '<div class="grow"><div style="font-weight:600;font-size:15px">未登录浏览模式</div>' +
-      '<div class="muted tiny mt8">登录后可查看动态、通知，并参与 Issue / PR 协作</div></div></div>' +
-      '<button class="btn primary block mt12" id="login">立即登录</button>' +
+      window.I18n.t('<div class="grow"><div style="font-weight:600;font-size:15px">未登录浏览模式</div>') +
+      window.I18n.t('<div class="muted tiny mt8">登录后可查看动态、通知，并参与 Issue / PR 协作</div></div></div>') +
+      window.I18n.t('<button class="btn primary block mt12" id="login">立即登录</button>') +
       '</div>' +
-      '<div class="section-title">' + window.icon('zap', 14) + ' 热门仓库</div>' +
+      '<div class="section-title">' + window.icon('zap', 14) + window.I18n.t(' 热门仓库</div>') +
       '<div id="pubfeed"><div class="card flat" style="border:0">' + UI.skeleton(4) + '</div></div>' +
       '</div>';
     UI.$('#login', host).onclick = function () { window.Router.go('/login?redirect=' + encodeURIComponent(location.hash.substring(1) || '/')); };
@@ -795,11 +795,11 @@
     }).catch(function (e) {
       var box = UI.$('#pubfeed', host);
       if (box) box.innerHTML = UI.empty({
-        icon: 'alert', title: '加载失败', raw: 1,
+        icon: 'alert', title: window.I18n.t('加载失败'), raw: 1,
         desc: e.rateLimited
-          ? (UI.rateSpan && e.resetAt ? UI.rateSpan(e) : '未登录时接口频率限制较严，登录后可正常使用。')
-          : '请检查网络后重试。',
-        actions: '<button class="btn mt12" id="hotretry">重试</button>'
+          ? (UI.rateSpan && e.resetAt ? UI.rateSpan(e) : window.I18n.t('未登录时接口频率限制较严，登录后可正常使用。'))
+          : window.I18n.t('请检查网络后重试。'),
+        actions: window.I18n.t('<button class="btn mt12" id="hotretry">重试</button>')
       });
       var rb = box && UI.$('#hotretry', box);
       if (rb) rb.onclick = function () { loadHotRepos(host); };
@@ -848,7 +848,7 @@
         head = whoHtml + ' ' + (cnt
             ? window.I18n.t('推送了 ') + cnt + window.I18n.t(' 个提交到 ')
             : window.I18n.t('推送了新提交到 ')) +
-          repoHtml + ' 的 <span class="mono">' + U.esc(branch) + '</span>';
+          repoHtml + window.I18n.t(' 的 <span class="mono">') + U.esc(branch) + '</span>';
         extra = (p.commits || []).slice(0, 4).map(function (c) {
           return '<div class="event-commit">' + U.esc((c.sha || '').substring(0, 7)) + ' ' + U.esc((c.message || '').split('\n')[0]) + '</div>';
         }).join('');
@@ -856,32 +856,32 @@
         break;
       case 'WatchEvent': iconName = 'star'; head = whoHtml + window.I18n.t(" star 了 ") + repoHtml; break;
       case 'ForkEvent': iconName = 'repo-forked';
-        head = whoHtml + window.I18n.t(" fork 了 ") + repoHtml + (p.forkee ? ' 到 <a href="#/' + U.esc(p.forkee.full_name) + '">' + U.esc(p.forkee.full_name) + '</a>' : ''); break;
+        head = whoHtml + window.I18n.t(" fork 了 ") + repoHtml + (p.forkee ? window.I18n.t(' 到 <a href="#/') + U.esc(p.forkee.full_name) + '">' + U.esc(p.forkee.full_name) + '</a>' : ''); break;
       case 'CreateEvent': iconName = p.ref_type === 'repository' ? 'repo' : 'git-branch';
         head = whoHtml + window.I18n.t(" 创建了 ") + (p.ref_type === 'repository' ? window.I18n.t('仓库') : (p.ref_type === 'tag' ? window.I18n.t('标签') : window.I18n.t('分支'))) +
           ' ' + (p.ref_type === 'repository' ? repoHtml : '<span class="mono">' + U.esc(p.ref || '') + '</span>' + window.I18n.t(' 于 ') + repoHtml); break;
-      case 'DeleteEvent': iconName = 'trash'; head = whoHtml + window.I18n.t(" 删除了 ") + U.esc(p.ref_type || '') + ' <span class="mono">' + U.esc(p.ref || '') + '</span> 于 ' + repoHtml; break;
+      case 'DeleteEvent': iconName = 'trash'; head = whoHtml + window.I18n.t(" 删除了 ") + U.esc(p.ref_type || '') + ' <span class="mono">' + U.esc(p.ref || '') + window.I18n.t('</span> 于 ') + repoHtml; break;
       case 'IssuesEvent': iconName = 'issue-opened';
         head = whoHtml + ' ' + (p.action === 'closed' ? window.I18n.t('关闭') : p.action === 'reopened' ? window.I18n.t('重新打开') : window.I18n.t('创建')) + window.I18n.t(" 议题 ") +
-          '<a href="#/' + U.esc(repo) + '/issues/' + (p.issue && p.issue.number) + '">#' + (p.issue && p.issue.number) + '</a> 于 ' + repoHtml;
+          '<a href="#/' + U.esc(repo) + '/issues/' + (p.issue && p.issue.number) + '">#' + (p.issue && p.issue.number) + window.I18n.t('</a> 于 ') + repoHtml;
         if (p.issue) extra = '<div class="muted tr-body" style="margin-top:4px">' + U.esc(U.excerpt ? window.MD.excerpt(p.issue.title, 90) : p.issue.title) + '</div>';
         break;
       case 'IssueCommentEvent': iconName = 'comment';
-        head = whoHtml + window.I18n.t(" 评论了议题 ") + '<a href="#/' + U.esc(repo) + '/issues/' + (p.issue && p.issue.number) + '">#' + (p.issue && p.issue.number) + '</a> 于 ' + repoHtml;
+        head = whoHtml + window.I18n.t(" 评论了议题 ") + '<a href="#/' + U.esc(repo) + '/issues/' + (p.issue && p.issue.number) + '">#' + (p.issue && p.issue.number) + window.I18n.t('</a> 于 ') + repoHtml;
         if (p.comment) extra = '<div class="muted tr-body" style="margin-top:4px">' + U.esc(window.MD.excerpt(p.comment.body, 110)) + '</div>';
         break;
       case 'PullRequestEvent': iconName = p.payload ? 'git-pull-request' : 'git-pull-request';
         var pr = p.pull_request || {};
         iconName = pr.merged ? 'git-merge' : p.action === 'closed' ? 'git-pull-request' : 'git-pull-request';
         head = whoHtml + ' ' + (p.action === 'closed' ? (pr.merged ? window.I18n.t('合并') : window.I18n.t('关闭')) : p.action === 'opened' ? window.I18n.t('创建') : window.I18n.t("更新")) + ' PR ' +
-          '<a href="#/' + U.esc(repo) + '/pull/' + pr.number + '">#' + pr.number + '</a> 于 ' + repoHtml;
+          '<a href="#/' + U.esc(repo) + '/pull/' + pr.number + '">#' + pr.number + window.I18n.t('</a> 于 ') + repoHtml;
         if (pr.title) extra = '<div class="muted" style="margin-top:4px">' + U.esc(window.MD.excerpt(pr.title, 90)) + '</div>';
         break;
-      case 'PullRequestReviewEvent': iconName = 'check'; head = whoHtml + ' 评审了 PR <a href="#/' + U.esc(repo) + '/pull/' + (p.pull_request && p.pull_request.number) + '">#' + (p.pull_request && p.pull_request.number) + '</a> 于 ' + repoHtml; break;
+      case 'PullRequestReviewEvent': iconName = 'check'; head = whoHtml + window.I18n.t(' 评审了 PR <a href="#/') + U.esc(repo) + '/pull/' + (p.pull_request && p.pull_request.number) + '">#' + (p.pull_request && p.pull_request.number) + window.I18n.t('</a> 于 ') + repoHtml; break;
       case 'PullRequestReviewCommentEvent': iconName = 'comment'; head = whoHtml + window.I18n.t(" 评论了 PR 代码 于 ") + repoHtml; break;
       case 'ReleaseEvent': iconName = 'tag'; head = whoHtml + window.I18n.t(" 发布了 ") + U.esc((p.release && p.release.tag_name) || window.I18n.t("新版本")) + window.I18n.t(' 于 ') + repoHtml; break;
-      case 'FollowEvent': iconName = 'person'; head = whoHtml + ' 关注了 <a href="#/' + U.esc(p.target && p.target.login) + '">' + U.esc(p.target && p.target.login) + '</a>'; break;
-      case 'MemberEvent': iconName = 'people'; head = whoHtml + ' 将 <a href="#/' + U.esc(p.member && p.member.login) + '">' + U.esc(p.member && p.member.login) + '</a> 添加为 ' + repoHtml + ' 的协作者'; break;
+      case 'FollowEvent': iconName = 'person'; head = whoHtml + window.I18n.t(' 关注了 <a href="#/') + U.esc(p.target && p.target.login) + '">' + U.esc(p.target && p.target.login) + '</a>'; break;
+      case 'MemberEvent': iconName = 'people'; head = whoHtml + window.I18n.t(' 将 <a href="#/') + U.esc(p.member && p.member.login) + '">' + U.esc(p.member && p.member.login) + window.I18n.t('</a> 添加为 ') + repoHtml + window.I18n.t(' 的协作者'); break;
       case 'ForkEvent2': break;
       case 'GollumEvent': iconName = 'book'; head = whoHtml + window.I18n.t(" 编辑了 ") + repoHtml + window.I18n.t(" 的 Wiki"); break;
       case 'PublicEvent': iconName = 'globe'; head = whoHtml + window.I18n.t(" 将 ") + repoHtml + window.I18n.t(" 设为公开"); break;
@@ -995,15 +995,15 @@
    * 现在按官方的九种类型各给一个图标和中文名，认不出的才退回铃铛 + 只写仓库。
    */
   var NOTIF_TYPES = {
-    Issue: { icon: 'issue-opened', label: '议题' },
-    PullRequest: { icon: 'git-pull-request', label: '拉取请求' },
-    Discussion: { icon: 'comment-discussion', label: '讨论' },
-    Commit: { icon: 'git-commit', label: '提交' },
-    Release: { icon: 'tag', label: '发布' },
+    Issue: { icon: 'issue-opened', label: window.I18n.t('议题') },
+    PullRequest: { icon: 'git-pull-request', label: window.I18n.t('拉取请求') },
+    Discussion: { icon: 'comment-discussion', label: window.I18n.t('讨论') },
+    Commit: { icon: 'git-commit', label: window.I18n.t('提交') },
+    Release: { icon: 'tag', label: window.I18n.t('发布') },
     CheckSuite: { icon: 'workflow', label: 'Actions' },
     WorkflowRun: { icon: 'workflow', label: 'Actions' },
-    RepositoryVulnerabilityAlert: { icon: 'shield', label: '安全告警' },
-    RepositoryInvitation: { icon: 'mail', label: '邀请' }
+    RepositoryVulnerabilityAlert: { icon: 'shield', label: window.I18n.t('安全告警') },
+    RepositoryInvitation: { icon: 'mail', label: window.I18n.t('邀请') }
   };
 
   function notifTypeMeta(type) {
@@ -1056,7 +1056,7 @@
        */
       if (key === 'clearread') {
         UI.confirm(window.I18n.t("清空已读通知"),
-          '将把所有「已读」通知标记为「已完成」（Done），从收件箱彻底消失（和网页版点 Done 效果相同）。未读通知不受影响。',
+          window.I18n.t('将把所有「已读」通知标记为「已完成」（Done），从收件箱彻底消失（和网页版点 Done 效果相同）。未读通知不受影响。'),
           window.I18n.t('清空'), true).then(function (ok) {
           if (!ok) return;
           UI.loading(true);
@@ -1132,7 +1132,7 @@
           '" data-latest="' + U.esc(n.subject && n.subject.latest_comment_url || '') + '">' +
           '<span class="notif-pick" aria-hidden="true"></span>' +
           '<span class="notif-ico">' + window.icon(meta.icon, 18) + '</span>' +
-          '<span class="row-main"><span class="notif-title">' + U.esc(n.subject && n.subject.title || '(无标题)') + '</span>' +
+          '<span class="row-main"><span class="notif-title">' + U.esc(n.subject && n.subject.title || window.I18n.t('(无标题)')) + '</span>' +
           '<span class="notif-desc">' + U.esc(n.repository && n.repository.full_name || '') +
           (meta.label ? ' · ' + U.esc(window.I18n.t(meta.label)) : '') + '</span>' +
           '<span class="notif-desc">' + U.timeAgo(n.updated_at) + '</span></span></button>';
@@ -1166,10 +1166,10 @@
           box.innerHTML = '<div class="list" id="nrows"></div>' +
             '<div class="stream-foot" id="nfoot">' + window.I18n.t('正在读取…') + '</div>' +
             '<div class="sel-bar" id="nselbar" hidden>' +
-            '<button class="sel-btn" data-act="all" id="nselall">全选</button>' +
-            '<span class="sel-count" id="nselcount">已选 0 条</span>' +
-            '<button class="sel-btn danger" data-act="del">' + window.icon('trash', 15) + ' 删除</button>' +
-            '<button class="sel-btn" data-act="exit">完成</button>' +
+            window.I18n.t('<button class="sel-btn" data-act="all" id="nselall">全选</button>') +
+            window.I18n.t('<span class="sel-count" id="nselcount">已选 0 条</span>') +
+            '<button class="sel-btn danger" data-act="del">' + window.icon('trash', 15) + window.I18n.t(' 删除</button>') +
+            window.I18n.t('<button class="sel-btn" data-act="exit">完成</button>') +
             '</div>';
           painted = true;
           /* 选择栏只存在一次，绑定也就只做一次 */
@@ -1294,8 +1294,8 @@
           var ids = Object.keys(notifSel.ids).filter(function (k) { return notifSel.ids[k]; });
           if (!ids.length) return UI.toast(window.I18n.t("还没有勾选通知"));
           UI.confirm(window.tf('删除 {n} 条通知', { n: ids.length }),
-            '会把这些通知标记为「已完成」（Done）—— 从通知收件箱里彻底消失，' +
-            '下次打开不会再出现（和网页版点 Done 效果相同）。',
+            window.I18n.t('会把这些通知标记为「已完成」（Done）—— 从通知收件箱里彻底消失，') +
+            window.I18n.t('下次打开不会再出现（和网页版点 Done 效果相同）。'),
             window.I18n.t('删除'), true).then(function (ok) {
             if (!ok) return;
             UI.loading(true);
@@ -1837,7 +1837,7 @@
         '<span class="chip' + (filterCount(f) ? ' active' : '') + '" id="f-open">' +
         window.icon('three-bars', 13) + window.I18n.t("筛选") +
         (filterCount(f) ? ' ' + filterCount(f) : '') + '</span>' +
-        (hasFilters(f) ? '<span class="chip" id="f-reset">' + window.icon('x', 13) + '清除筛选</span>' : '') +
+        (hasFilters(f) ? '<span class="chip" id="f-reset">' + window.icon('x', 13) + window.I18n.t('清除筛选</span>') : '') +
         '</div>' +
         '<div class="fnote" id="f-sortnote"' + (effQ && f.sort ? '' : ' hidden') + '>' +
         window.icon('arrow-up', 12) + ' ' + window.I18n.t('按「') + '<span id="f-sortlabel">' + U.esc(sortLabel(type, f.sort)) + '</span>' + window.I18n.t('」排序') + '</div>' +
@@ -1944,7 +1944,7 @@
              必须带 token，匿名调用直接 401。其它 tab 匿名也能搜 */
           if (k === 'code' && !window.Session.isLogin) {
             return UI.confirm(window.I18n.t("代码搜索需要登录"),
-              'GitHub 的代码搜索接口只对已登录用户开放，匿名调用会被拒绝。\n\n登录之后就能直接搜别人仓库里的代码。',
+              window.I18n.t('GitHub 的代码搜索接口只对已登录用户开放，匿名调用会被拒绝。\n\n登录之后就能直接搜别人仓库里的代码。'),
               window.I18n.t('去登录')).then(function (ok) { if (ok) window.Router.go('/login'); });
           }
           /* 换页签 = 换一套搜索语法：先按新类型裁一遍筛选与排序，
@@ -1994,7 +1994,7 @@
           '<span class="ol-main"><span class="ol-title">' + U.esc(curHit.label) + '</span>' +
           '<span class="ol-sub mono">' + U.esc(curHit.sub) + '</span></span>' +
           window.icon('chevron-right', 16) + '</button>' +
-          '<button class="ol-alt" id="olalt">仍然搜索</button>';
+          window.I18n.t('<button class="ol-alt" id="olalt">仍然搜索</button>');
         UI.$('#olgo', wrap).onclick = function () { openHit(curHit); };
         /* 「仍然搜索」是给「我确实就想搜这串 URL」留的出口 ——
            默认行为是打开，但把这条路彻底堵死同样不合理。 */
@@ -2325,7 +2325,7 @@
       if (!el) return;
       var eq = composeQuery(text, draft);
       var cap = descMaxValue(draft);
-      el.innerHTML = window.I18n.t('将搜索：') + '<span class="mono">' + U.esc(eq || '（空）') + '</span>' +
+      el.innerHTML = window.I18n.t('将搜索：') + '<span class="mono">' + U.esc(eq || window.I18n.t('（空）')) + '</span>' +
         (cap >= 0
           ? '<div class="muted" style="margin-top:6px">' +
             window.I18n.t("另有本地条件：简介不超过 ") + cap + window.I18n.t(" 字符（GitHub 没有这个限定符，结果取回后再筛）") +
@@ -2336,7 +2336,7 @@
     UI.sheet({
       title: window.I18n.t("筛选条件"),
       body: body,
-      foot: UI.sheetFoot({ ok: '应用' }),
+      foot: UI.sheetFoot({ ok: window.I18n.t('应用') }),
       onMount: function (b, close) {
         [['g-lang', 'lang'], ['g-stars', 'stars'], ['g-forks', 'forks'],
         ['g-pushed', 'pushed'], ['g-license', 'license'], ['g-arch', 'archived']].forEach(function (pair) {
@@ -2388,7 +2388,7 @@
 
   function renderHistory(hist) {
     if (!hist.length) return UI.empty('search', window.I18n.t("搜索 GitHub"), window.I18n.t("支持仓库、用户、议题、代码与提交，可使用 language:、stars:> 等限定符"));
-    return '<div class="section-title">' + window.icon('history', 14) + ' 历史记录 <button id="clrh" class="btn sm" style="margin-left:auto">清空</button></div>' +
+    return '<div class="section-title">' + window.icon('history', 14) + window.I18n.t(' 历史记录 <button id="clrh" class="btn sm" style="margin-left:auto">清空</button></div>') +
       '<div class="list">' + hist.map(function (h) {
         return '<button class="hist-row" data-q="' + U.esc(h) + '">' + window.icon('history', 15) + '<span class="grow">' + U.esc(h) + '</span>' + window.icon('chevron-right', 14) + '</button>';
       }).join('') + '</div>';
@@ -2478,9 +2478,9 @@
     var total = st.total;
     var more = '';
     if (!st.done) {
-      more = '<div class="load-more"><button class="btn" id="more">加载更多</button></div>';
+      more = window.I18n.t('<div class="load-more"><button class="btn" id="more">加载更多</button></div>');
     } else if (items.length >= 1000) {
-      more = '<div class="load-more"><span class="done">GitHub 搜索最多返回 1000 条，换个更精确的关键词试试</span></div>';
+      more = window.I18n.t('<div class="load-more"><span class="done">GitHub 搜索最多返回 1000 条，换个更精确的关键词试试</span></div>');
     }
     /* 首要条件：先按「简介字符数上限」把这一页过一遍，过不了的直接不进列表。
        服务端不认识这个条件，所以下面「共 N 条」仍是 GitHub 的口径，
@@ -2723,12 +2723,12 @@
     每一类都是「取不到就空着」，绝不编数据；分类开关存在本机，下次进来还是那几类。
   */
   var EXPLORE_CATS = [
-    { key: 'announce', label: '公告' },
-    { key: 'release', label: '发行版' },
-    { key: 'star', label: '星标' },
-    { key: 'repo', label: '仓库' },
+    { key: 'announce', label: window.I18n.t('公告') },
+    { key: 'release', label: window.I18n.t('发行版') },
+    { key: 'star', label: window.I18n.t('星标') },
+    { key: 'repo', label: window.I18n.t('仓库') },
     { key: 'follow', label: window.I18n.t('关注') },
-    { key: 'suggest', label: '建议' }
+    { key: 'suggest', label: window.I18n.t('建议') }
   ];
 
   var CAT_KEY = 'explore_cats';
@@ -2968,7 +2968,7 @@
             .then(function (sr) {
               (sr.data || []).forEach(function (x) {
                 add('star', x && x.user && x.user.login, full, x && x.starred_at,
-                  'star', ' star 了你的仓库 ');
+                  'star', window.I18n.t(' star 了你的仓库 '));
               });
             }).catch(function () { }));
         }
@@ -2978,7 +2978,7 @@
             .then(function (fr) {
               (fr.data || []).forEach(function (x) {
                 add('repo', x && x.owner && x.owner.login, full, x && x.created_at,
-                  'repo-forked', ' fork 了你的仓库 ');
+                  'repo-forked', window.I18n.t(' fork 了你的仓库 '));
               });
             }).catch(function () { }));
         }
@@ -3158,7 +3158,7 @@
         '<div class="seg-wrap" style="padding:10px 12px">' + UI.seg('eseg', [
           { key: 'daily', label: window.I18n.t("今日") }, { key: 'weekly', label: window.I18n.t("本周") }, { key: 'monthly', label: window.I18n.t("本月") }], range) + '</div>' +
         '<div class="chips" id="langs">' + ['', 'TypeScript', 'JavaScript', 'Python', 'Go', 'Rust', 'Java', 'Kotlin', 'Swift', 'C++', 'Vue', 'HTML'].map(function (l) {
-          return '<span class="chip' + (lang === l ? ' active' : '') + '" data-l="' + U.esc(l) + '">' + (l || '全部语言') + '</span>';
+          return '<span class="chip' + (lang === l ? ' active' : '') + '" data-l="' + U.esc(l) + '">' + (l || window.I18n.t('全部语言')) + '</span>';
         }).join('') + '</div>' +
         '<div id="eres">' + UI.skeleton(4) + '</div>';
 
@@ -3269,7 +3269,7 @@
     host.innerHTML = '<div class="page">' +
       '<div class="section-title">' + window.icon('telescope', 14) + ' ' + window.I18n.t("发现") + '</div>' +
       '<div class="card" style="padding:0;overflow:hidden">' +
-      entry('trending', 'telescope', '热门仓库', '今日 / 本周 / 本月 star 涨得最快的仓库') +
+      entry('trending', 'telescope', window.I18n.t('热门仓库'), window.I18n.t('今日 / 本周 / 本月 star 涨得最快的仓库')) +
       '</div>' +
       '<div class="section-title">' + window.icon('rss', 14) + ' ' + window.I18n.t("活动") +
       '<span style="margin-left:auto"><button class="btn sm" id="catbtn">' +
@@ -3632,8 +3632,8 @@
 
   function needLogin(host) {
     host.innerHTML = '<div class="page"><div class="card" style="padding:20px;text-align:center">' +
-      '<div class="muted mb12">此功能需要登录后使用</div>' +
-      '<button class="btn primary block" id="lg">去登录</button></div></div>';
+      window.I18n.t('<div class="muted mb12">此功能需要登录后使用</div>') +
+      window.I18n.t('<button class="btn primary block" id="lg">去登录</button></div></div>');
     UI.$('#lg', host).onclick = function () { window.Router.go('/login'); };
   }
   window.needLogin = needLogin;
@@ -3651,11 +3651,11 @@
     /* 限流时给倒计时（UI.rateSpan 里那个 [data-rate] 由全局 ticker 每秒刷新），
        其余按 401 / 网络两类给话术。 */
     var hint = e.rateLimited
-      ? (UI.rateSpan ? UI.rateSpan(e) : 'API 调用频率已达上限，登录可提升到 5000 次/小时。')
-      : e.status === 401 ? '令牌无效，请重新登录。' : '请检查网络后下拉重试。';
+      ? (UI.rateSpan ? UI.rateSpan(e) : window.I18n.t('API 调用频率已达上限，登录可提升到 5000 次/小时。'))
+      : e.status === 401 ? window.I18n.t('令牌无效，请重新登录。') : window.I18n.t('请检查网络后下拉重试。');
     return UI.empty({
-      icon: 'alert', title: e.message || '加载失败', desc: hint, raw: 1,
-      actions: '<button class="btn mt12" onclick="window.Router.reload()">重试</button>'
+      icon: 'alert', title: e.message || window.I18n.t('加载失败'), desc: hint, raw: 1,
+      actions: window.I18n.t('<button class="btn mt12" onclick="window.Router.reload()">重试</button>')
     });
   };
 })();

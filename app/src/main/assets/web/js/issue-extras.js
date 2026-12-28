@@ -26,14 +26,14 @@
   /* Reactions 的 preview 头：GA 后普通 +json 也能用，带上兼容更老的服务端 */
   var RACC = 'application/vnd.github.squirrel-girl-preview+json';
   var EMOJI = [
-    { k: '+1', e: '👍', n: '赞' }, { k: '-1', e: '👎', n: '不赞' },
-    { k: 'laugh', e: '😄', n: '哈哈' }, { k: 'confused', e: '😕', n: '疑惑' },
-    { k: 'heart', e: '❤️', n: '喜欢' }, { k: 'hooray', e: '🎉', n: '庆祝' },
-    { k: 'rocket', e: '🚀', n: '火箭' }, { k: 'eyes', e: '👀', n: '关注' }
+    { k: '+1', e: '👍', n: window.I18n.t('赞') }, { k: '-1', e: '👎', n: window.I18n.t('不赞') },
+    { k: 'laugh', e: '😄', n: window.I18n.t('哈哈') }, { k: 'confused', e: '😕', n: window.I18n.t('疑惑') },
+    { k: 'heart', e: '❤️', n: window.I18n.t('喜欢') }, { k: 'hooray', e: '🎉', n: window.I18n.t('庆祝') },
+    { k: 'rocket', e: '🚀', n: window.I18n.t('火箭') }, { k: 'eyes', e: '👀', n: window.I18n.t('关注 ') }
   ];
   var LOCK_REASONS = [
-    { k: 'off-topic', n: '偏离主题' }, { k: 'too heated', n: '讨论过热' },
-    { k: 'resolved', n: '已解决' }, { k: 'spam', n: '垃圾信息' }
+    { k: 'off-topic', n: window.I18n.t('偏离主题') }, { k: 'too heated', n: window.I18n.t('讨论过热') },
+    { k: 'resolved', n: window.I18n.t('已解决') }, { k: 'spam', n: window.I18n.t('垃圾信息') }
   ];
 
   function t(s) { return window.I18n.t(s); }
@@ -112,16 +112,16 @@
       body: UI.field({ label: t('标题'), control: UI.input({ id: 'ie-t', value: it.title }) }) +
         '<div class="field"><label>' + t('正文（Markdown）') + '</label>' +
         '<textarea class="textarea" id="ie-b" style="min-height:220px">' + U.esc(it.body || '') + '</textarea></div>',
-      foot: UI.sheetFoot({ ok: '保存' }),
+      foot: UI.sheetFoot({ ok: window.I18n.t('保存') }),
       onMount: function () {
         root.querySelector('[data-no]').onclick = function () { UI.closeSheet(); };
         root.querySelector('[data-yes]').onclick = function () {
           var ti = root.querySelector('#ie-t').value.trim();
           var bo = root.querySelector('#ie-b').value;
-          if (!ti) return toast('标题不能为空');
+          if (!ti) return toast(window.I18n.t('标题不能为空'));
           UI.loading(true);
           req('PATCH', '/repos/' + full + '/issues/' + n, { title: ti, body: bo })
-            .then(function () { UI.loading(false); UI.closeSheet(); done('议题已更新'); })
+            .then(function () { UI.loading(false); UI.closeSheet(); done(window.I18n.t('议题已更新')); })
             .catch(function (e) { UI.loading(false); fail(e, t('编辑')); });
         };
       }
@@ -145,7 +145,7 @@
         var v = k === '__none' ? null : +k;
         UI.loading(true);
         req('PATCH', '/repos/' + full + '/issues/' + n, { milestone: v })
-          .then(function () { UI.loading(false); done(v == null ? '已移除里程碑' : '里程碑已设置'); })
+          .then(function () { UI.loading(false); done(v == null ? window.I18n.t('已移除里程碑') : window.I18n.t('里程碑已设置')); })
           .catch(function (e) { UI.loading(false); fail(e, t('设置里程碑')); });
       });
     }).catch(function (e) { fail(e, t('读取里程碑')); });
@@ -155,7 +155,7 @@
   function setAssignees(full, n, it) {
     req('GET', '/repos/' + full + '/assignees', { per_page: 100 }).then(function (r) {
       var users = r.data || [];
-      if (!users.length) return toast('没有可指派的协作者');
+      if (!users.length) return toast(window.I18n.t('没有可指派的协作者'));
       var cur = (it.assignees || []).map(function (a) { return a.login; });
       var root = document.getElementById('sheet-root');
       UI.sheet({
@@ -166,7 +166,7 @@
             '<span class="row-main"><span class="row-title">' + U.esc(u.login) + '</span></span>' +
             '<span class="row-side" data-ck style="color:var(--accent)">' + (on ? window.icon('check', 18) : '') + '</span></button>';
         }).join('') + '</div>',
-        foot: UI.sheetFoot({ ok: '保存' }),
+        foot: UI.sheetFoot({ ok: window.I18n.t('保存') }),
         onMount: function () {
           UI.$$('.list-row[data-a]', root).forEach(function (b) {
             b.onclick = function () {
@@ -189,7 +189,7 @@
             if (add.length) ps.push(req('POST', '/repos/' + full + '/issues/' + n + '/assignees', { assignees: add }));
             if (rm.length) ps.push(req('DELETE', '/repos/' + full + '/issues/' + n + '/assignees', { assignees: rm }));
             Promise.all(ps).then(function () {
-              UI.loading(false); UI.closeSheet(); done('指派人已更新');
+              UI.loading(false); UI.closeSheet(); done(window.I18n.t('指派人已更新'));
             }).catch(function (e) { UI.loading(false); fail(e, t('更新指派人')); });
           };
         }
@@ -201,7 +201,7 @@
   function setLabels(full, n, it) {
     req('GET', '/repos/' + full + '/labels', { per_page: 100 }).then(function (r) {
       var ls = r.data || [];
-      if (!ls.length) return toast('该仓库没有标签');
+      if (!ls.length) return toast(window.I18n.t('该仓库没有标签'));
       var cur = (it.labels || []).map(function (l) { return l.name; });
       var root = document.getElementById('sheet-root');
       UI.sheet({
@@ -212,7 +212,7 @@
             '<span class="label" style="' + U.labelStyle(l.color) + '">' + U.esc(l.name) + '</span>' +
             '<span class="row-side" data-ck style="color:var(--accent)">' + (on ? window.icon('check', 18) : '') + '</span></button>';
         }).join('') + '</div>',
-        foot: UI.sheetFoot({ ok: '保存' }),
+        foot: UI.sheetFoot({ ok: window.I18n.t('保存') }),
         onMount: function () {
           UI.$$('.list-row[data-l]', root).forEach(function (b) {
             b.onclick = function () {
@@ -229,7 +229,7 @@
             });
             UI.loading(true);
             req('PUT', '/repos/' + full + '/issues/' + n + '/labels', { labels: want })
-              .then(function () { UI.loading(false); UI.closeSheet(); done('标签已更新'); })
+              .then(function () { UI.loading(false); UI.closeSheet(); done(window.I18n.t('标签已更新')); })
               .catch(function (e) { UI.loading(false); fail(e, t('更新标签')); });
           };
         }
@@ -249,7 +249,7 @@
       if (k !== 'plain') body.state_reason = k;
       UI.loading(true);
       req('PATCH', '/repos/' + full + '/issues/' + n, body)
-        .then(function () { UI.loading(false); done('议题已关闭'); })
+        .then(function () { UI.loading(false); done(window.I18n.t('议题已关闭')); })
         .catch(function (e) { UI.loading(false); fail(e, t('关闭')); });
     });
   }
@@ -269,7 +269,7 @@
         var p = on
           ? req('DELETE', '/repos/' + full + '/issues/' + n + '/subscription', {})
           : req('PUT', '/repos/' + full + '/issues/' + n + '/subscription', { subscribed: true, ignored: false });
-        p.then(function () { UI.loading(false); done(on ? '已取消订阅' : '已订阅'); })
+        p.then(function () { UI.loading(false); done(on ? window.I18n.t('已取消订阅') : window.I18n.t('已订阅')); })
           .catch(function (e) { UI.loading(false); fail(e, t('订阅操作')); });
       });
     });
@@ -282,7 +282,7 @@
         if (!ok) return;
         UI.loading(true);
         req('DELETE', '/repos/' + full + '/issues/' + n + '/lock', {})
-          .then(function () { UI.loading(false); done('已解锁'); })
+          .then(function () { UI.loading(false); done(window.I18n.t('已解锁')); })
           .catch(function (e) { UI.loading(false); fail(e, t('解锁')); });
       });
       return;
@@ -295,7 +295,7 @@
       if (k !== '__none') body.lock_reason = k;
       UI.loading(true);
       req('PUT', '/repos/' + full + '/issues/' + n + '/lock', body)
-        .then(function () { UI.loading(false); done('会话已锁定'); })
+        .then(function () { UI.loading(false); done(window.I18n.t('会话已锁定')); })
         .catch(function (e) { UI.loading(false); fail(e, t('锁定')); });
     });
   }
@@ -310,7 +310,7 @@
   function togglePin(full, n, it) {
     pinQuery(full, n).then(function (d) {
       var issue = d && d.repository && d.repository.issue;
-      if (!issue) throw new Error('GraphQL 未返回议题');
+      if (!issue) throw new Error(window.I18n.t('GraphQL 未返回议题'));
       var on = !!issue.isPinned;
       UI.confirm(on ? t('取消置顶？') : t('置顶此议题？'),
         on ? t('置顶标记会从这个仓库移除。') : t('置顶的议题会出现在仓库议题页顶部。'),
@@ -321,7 +321,7 @@
           ? 'mutation($id:ID!){unpinIssue(input:{issueId:$id}){issue{id,isPinned}}}'
           : 'mutation($id:ID!){pinIssue(input:{issueId:$id}){issue{id,isPinned}}}';
         window.API.graphql(q, { id: issue.id }).then(function () {
-          UI.loading(false); done(on ? '已取消置顶' : '已置顶');
+          UI.loading(false); done(on ? window.I18n.t('已取消置顶') : window.I18n.t('已置顶'));
         }).catch(function (e) { UI.loading(false); fail(e, t('置顶操作')); });
       });
     }).catch(function (e) { fail(e, t('读取置顶状态')); });
@@ -335,18 +335,18 @@
       body: '<div class="field"><label>' + t('目标仓库（owner/repo）') + '</label>' +
         UI.input({ id: 'ie-tr', placeholder: 'owner/repo' }) + '</div>' +
         '<div class="muted tiny">' + t('转移后原议题会留下一条指向新位置的记录，评论与标签一并过去。需要目标仓库的写权限。') + '</div>',
-      foot: UI.sheetFoot({ ok: '转移' }),
+      foot: UI.sheetFoot({ ok: window.I18n.t('转移') }),
       onMount: function () {
         root.querySelector('[data-no]').onclick = function () { UI.closeSheet(); };
         root.querySelector('[data-yes]').onclick = function () {
           var v = (root.querySelector('#ie-tr').value || '').trim().replace(/^https?:\/\/github\.com\//, '').replace(/\/$/, '');
-          if (!/^[^\s/]+\/[^\s/]+$/.test(v)) return toast('请填写 owner/repo 格式');
+          if (!/^[^\s/]+\/[^\s/]+$/.test(v)) return toast(window.I18n.t('请填写 owner/repo 格式'));
           UI.confirm(t('确认转移？'), t('议题 #') + n + t(' 将转移到 ') + v, t('转移'), true).then(function (ok) {
             if (!ok) return;
             UI.loading(true);
             req('POST', '/repos/' + full + '/issues/' + n + '/transfer', { new_repo: v })
               .then(function () {
-                UI.loading(false); UI.closeSheet(); toast('已转移');
+                UI.loading(false); UI.closeSheet(); toast(window.I18n.t('已转移'));
                 try { window.Router.go('/' + v + '/issues'); } catch (e) {
      }
               })
@@ -366,7 +366,7 @@
         t('创建副本')).then(function (ok) {
         if (!ok) return;
         var body = {
-          title: (it.title || '') + '（副本）',
+          title: (it.title || '') + window.I18n.t('（副本）'),
           body: (it.body || '') + '\n\n---\n' + t('复制自') + ' #' + n,
           labels: (it.labels || []).map(function (l) { return l.name; }),
           assignees: (it.assignees || []).map(function (a) { return a.login; })
@@ -374,7 +374,7 @@
         if (it.milestone && it.milestone.number) body.milestone = it.milestone.number;
         UI.loading(true);
         req('POST', '/repos/' + full + '/issues', body).then(function (rr) {
-          UI.loading(false); toast('副本已创建');
+          UI.loading(false); toast(window.I18n.t('副本已创建'));
           var num = rr.data && rr.data.number;
           try { window.Router.go('/' + full + '/issues/' + (num || '')); } catch (e) {
      }
@@ -385,7 +385,7 @@
 
   /* ---------- 从某条评论新建议题 ---------- */
   X.fromComment = function (full, n, c) {
-    if (!login()) return toast('请先登录');
+    if (!login()) return toast(window.I18n.t('请先登录'));
     var raw = String(c.body || c || '');
     var title = raw.split('\n')[0].replace(/^[#>\s*-]+/, '').slice(0, 80) || t('来自议题 #') + n + t(' 的讨论');
     var quote = raw.split('\n').slice(0, 12).map(function (l) { return '> ' + l; }).join('\n');
@@ -397,16 +397,16 @@
         '<div class="field"><label>' + t('正文') + '</label><textarea class="textarea" id="ie-fb" style="min-height:200px">' +
         U.esc(quote + '\n\n' + t('来自') + ' ' + (who ? '@' + who + ' ' : '') + t('在') + ' #' + n + t(' 的评论：') + ' https://github.com/' + full + '/issues/' + n) +
         '</textarea></div>',
-      foot: UI.sheetFoot({ ok: '创建议题' }),
+      foot: UI.sheetFoot({ ok: window.I18n.t('创建议题') }),
       onMount: function () {
         root.querySelector('[data-no]').onclick = function () { UI.closeSheet(); };
         root.querySelector('[data-yes]').onclick = function () {
           var ti = root.querySelector('#ie-ft').value.trim();
-          if (!ti) return toast('标题不能为空');
+          if (!ti) return toast(window.I18n.t('标题不能为空'));
           UI.loading(true);
           req('POST', '/repos/' + full + '/issues',
             { title: ti, body: root.querySelector('#ie-fb').value }).then(function (rr) {
-            UI.loading(false); UI.closeSheet(); toast('议题已创建');
+            UI.loading(false); UI.closeSheet(); toast(window.I18n.t('议题已创建'));
             var num = rr.data && rr.data.number;
             try { window.Router.go('/' + full + '/issues/' + (num || '')); } catch (e) {
      }
@@ -473,7 +473,7 @@
         '</div>';
       UI.sheet({
         title: t('子议题与依赖'), body: body,
-        foot: UI.sheetFoot({ cancel: '关闭' }),
+        foot: UI.sheetFoot({ cancel: window.I18n.t('关闭') }),
         onMount: function () {
           root.querySelector('[data-no]').onclick = function () { UI.closeSheet(); };
           UI.$$('[data-goto]', root).forEach(function (b) {
@@ -488,7 +488,7 @@
           });
         }
       });
-    }).catch(function () { UI.loading(false); toast('读取关系失败'); });
+    }).catch(function () { UI.loading(false); toast(window.I18n.t('读取关系失败')); });
   }
 
   function askNum(title) {
@@ -498,12 +498,12 @@
         title: title,
         body: '<div class="field"><label>' + t('议题编号（纯数字，或 #12）') + '</label>' +
           UI.input({ id: 'ie-num', inputmode: 'numeric', placeholder: '12' }) + '</div>',
-        foot: UI.sheetFoot({ ok: '确定' }),
+        foot: UI.sheetFoot({ ok: window.I18n.t('确定') }),
         onMount: function () {
           root.querySelector('[data-no]').onclick = function () { UI.closeSheet(); resolve(null); };
           root.querySelector('[data-yes]').onclick = function () {
             var v = (root.querySelector('#ie-num').value || '').trim().replace(/^#/, '');
-            if (!/^\d+$/.test(v)) return toast('请输入纯数字编号');
+            if (!/^\d+$/.test(v)) return toast(window.I18n.t('请输入纯数字编号'));
             UI.closeSheet(); resolve(+v);
           };
         },
@@ -528,7 +528,7 @@
       if (!num) return;
       UI.loading(true);
       issueId(full, num).then(function (id) {
-        if (!id) throw new Error('未读到议题 ID');
+        if (!id) throw new Error(window.I18n.t('未读到议题 ID'));
         var p;
         if (act === 'addsub') p = req('POST', relEnd(full, n, '/sub_issues'), { sub_issue_id: id });
         else if (act === 'rmsub') p = req('DELETE', relEnd(full, n, '/sub_issues/' + id), {});
@@ -592,7 +592,7 @@
       })).then(function (k) { if (k) toggle(k, null, null); });
     }
     function toggle(content, ownId, btn) {
-      if (!login()) return toast('请先登录');
+      if (!login()) return toast(window.I18n.t('请先登录'));
       UI.loading(true);
       var p = ownId
         ? req('DELETE', base + '/' + ownId, {})
@@ -629,13 +629,13 @@
           if (k !== idx) return m;
           return a + (next ? 'x' : ' ') + b;
         });
-        if (k < idx) return toast('这条任务清单不在原文里，无法回填');
+        if (k < idx) return toast(window.I18n.t('这条任务清单不在原文里，无法回填'));
         UI.loading(true);
         var path = owner.cid
           ? '/repos/' + owner.full + '/issues/comments/' + owner.cid
           : '/repos/' + owner.full + '/issues/' + owner.n;
         req('PATCH', path, { body: out }).then(function () {
-          UI.loading(false); cb.checked = next; owner.body = out; toast('任务清单已更新');
+          UI.loading(false); cb.checked = next; owner.body = out; toast(window.I18n.t('任务清单已更新'));
         }).catch(function (er) { UI.loading(false); fail(er, t('更新任务清单')); });
       };
     });
@@ -649,7 +649,7 @@
       return req('GET', '/repos/' + full + '/contributors', { per_page: 100 });
     }).then(function (r) {
       var users = r.data || [];
-      if (!users.length) return toast('没有可提及的协作者');
+      if (!users.length) return toast(window.I18n.t('没有可提及的协作者'));
       UI.menu(t('提及协作者'), users.slice(0, 40).map(function (u) {
         return { icon: 'person', label: u.login, key: u.login };
       })).then(function (k) {
