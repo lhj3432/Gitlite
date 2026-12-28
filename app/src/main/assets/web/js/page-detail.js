@@ -77,7 +77,7 @@
       var url = el.getAttribute('data-dl');
       var name = el.getAttribute('data-n') || 'download';
       var tag = el.getAttribute('data-tag') || '';
-      if (!url) { UIi.toast('这条下载没有地址'); return true; }
+      if (!url) { UIi.toast(window.I18n.t('这条下载没有地址')); return true; }
       if (/\.apk$/i.test(name)) {
         if (installTracked(url, name, tag, name, el.getAttribute('data-repo'))) {
           UIi.toast(window.tf('开始下载 {name}', { name: name }));
@@ -85,7 +85,7 @@
         }
       }
       if (!Ni || typeof Ni.download !== 'function') {
-        UIi.toast('下载器不可用（原生桥未就绪）');
+        UIi.toast(window.I18n.t('下载器不可用（原生桥未就绪）'));
         return true;
       }
       /* 统一入口负责「下起来没有」和提示文案；category 只有发布附件才带 */
@@ -93,14 +93,14 @@
         headers: Ni.authHeaders ? Ni.authHeaders() : null,
         category: 'release'
       })) return true;
-      UIi.toast('下载器不可用，已改为在浏览器打开');
+      UIi.toast(window.I18n.t('下载器不可用，已改为在浏览器打开'));
       /* 走统一入口：应用内浏览器优先（默认），它自己会处理降级 */
       if (window.openWeb) window.openWeb(url);
       else window.open(url, '_blank');
       return true;
     } catch (e) {
       /* 出了异常也必须让用户看见，不能静默 */
-      try { UIi.toast('下载出错：' + (e && e.message ? e.message : e)); } catch (e2) { }
+      try { UIi.toast(window.I18n.t('下载出错：') + (e && e.message ? e.message : e)); } catch (e2) { }
       return true;
     }
   }
@@ -288,28 +288,28 @@
 
       var st = pr.mergeable_state || '';
       var warn = '';
-      if (st === 'dirty') warn = '<div class="fnote" style="color:var(--danger)">' + window.icon('alert', 12) + ' 该分支与目标分支存在冲突，需要先解决冲突</div>';
-      else if (st === 'blocked') warn = '<div class="fnote" style="color:var(--danger)">' + window.icon('alert', 12) + ' 被分支保护规则阻止（缺少必需的检查或评审）</div>';
-      else if (st === 'behind') warn = '<div class="fnote">' + window.icon('alert', 12) + ' 分支落后于目标分支，建议先更新</div>';
-      else if (st === 'unstable') warn = '<div class="fnote">' + window.icon('alert', 12) + ' 有检查未通过，仍可合并</div>';
-      else if (pr.mergeable === false) warn = '<div class="fnote">' + window.icon('alert', 12) + ' GitHub 正在计算合并状态，请稍后再试</div>';
+      if (st === 'dirty') warn = '<div class="fnote" style="color:var(--danger)">' + window.icon('alert', 12) + window.I18n.t(' 该分支与目标分支存在冲突，需要先解决冲突') + '</div>';
+      else if (st === 'blocked') warn = '<div class="fnote" style="color:var(--danger)">' + window.icon('alert', 12) + window.I18n.t(' 被分支保护规则阻止（缺少必需的检查或评审）') + '</div>';
+      else if (st === 'behind') warn = '<div class="fnote">' + window.icon('alert', 12) + window.I18n.t(' 分支落后于目标分支，建议先更新') + '</div>';
+      else if (st === 'unstable') warn = '<div class="fnote">' + window.icon('alert', 12) + window.I18n.t(' 有检查未通过，仍可合并') + '</div>';
+      else if (pr.mergeable === false) warn = '<div class="fnote">' + window.icon('alert', 12) + window.I18n.t(' GitHub 正在计算合并状态，请稍后再试') + '</div>';
 
       // 待提交的评审意见不能随合并一起发出，先提醒，别让人白写
       var pc = pendingCount(full, n);
-      if (pc) warn += '<div class="fnote">' + window.icon('comment', 12) + window.I18n.t(' 还有 ') + pc + ' 条评审意见未提交，合并后这些行号就失效了</div>';
+      if (pc) warn += '<div class="fnote">' + window.icon('comment', 12) + window.I18n.t(' 还有 ') + pc + window.I18n.t(' 条评审意见未提交，合并后这些行号就失效了') + '</div>';
 
       var canDel = !!(pr.head && pr.head.ref) && pr.head.repo && pr.base.repo &&
         pr.head.repo.full_name === pr.base.repo.full_name && pr.head.ref !== (pr.base.repo.default_branch || '');
       var body = warn +
-        '<div class="field"><label>合并方式</label>' +
+        '<div class="field"><label>' + window.I18n.t('合并方式') + '</label>' +
         UI.seg('mseg', [
           { key: 'merge', label: window.I18n.t('创建合并提交') }, { key: 'squash', label: window.I18n.t('压缩合并') }, { key: 'rebase', label: window.I18n.t('变基合并') }], 'squash') +
-        '</div><div class="field"><label>提交标题</label>' + UI.input({ id: 'mt', value: pr.title }) + '</div>' +
-        '<div class="field"><label>提交描述</label><textarea class="textarea" id="mm" style="min-height:80px"></textarea></div>' +
+        '</div><div class="field"><label>' + window.I18n.t('提交标题') + '</label>' + UI.input({ id: 'mt', value: pr.title }) + '</div>' +
+        '<div class="field"><label>' + window.I18n.t('提交描述') + '</label><textarea class="textarea" id="mm" style="min-height:80px"></textarea></div>' +
         (canDel ? '<div class="field"><label class="rowflex" style="gap:8px;align-items:center">' +
           '<input type="checkbox" id="mdel" checked style="width:18px;height:18px">' +
-          '<span>合并后删除分支 <span class="mono">' + U.esc(pr.head.ref) + '</span></span></label></div>' : '') +
-        '<div class="muted tiny">合并后该拉取请求会自动关闭。</div>';
+          '<span>' + window.I18n.t('合并后删除分支 ') + '<span class="mono">' + U.esc(pr.head.ref) + '</span></span></label></div>' : '') +
+        '<div class="muted tiny">' + window.I18n.t('合并后该拉取请求会自动关闭。') + '</div>';
       var root = document.getElementById('sheet-root');
       UI.sheet({
         title: window.I18n.t('合并拉取请求'), body: body,
@@ -325,7 +325,7 @@
           });
           root.querySelector('[data-yes]').onclick = function () {
             if (st === 'dirty' || st === 'blocked') {
-              return UI.confirm(window.I18n.t('仍要继续？'), window.I18n.t('当前状态为「') + mergeableText(st) + '」，GitHub 很可能拒绝这次合并。是否仍要尝试？', window.I18n.t('继续'), true)
+              return UI.confirm(window.I18n.t('仍要继续？'), window.I18n.t('当前状态为「') + mergeableText(st) + window.I18n.t('」，GitHub 很可能拒绝这次合并。是否仍要尝试？'), window.I18n.t('继续'), true)
                 .then(function (ok) { if (ok) doMerge(); });
             }
             doMerge();
@@ -510,7 +510,7 @@
     var isPR = !!it.head;
     box.innerHTML = '<div id="rvsum"></div><div class="comment">' + UI.avatar(it.user && it.user.login, it.user && it.user.avatar_url, 40, false, true) +
       '<div class="bubble"><div class="bubble-head"><b>' + U.esc((it.user && it.user.login) || 'ghost') + '</b>' +
-      '<span class="muted">评论于 ' + U.timeAgo(it.created_at) + '</span>' +
+      '<span class="muted">' + window.I18n.t('评论于 ') +  + U.timeAgo(it.created_at) + '</span>' +
       (it.author_association ? '<span class="chip" style="padding:0 6px">' + assocText(it.author_association) + '</span>' : '') + '</div>' +
       '<div class="bubble-body" id="main-body"></div></div></div>' +
       '<div id="tl"><div style="padding:16px"><div class="spinner"></div></div></div>';
@@ -558,7 +558,7 @@
         s.innerHTML = h + (pc ? '<div class="fnote">' + window.icon('comment', 12) +
           window.I18n.t("有 <b>") + pc + window.I18n.t("</b> 条行内评论待提交") +
           '　<button class="btn sm" id="rv-sub">' + window.I18n.t('提交评审') + '</button>' +
-          '　<button class="btn sm" id="rv-clr">清空</button></div>' : '');
+          '　<button class="btn sm" id="rv-clr">' + window.I18n.t('清空') + '</button></div>' : '');
         var sb = UI.$('#rv-sub', s);
         if (sb) sb.onclick = function () { reviewPR(full, n, it); };
         var cb = UI.$('#rv-clr', s);
@@ -584,9 +584,9 @@
       '<span class="muted">' + U.timeAgo(c.created_at) + '</span>' +
       (c.author_association ? '<span class="chip" style="padding:0 6px">' + assocText(c.author_association) + '</span>' : '') +
       '<span style="margin-left:auto;display:flex;align-items:center;gap:6px">' +
-      '<button class="btn sm" data-quote="' + U.esc((c.body || '').substring(0, 400)) + '">引用</button>' +
+      '<button class="btn sm" data-quote="' + U.esc((c.body || '').substring(0, 400)) + '">' + window.I18n.t('引用') + '</button>' +
       (mine ? '<button class="btn sm" data-cops="' + c.id + '" data-cbody="' +
-        U.esc(encodeURIComponent(c.body || '')) + '" aria-label="评论操作">' +
+        U.esc(encodeURIComponent(c.body || '')) + '" aria-label="' + window.I18n.t('评论操作') + '">' +
         window.icon('kebab-horizontal', 13) + '</button>' : '') +
       '</span>' +
       '</div><div class="bubble-body md"></div></div></div>';
@@ -660,10 +660,10 @@
     var root = document.getElementById('sheet-root');
     UI.sheet({
       title: window.I18n.t('编辑评论'), full: true,
-      body: '<div class="field"><label>评论内容</label>' +
+      body: '<div class="field"><label>' + window.I18n.t('评论内容') + '</label>' +
         '<textarea class="textarea" id="ce" style="min-height:180px">' + U.esc(old) + '</textarea></div>' +
-        '<div class="muted tiny">改动会留痕：GitHub 会在评论上标记已被编辑。</div>',
-      foot: UI.sheetFoot({ ok: '保存' }),
+        '<div class="muted tiny">' + window.I18n.t('改动会留痕：GitHub 会在评论上标记已被编辑。') + '</div>',
+      foot: UI.sheetFoot({ ok: window.I18n.t('保存') }),
       onMount: function () {
         root.querySelector('[data-no]').onclick = function () { UI.closeSheet(); };
         root.querySelector('[data-yes]').onclick = function () {
@@ -706,12 +706,12 @@
     var actor = e.actor && e.actor.login;
     var ico = 'dot-fill', text = '';
     switch (e.event) {
-      case 'labeled': ico = 'tag'; text = '添加了标签 <span class="label" style="' + U.labelStyle(e.label.color) + '">' + U.esc(e.label.name) + '</span>'; break;
+      case 'labeled': ico = 'tag'; text = window.I18n.t('添加了标签 ') + '<span class="label" style="' + U.labelStyle(e.label.color) + '">' + U.esc(e.label.name) + '</span>'; break;
       case 'unlabeled': ico = 'tag'; text = window.I18n.t("移除了标签 ") + U.esc(e.label.name); break;
       case 'closed': ico = 'issue-closed'; text = window.I18n.t("关闭了该议题"); break;
       case 'reopened': ico = 'issue-opened'; text = window.I18n.t('重新打开'); break;
-      case 'merged': ico = 'git-merge'; text = '合并了提交 <span class="mono">' + U.esc((e.commit_id || '').substring(0, 7)) + '</span>'; break;
-      case 'assigned': ico = 'person'; text = '指派给 <a href="#/' + U.esc(e.assignee.login) + '">' + U.esc(e.assignee.login) + '</a>'; break;
+      case 'merged': ico = 'git-merge'; text = window.I18n.t('合并了提交 ') + '<span class="mono">' + U.esc((e.commit_id || '').substring(0, 7)) + '</span>'; break;
+      case 'assigned': ico = 'person'; text = window.I18n.t('指派给 ') + '<a href="#/' + U.esc(e.assignee.login) + '">' + U.esc(e.assignee.login) + '</a>'; break;
       case 'unassigned': ico = 'person'; text = window.I18n.t("取消指派 ") + U.esc(e.assignee ? e.assignee.login : ''); break;
       case 'referenced': ico = 'cross-reference'; text = window.I18n.t("引用了该议题"); break;
       case 'cross-referenced': ico = 'cross-reference'; text = window.I18n.t("被引用"); break;
@@ -779,7 +779,7 @@
       }).join('') +
         '<button class="btn sm" data-md="attach" title="' + window.I18n.t("插入图片或视频") + '">' + window.icon('image', 14) + '</button>' +
         '<button class="btn sm" data-md="mention" title="' + window.I18n.t("@ 提及协作者") + '">@</button>' +
-        '<button class="btn sm" data-md="preview" style="margin-left:auto">预览</button></div>' +
+        '<button class="btn sm" data-md="preview" style="margin-left:auto">' + window.I18n.t('预览') + '</button></div>' +
         '<textarea class="textarea" id="cb" style="min-height:160px" placeholder="' + window.I18n.t("支持 Markdown，可使用 @ 提及他人") + '">' + U.esc(text) + '</textarea>' +
         '<div id="prev" class="card" hidden style="padding:12px;margin-top:10px"></div>',
       foot: UI.sheetFoot({ ok: window.I18n.t('提交评论') }),
@@ -909,7 +909,7 @@
     var b = UI.$('#ck', box); if (!b) return;
     var html = '';
     if (sts.length) {
-      html += '<div class="section-title">' + window.icon('check-circle-fill', 14) + ' 状态</div><div class="list">' +
+      html += '<div class="section-title">' + window.icon('check-circle-fill', 14) + ' ' + window.I18n.t('状态') + '</div><div class="list">' +
         sts.map(function (s) {
           var ok = s.state === 'success';
           return '<div class="list-row static"><span style="color:' + (ok ? 'var(--success)' : s.state === 'pending' ? 'var(--attention)' : 'var(--danger)') + '">' +
@@ -918,7 +918,7 @@
             '<span class="row-desc">' + U.esc(s.description || s.state) + '</span></span></div>';
         }).join('') + '</div>';
     }
-    html += runs.length ? '<div class="section-title">' + window.icon('workflow', 14) + ' 检查（' + runs.length + '）</div><div class="list">' +
+    html += runs.length ? '<div class="section-title">' + window.icon('workflow', 14) + ' ' + window.I18n.t('检查（') + runs.length + window.I18n.t('）') + '</div><div class="list">' +
       runs.map(function (r2) {
         var c = r2.conclusion || r2.status;
         var ok = c === 'success';
@@ -926,7 +926,7 @@
           window.icon(ok ? 'check-circle-fill' : c === 'failure' ? 'x-circle-fill' : 'dot-fill', 16) + '</span>' +
           '<span class="row-main"><span class="row-title tiny">' + U.esc(r2.name) + '</span>' +
           '<span class="row-desc">' + U.esc((r2.output && r2.output.title) || c) + '</span></span>' +
-          (r2.html_url ? '<button class="btn sm" data-web="' + U.esc(r2.html_url || '') + '">查看</button>' : '') + '</div>';
+          (r2.html_url ? '<button class="btn sm" data-web="' + U.esc(r2.html_url || '') + '">' + window.I18n.t('查看') + '</button>' : '') + '</div>';
       }).join('') + '</div>' : (html ? '' : UI.empty('check', window.I18n.t("没有检查记录"), window.I18n.t("该提交未触发任何 CI 检查")));
     b.innerHTML = html;
     UI.$$('[data-web]', b).forEach(function (x) {
@@ -951,7 +951,7 @@
         b.innerHTML =
           (reviewable ? '<div class="fnote">' + window.icon('comment', 12) +
             window.I18n.t("点任意一行可写行内评论") + (pc ? window.I18n.t("，已攒 <b>") + pc + window.I18n.t("</b> 条") : '') +
-            (pc ? '　<button class="btn sm" id="sub-rv">去提交评审</button>' : '') + '</div>' : '') +
+            (pc ? '　<button class="btn sm" id="sub-rv">' + window.I18n.t('去提交评审') + '</button>' : '') + '</div>' : '') +
           (truncated ? '<div class="fnote">' + window.I18n.t("改动文件过多，仅显示前 3000 个") + '</div>' : '') +
           (files.length ? files.map(function (f) { return diffFile(f, { reviewable: reviewable }); }).join('')
             : UI.empty('file-diff', window.I18n.t("没有文件改动"), ''));
@@ -1024,7 +1024,7 @@
       '<span class="mono" style="flex:1">' + U.esc(f.filename) + '</span>' +
       (mine ? '<span class="chip">' + window.icon('comment', 11) + mine + '</span>' : '') +
       '<span class="diff-stat"><span class="diff-add">+' + f.additions + '</span> <span class="diff-del">-' + f.deletions + '</span></span></div>' +
-      (lines ? '<div class="diff-body">' + lines + '</div>' : '<div class="muted tiny" style="padding:10px">二进制文件或内容过大</div>') + '</div>';
+      (lines ? '<div class="diff-body">' + lines + '</div>' : '<div class="muted tiny" style="padding:10px">' + window.I18n.t('二进制文件或内容过大') + '</div>') + '</div>';
   }
 
   /* =================== 评审：待提交的行内评论 ===================
@@ -1060,9 +1060,9 @@
       body: '<div class="mono tiny" style="padding:6px 8px;background:var(--diff-hunk-bg);border-radius:6px;white-space:pre-wrap;word-break:break-all">' +
         U.esc(text) + '</div>' +
         '<div class="field"><textarea class="textarea" id="ic" style="min-height:110px" placeholder="' + window.I18n.t("写下你的意见") + '">' + U.esc(old) + '</textarea></div>' +
-        '<div class="muted tiny">提交后会随本次评审一起发出（现在还不会发给对方）。</div>' +
-        (idx >= 0 ? '<button class="btn danger" id="icdel" style="margin-top:8px">删除这条评论</button>' : ''),
-      foot: UI.sheetFoot({ ok: '加入评审' }),
+        '<div class="muted tiny">' + window.I18n.t('提交后会随本次评审一起发出（现在还不会发给对方）。') + '</div>' +
+        (idx >= 0 ? '<button class="btn danger" id="icdel" style="margin-top:8px">' + window.I18n.t('删除这条评论') + '</button>' : ''),
+      foot: UI.sheetFoot({ ok: window.I18n.t('加入评审') }),
       onMount: function () {
         var ta = root.querySelector('#ic');
         setTimeout(function () { ta.focus(); }, 150);
@@ -1095,7 +1095,7 @@
         var arr = [];
         for (var k in last) arr.push(last[k]);
         arr.sort(function (a, b) { return Date.parse(a.submitted_at || 0) - Date.parse(b.submitted_at || 0); });
-        return '<div class="card"><div class="section-title">' + window.icon('eye', 14) + ' 评审</div><div class="list">' +
+        return '<div class="card"><div class="section-title">' + window.icon('eye', 14) + ' ' + window.I18n.t('评审') + '</div><div class="list">' +
           arr.map(function (v) {
             var st = v.state;
             var ico = st === 'APPROVED' ? 'check-circle-fill' : st === 'CHANGES_REQUESTED' ? 'x-circle-fill' : 'comment';
@@ -1117,25 +1117,25 @@
     var root = document.getElementById('sheet-root');
     var list = ensurePending(full, n);
     var ev = 'COMMENT';
-    var body = '<div class="field"><label>评审结论</label>' +
+    var body = '<div class="field"><label>' + window.I18n.t('评审结论') + '</label>' +
       UI.seg('rseg', [
         { key: 'COMMENT', label: window.I18n.t("仅评论") },
         { key: 'APPROVE', label: window.I18n.t("批准") },
         { key: 'REQUEST_CHANGES', label: window.I18n.t('请求修改') }
       ], 'COMMENT') +
-      '</div><div class="field"><label>总体说明</label><textarea class="textarea" id="rb" style="min-height:110px" placeholder="' + window.I18n.t("可选。仅评论时建议填写具体意见") + '"></textarea></div>' +
-      (list.length ? '<div class="card"><div class="section-title">' + window.icon('comment', 14) + ' 随本次评审提交的 ' + list.length + ' 条行内评论</div>' +
+      '</div><div class="field"><label>' + window.I18n.t('总体说明') + '</label><textarea class="textarea" id="rb" style="min-height:110px" placeholder="' + window.I18n.t("可选。仅评论时建议填写具体意见") + '"></textarea></div>' +
+      (list.length ? '<div class="card"><div class="section-title">' + window.icon('comment', 14) + ' ' + window.I18n.t('随本次评审提交的 ') + list.length + window.I18n.t(' 条行内评论') + '</div>' +
         '<div class="list">' + list.map(function (c, i) {
           return '<div class="list-row static"><span class="row-main"><span class="row-title mono tiny">' +
             U.esc(c.path) + ':' + c.line + ' (' + (c.side === 'LEFT' ? window.I18n.t("旧") : window.I18n.t("新")) + ')</span>' +
             '<span class="row-desc">' + U.esc(String(c.body).substring(0, 100)) + '</span></span>' +
-            '<button class="btn sm" data-rm="' + i + '">移除</button></div>';
-        }).join('') + '</div></div>' : '<div class="muted tiny">没有行内评论。可在「文件改动」里点任意一行添加。</div>') +
+            '<button class="btn sm" data-rm="' + i + '">' + window.I18n.t('移除') + '</button></div>';
+        }).join('') + '</div></div>' : '<div class="muted tiny">' + window.I18n.t('没有行内评论。可在「文件改动」里点任意一行添加。') + '</div>') +
       '<div class="muted tiny" style="margin-top:8px">' +
       (ev === 'COMMENT' ? window.I18n.t("仅评论不会改变该 PR 的评审状态。") : '') + '</div>';
     UI.sheet({
       title: window.I18n.t("评审拉取请求"), body: body,
-      foot: UI.sheetFoot({ ok: '提交评审' }),
+      foot: UI.sheetFoot({ ok: window.I18n.t('提交评审') }),
       onMount: function () {
         UI.$$('#rseg button', root).forEach(function (b) {
           b.onclick = function () {
@@ -1210,7 +1210,7 @@
           '<div id="cbody"></div>';
         var b = UI.$('#cbody', host);
         if (c.files && c.files.length) {
-          b.innerHTML = '<div class="section-title">变更文件</div>' + c.files.map(diffFile).join('');
+          b.innerHTML = '<div class="section-title">' + window.I18n.t('变更文件') + '</div>' + c.files.map(diffFile).join('');
         } else b.innerHTML = UI.empty('file', window.I18n.t("没有文件变更"), '');
 
         /* 提交状态（旧式 statuses + check-runs）：插在变更文件**之前** ——
@@ -1275,7 +1275,7 @@
           '<span class="chip mono">' + window.icon('tag', 12) + U.esc(rel.tag_name) + '</span>' +
           (rel.prerelease ? '<span class="chip">' + window.I18n.t('预览版') + '</span>' : '') + '</div></div>' +
           '<div class="card"><div class="md" style="padding:14px" id="rbody"></div></div>' +
-          (rel.assets && rel.assets.length ? '<div class="section-title">' + window.icon('package', 14) + ' 附件（' + rel.assets.length + '）</div><div class="list">' +
+          (rel.assets && rel.assets.length ? '<div class="section-title">' + window.icon('package', 14) + ' ' + window.I18n.t('附件（') + rel.assets.length + window.I18n.t('）') + '</div><div class="list">' +
             rel.assets.map(function (a) {
               /* data-repo：来源钉死在这一行上，点它就只会绑这个仓库
                  data-tag：安装包记来源时要用；处理函数由 document 上的
@@ -1283,7 +1283,7 @@
               return '<button type="button" class="list-row" data-dl="' + U.esc(a.browser_download_url) + '" data-n="' + U.esc(a.name) + '" data-tag="' + U.esc(rel.tag_name || '') + '" data-repo="' + U.esc(full) + '">' +
                 window.icon('package', 16) +
                 '<span class="row-main"><span class="row-title mono tiny">' + U.esc(a.name) + '</span>' +
-                '<span class="row-desc">' + U.bytes(a.size) + ' · 下载 ' + U.num(a.download_count) + ' 次</span></span></button>';
+                '<span class="row-desc">' + U.bytes(a.size) + ' · ' + window.I18n.t('下载') + ' ' + U.num(a.download_count) + ' ' + window.I18n.t('次') + '</span></span></button>';
             }).join('') + '</div>' : '') +
           /*
             源码包一行。
@@ -1381,8 +1381,8 @@
           (isLive(run) ? '<div class="hint" id="live-hint">' + window.I18n.t('运行中，状态自动更新') + '</div>' : '') +
           '</div>' +
           '<div class="rowflex mt8" style="gap:6px">' +
-          '<button class="btn sm primary" data-runlogs="1">' + window.icon('terminal', 13) + ' 查看完整日志</button>' +
-          '<button class="btn sm" data-runweb="' + U.esc(run.html_url || '') + '">' + window.icon('link-external', 13) + ' 网页</button>' +
+          '<button class="btn sm primary" data-runlogs="1">' + window.icon('terminal', 13) + ' ' + window.I18n.t('查看完整日志') + '</button>' +
+          '<button class="btn sm" data-runweb="' + U.esc(run.html_url || '') + '">' + window.icon('link-external', 13) + ' ' + window.I18n.t('网页') + '</button>' +
           '</div>';
       }
 
@@ -1413,10 +1413,10 @@
             '<span class="muted tiny">' + window.I18n.t('点步骤展开日志') + '</span></div>' +
             steps.map(function (s2, si) { return stepHtml(j, s2, si); }).join('') + '</div>' : '') +
           '<div class="rowflex mt8" style="gap:6px">' +
-          '<button class="btn sm" data-log="' + U.esc(j.id) + '">' + window.icon('terminal', 13) + ' 查看日志</button>' +
-          '<button class="btn sm" data-rsall="' + U.esc(j.id) + '">' + window.icon('unfold', 13) + ' 展开步骤日志</button>' +
-          (s === 'failure' || s === 'in_progress' ? '<button class="btn sm" data-rerun="' + j.id + '">重新运行</button>' : '') +
-          '<button class="btn sm" data-web="' + U.esc(j.html_url || cur.run.html_url) + '">' + window.icon('link-external', 13) + ' 网页</button>' +
+          '<button class="btn sm" data-log="' + U.esc(j.id) + '">' + window.icon('terminal', 13) + ' ' + window.I18n.t('查看日志') + '</button>' +
+          '<button class="btn sm" data-rsall="' + U.esc(j.id) + '">' + window.icon('unfold', 13) + ' ' + window.I18n.t('展开步骤日志') + '</button>' +
+          (s === 'failure' || s === 'in_progress' ? '<button class="btn sm" data-rerun="' + j.id + '">' + window.I18n.t('重新运行') + '</button>' : '') +
+          '<button class="btn sm" data-web="' + U.esc(j.html_url || cur.run.html_url) + '">' + window.icon('link-external', 13) + ' ' + window.I18n.t('网页') + '</button>' +
           '</div>' +
           '<div class="rs-allbox" data-rsallbox="' + U.esc(j.id) + '" style="display:none"></div>' +
           '</div>';
@@ -1424,7 +1424,7 @@
 
       function jobsHtml() {
         if (!cur.jobs.length) return UI.empty('workflow', window.I18n.t("暂无作业"), '');
-        return '<div class="section-title">' + window.icon('workflow', 14) + ' 作业</div>' +
+        return '<div class="section-title">' + window.icon('workflow', 14) + ' ' + window.I18n.t('作业') + '</div>' +
           '<div class="list" id="joblist">' + cur.jobs.map(jobHtml).join('') + '</div>';
       }
 
@@ -1445,7 +1445,7 @@
         var u = 'https://api.github.com/repos/' + full + '/actions/jobs/'
           + encodeURIComponent(jid) + '/logs';
         var fail = function (e) {
-          c.err = (e && e.message) || '读取日志失败'; c.loading = false;
+          c.err = (e && e.message) || window.I18n.t('读取日志失败'); c.loading = false;
           c.wait.forEach(function (fn) { fn(null, c.err); }); c.wait = [];
         };
         try {
@@ -1454,7 +1454,7 @@
             ((d && d.files) || []).forEach(function (f) {
               gs = gs.concat(lgParseGroups(f.text || ''));
             });
-            if (!gs.length) { fail(new Error('日志是空的（可能已过期或被清理）')); return; }
+            if (!gs.length) { fail(new Error(window.I18n.t('日志是空的（可能已过期或被清理）'))); return; }
             c.groups = gs; c.loading = false;
             c.wait.forEach(function (fn) { fn(gs, null); }); c.wait = [];
           }).catch(fail);
@@ -1543,7 +1543,7 @@
             rsLoad(jid, function (gs, err) {
               if (err) {
                 body.innerHTML = '<div class="lg2-empty">' + U.esc(err) +
-                  '　<button class="btn sm" data-rsretry="' + key + '">重试</button></div>';
+                  '　<button class="btn sm" data-rsretry="' + key + '">' + window.I18n.t('重试') + '</button></div>';
                 var rt = UI.$('[data-rsretry="' + key + '"]', body);
                 if (rt) rt.onclick = function () { b.onclick(); };
                 return;
@@ -1560,11 +1560,11 @@
             if (!box) return;
             if (box.style.display !== 'none') {
               box.style.display = 'none';
-              b.innerHTML = window.icon('unfold', 13) + ' 展开步骤日志';
+              b.innerHTML = window.icon('unfold', 13) + ' ' + window.I18n.t('展开步骤日志');
               return;
             }
             box.style.display = 'block';
-            b.innerHTML = window.icon('fold', 13) + ' 收起步骤日志';
+            b.innerHTML = window.icon('fold', 13) + ' ' + window.I18n.t('收起步骤日志');
             box.innerHTML = '<div class="rs-cap" style="margin-top:8px">' +
               window.I18n.t('完整日志（按组折叠，默认全部展开）') + '</div>' +
               '<div class="lg2-empty">' + window.I18n.t('正在读取日志…') + '</div>';
@@ -1905,7 +1905,7 @@
       var line = lgStripTs(raw[i]);
       var g = /^\s*##\s*\[group\]\s*(.*)$/i.exec(line);
       if (g) {
-        cur = { name: (g[1] || '').trim() || '日志', no: no,
+        cur = { name: (g[1] || '').trim() || window.I18n.t('日志'), no: no,
                 lines: [], auto: false, open: true };
         out.push(cur);
         continue;
@@ -1918,7 +1918,7 @@
           last.lines.push({ no: no, text: line });
           continue;
         }
-        cur = { name: '开始', no: no, lines: [{ no: no, text: line }],
+        cur = { name: window.I18n.t('开始'), no: no, lines: [{ no: no, text: line }],
                 auto: true, __tail: true, open: true };
         out.push(cur);
         continue;
@@ -2280,17 +2280,17 @@
         function attempt(u) { return window.Native.fetchRunLogs(u); }
 
         function fromJobs() {
-          if (!runId) return Promise.reject(new Error('拿不到运行 ID'));
+          if (!runId) return Promise.reject(new Error(window.I18n.t('拿不到运行 ID')));
           return window.API.get('/repos/' + full + '/actions/runs/'
             + encodeURIComponent(runId) + '/jobs', { per_page: 100 }).then(function (r) {
             var jobs = (r.data && r.data.jobs) || [];
-            if (!jobs.length) throw new Error('这次运行没有作业');
+            if (!jobs.length) throw new Error(window.I18n.t('这次运行没有作业'));
             return Promise.all(jobs.map(function (j) {
               return attempt(BASE + 'jobs/' + j.id + '/logs').then(function (d) {
                 var fs = (d && d.files) || [];
                 return fs.map(function (f, i) {
                   return {
-                    name: j.name + (fs.length > 1 ? ' / ' + (f.name || ('步骤' + (i + 1))) : ''),
+                    name: j.name + (fs.length > 1 ? ' / ' + (f.name || (window.I18n.t('步骤') + (i + 1))) : ''),
                     text: f.text || '', meta: j
                   };
                 });
@@ -2298,7 +2298,7 @@
             })).then(function (groups2) {
               var files = [];
               groups2.forEach(function (g) { files = files.concat(g); });
-              if (!files.length) throw new Error('作业日志也全都取不到');
+              if (!files.length) throw new Error(window.I18n.t('作业日志也全都取不到'));
               return { files: files, truncated: false };
             });
           });
@@ -2308,22 +2308,22 @@
           var alt = kind === 'run' ? fromJobs()
             : (kind === 'job' && runId
               ? attempt(BASE + 'runs/' + encodeURIComponent(runId) + '/logs')
-              : Promise.reject(new Error('没有可用的备用日志地址')));
+              : Promise.reject(new Error(window.I18n.t('没有可用的备用日志地址'))));
           return alt.catch(function (e2) {
-            throw new Error((firstErr && firstErr.message ? firstErr.message : '读取日志失败')
-              + '；已自动改从' + (kind === 'run' ? '作业日志' : '整包日志')
-              + '重试，仍失败：' + (e2 && e2.message ? e2.message : '未知原因'));
+            throw new Error((firstErr && firstErr.message ? firstErr.message : window.I18n.t('读取日志失败'))
+              + ' ' + window.I18n.t('；已自动改从') + (kind === 'run' ? window.I18n.t('作业日志') : window.I18n.t('整包日志'))
+              + window.I18n.t(' 重试，仍失败：') + (e2 && e2.message ? e2.message : window.I18n.t('未知原因')));
           });
         }
 
         function showError(e) {
           out.innerHTML = UI.empty({
             icon: 'alert',
-            title: (e && e.message) ? e.message : '读取日志失败',
-            desc: '日志是 GitHub 给的临时签名链接（约 1 分钟过期），部分网络会拦它；' +
-              '日志也只在 GitHub 上保留一段时间。可点「刷新」重试，或去网页版看。',
-            actions: '<button class="btn mt8" id="lg2-retry">' + window.icon('sync', 13) + ' 重试</button>' +
-              (webUrl ? '<button class="btn mt8" id="lg2-web">在浏览器查看</button>' : '')
+            title: (e && e.message) ? e.message : window.I18n.t('读取日志失败'),
+            desc: window.I18n.t('日志是 GitHub 给的临时签名链接（约 1 分钟过期），部分网络会拦它；') +
+              window.I18n.t('日志也只在 GitHub 上保留一段时间。可点「刷新」重试，或去网页版看。'),
+            actions: '<button class="btn mt8" id="lg2-retry">' + window.icon('sync', 13) + ' ' + window.I18n.t('重试') + '</button>' +
+              (webUrl ? '<button class="btn mt8" id="lg2-web">' + window.I18n.t('在浏览器查看') + '</button>' : '')
           });
           var rt = UI.$('#lg2-retry', out);
           if (rt) rt.onclick = function () { load(); };
@@ -2412,13 +2412,13 @@
           '<span style="color:' + (expired ? 'var(--fg-subtle)' : 'var(--accent)') + '">' +
           window.icon('package', 16) + '</span>' +
           '<span class="row-main"><span class="row-title mono tiny">' + U.esc(name) + '</span>' +
-          '<span class="row-desc">' + U.esc(size) + (expired ? ' · 已过期' : '') + '</span></span>' +
+          '<span class="row-desc">' + U.esc(size) + (expired ? ' · ' + window.I18n.t('已过期') : '') + '</span></span>' +
           (expired ? '' : '<span class="row-acts">' +
             '<span class="row-act" data-art="' + U.esc(a.archive_download_url || '') + '"' +
-            ' data-n="' + U.esc(name) + '" data-mode="install" title="解压并安装 APK">' +
+            ' data-n="' + U.esc(name) + '" data-mode="install" title="' + window.I18n.t('解压并安装 APK') + '">' +
             window.icon('device-desktop', 16) + '</span>' +
             '<span class="row-act" data-art="' + U.esc(a.archive_download_url || '') + '"' +
-            ' data-n="' + U.esc(name) + '" data-mode="zip" title="下载 ZIP">' +
+            ' data-n="' + U.esc(name) + '" data-mode="zip" title="' + window.I18n.t('下载 ZIP') + '">' +
             window.icon('download', 16) + '</span></span>') + '</button>';
       }).join('') + '</div>' +
       '<div class="set-note" style="padding:8px 12px">' +
