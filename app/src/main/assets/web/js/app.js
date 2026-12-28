@@ -2625,15 +2625,9 @@
       if (e.target.tagName === 'IMG' && e.target.closest('.md')) return;
       e.preventDefault();
       var href = a.getAttribute('href') || '';
-      if (/^https?:/i.test(href)) {
-        /* 网页链接交给系统浏览器 / 用户默认的浏览器 App */
-        var n = window.NativeBridge || {};
-        if (n.openLink) n.openLink(href, '');
-        else if (n.openExternal) n.openExternal(href);
-        else window.open(href, '_blank');
-      } else if (/^(mailto:|tel:)/i.test(href)) {
-        if (window.NativeBridge && NativeBridge.openExternal) NativeBridge.openExternal(href);
-      }
+      /* 走全应用唯一的外链入口（openWeb → Native.openInApp），这样这里也
+         自动带上「打开外部链接？」的确认，不必各写一份。mailto: / tel: 同理。 */
+      if (/^(https?:|mailto:|tel:)/i.test(href)) window.openWeb(href);
     }, true);
 
     // 原生侧触发的刷新/返回

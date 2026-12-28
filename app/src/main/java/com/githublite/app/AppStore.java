@@ -149,6 +149,31 @@ final class AppStore {
         sweepTmp1(app.getFilesDir());
     }
 
+    /**
+     * 删掉「内置浏览器」时代留下的孤儿背景图。
+     *
+     * 1.3.87 之前，换背景图时会通过 setBackdrop 把同一张图再写一份到
+     * {@code A/backdrop.jpg}，那份只给内置浏览器页面当底图用 —— 现在浏览器
+     * 整个删了，没有任何代码读它，纯占地方（几百 KB 到几 MB）。
+     * 图源本身在前端（IndexedDB），删了不影响用户当前的背景图。
+     * 只删这一个确切文件名，不扫目录、不误伤别的文件。
+     */
+    static void dropOrphanBackdrop(Context ctx) {
+        Context app = ctx.getApplicationContext();
+        String[] names = {"backdrop.jpg", "backdrop.jpg.tmp"};
+        File[] dirs = {dirA(app), app.getFilesDir()};
+        for (File d : dirs) {
+            if (d == null) continue;
+            for (String n : names) {
+                try {
+                    File f = new File(d, n);
+                    if (f.isFile()) //noinspection ResultOfMethodCallIgnored
+                        f.delete();
+                } catch (Throwable ignored) { }
+            }
+        }
+    }
+
     private static void sweepTmp1(File dir) {
         File[] kids = dir == null ? null : dir.listFiles();
         if (kids == null) return;

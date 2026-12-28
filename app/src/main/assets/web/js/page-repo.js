@@ -178,10 +178,7 @@
           /* href 也过一遍 esc：& 在属性里该是 &amp;，原「关于」卡这里漏了 */
           return '<a class="chip" href="' + U.esc('#/search?q=' + encodeURIComponent('topic:' + t) + '&type=repositories') + '">' + U.esc(t) + '</a>';
         }).join('') + '</div>' : '') +
-      (activeTab === 'code' && repo.homepage ?
-        '<div class="about-link">' + window.icon('link', 15) +
-        '<a href="' + U.esc(repo.homepage) + '" target="_blank" rel="noopener">' +
-        U.esc(String(repo.homepage).replace(/^https?:\/\//, '')) + '</a></div>' : '') +
+      (activeTab === 'code' && repo.homepage ? homepageLine(repo.homepage) : '') +
       '<div class="repo-stats">' +
       '<span data-act="stargazers">' + window.icon('star', 14) + U.num(repo.stargazers_count) + ' star</span>' +
       '<span data-act="forks">' + window.icon('repo-forked', 14) + U.num(repo.forks_count) + ' fork</span>' +
@@ -496,6 +493,29 @@
       if (k === cur) return;          // 点的就是当前状态，不发多余请求
       applyWatch(repo, host, k);
     });
+  }
+
+  /**
+   * 顶部信息区那一行「网站」链接。
+   *
+   * 指向站内就**留在应用里**：不少仓库把 homepage 填成自己的 GitHub Pages 之外的
+   * 另一个仓库页 / 某个 issue / 某个文件，按链出去再让用户自己找回来很别扭。
+   * 判定只做一层：`GhLink.parse` 能给出内部路由的（仓库、文件、目录、issue、PR、
+   * 用户、gist…），就渲染成 `#/...` 让路由接管；给不出（App 没有那一页，或是
+   * 外站）才保留 `target="_blank"` 交给系统，顺带享受统一的确认弹窗。
+   */
+  function homepageLine(home) {
+    var url = String(home);
+    var r = null;
+    try { r = window.GhLink && window.GhLink.parse(url); } catch (e) { }
+    var inApp = !!(r && r.kind === 'route' && r.path);
+    return '<div class="about-link">' + window.icon('link', 15) +
+      (inApp
+        ? '<a href="#' + U.esc(r.path) + '" title="' + U.esc(url) + '">' +
+          U.esc(url.replace(/^https?:\/\//, '')) + '</a>'
+        : '<a href="' + U.esc(url) + '" target="_blank" rel="noopener" title="' + U.esc(url) + '">' +
+          U.esc(url.replace(/^https?:\/\//, '')) + '</a>') +
+      '</div>';
   }
 
   function openSubscriptionPage(repo) {

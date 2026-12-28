@@ -115,6 +115,9 @@ public class MainActivity extends Activity {
         /* .tmp 是「写一半」的残骸（设置文件、背景图都会先写 .tmp 再改名），
            它们落在 A 和 filesDir 根上，清缓存扫不到，启动时一并清掉 */
         try { AppStore.sweepTmp(this); } catch (Throwable ignored) { }
+        /* 内置浏览器删掉后，它专用的那份背景图副本（A/backdrop.jpg）成了孤儿：
+           没有代码读它，却一直占着几 MB，启动时清一次 */
+        try { AppStore.dropOrphanBackdrop(this); } catch (Throwable ignored) { }
 
         /* 过了卡点再预热 DNS。
          *

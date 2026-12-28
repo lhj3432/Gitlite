@@ -164,15 +164,29 @@
      * 名字保留 openInApp：全应用几十处调用点都写着它，改名只会让漏改的地方
      * 静默失效。原生那边 openInApp 现在也只是转手给 openExternal。
      */
-    openInApp: function (url, title) {
+    openInApp: function (url, title, opt) {
       if (!url) return;
-      if (window.NativeBridge && typeof window.NativeBridge.openLink === 'function') {
-        try { window.NativeBridge.openLink(url, title || ''); return; } catch (e) {}
-      }
-      if (window.NativeBridge && typeof window.NativeBridge.openExternal === 'function') {
-        try { window.NativeBridge.openExternal(url); return; } catch (e) {}
-      }
-      window.open(url, '_blank');
+      var go = function () {
+        if (window.NativeBridge && typeof window.NativeBridge.openLink === 'function') {
+          try { window.NativeBridge.openLink(url, title || ''); return; } catch (e) {}
+        }
+        if (window.NativeBridge && typeof window.NativeBridge.openExternal === 'function') {
+          try { window.NativeBridge.openExternal(url); return; } catch (e) {}
+        }
+        window.open(url, '_blank');
+      };
+      /* 交出去之前先问一句：一跳出去就是别的 App / 别的浏览器，在正文里
+         手滑点中链接很容易回不来原来的位置。opt.confirm === false 可跳过 ——
+         有些地方点之前已经有一屏自己的说明（令牌创建引导），再问一遍就是
+         连问两次。 */
+      if (opt && opt.confirm === false) return go();
+      var shown = String(url).replace(/^https?:\/\//i, '');
+      if (shown.length > 64) shown = shown.slice(0, 62) + '…';
+      window.UI.confirm(
+        window.I18n.t('打开外部链接'),
+        window.I18n.t('将在系统浏览器中打开：') + shown,
+        window.I18n.t('打开')
+      ).then(function (ok) { if (ok) go(); });
     },
 
     /* ---------------- 文件能力（上传用） ---------------- */
@@ -839,11 +853,12 @@
    *
    * @param url   目标地址（http/https/mailto 都行，原生那边自己判断）
    * @param title 已不再使用（内置浏览器没了，没有标题栏可写），保留参数位兼容旧调用
+   * @param opt   { confirm:false } 跳过「打开外部链接？」确认弹窗
    */
-  window.openWeb = function (url, title) {
+  window.openWeb = function (url, title, opt) {
     if (!url) return;
     if (window.Native && typeof window.Native.openInApp === 'function') {
-      window.Native.openInApp(url, title || 'GitHub');
+      window.Native.openInApp(url, title || 'GitHub', opt);
       return;
     }
     if (window.NativeBridge && typeof window.NativeBridge.openInApp === 'function') {
@@ -1900,7 +1915,7 @@
      * 拿输出的哈希对「设置 → 关于 → 源码指纹」里显示的那串，
      * 一致就说明手上的包确实来自这份源码。
      */
-    SRC_SHA256: '0db7aa78a0de34d36f1daf5e3919b6ceb5f09df2f61afed2b281f451b4112c5f'
+    SRC_SHA256: 'de1353e98819fbf5c9cfcd7f486bc439fcedee802d08c31f14b2296214d0061a'
   };
 
   window.API = API;

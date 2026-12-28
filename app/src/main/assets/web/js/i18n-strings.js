@@ -1330,6 +1330,8 @@
     "成员": "Members",
     "我的": "Mine",
     "打开": "Open",
+    "打开外部链接": "Open external link",
+    "将在系统浏览器中打开：": "It will open in your system browser: ",
     "批准": "Approve",
     "指派": "Assignees",
     "排序": "Sort",

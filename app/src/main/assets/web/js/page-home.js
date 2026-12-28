@@ -119,7 +119,7 @@
               // GitHub 官方令牌创建页：默认带好 note 与所需 scope，减少手填
               var scopes = 'repo,workflow,read:org,gist,user,notifications';
               var url = 'https://github.com/settings/tokens/new?description=GitLite&scopes=' + encodeURIComponent(scopes);
-              window.Native.openInApp(url, window.I18n.t('创建访问令牌'));
+              window.Native.openInApp(url, window.I18n.t('创建访问令牌'), { confirm: false });
               UI.toast(window.I18n.t("创建完成后复制令牌，回到这里粘贴"));
             };
           }
@@ -141,7 +141,7 @@
             var target = 'https://github.com/settings/tokens/new?description=GitLite&scopes=' + encodeURIComponent('repo,workflow,read:org,gist,user,notifications');
             UI.$('#open').onclick = function () {
               UI.closeSheet();
-              window.Native.openInApp(target, window.I18n.t('创建访问令牌'));
+              window.Native.openInApp(target, window.I18n.t('创建访问令牌'), { confirm: false });
             };
           }
         });
