@@ -161,7 +161,7 @@
       '<a class="owner" href="#/' + U.esc(parts[0]) + '">' + U.esc(parts[0]) + '</a>' +
       '<span class="slash">/</span><span class="name">' + U.esc(parts[1]) + '</span>' +
       (repo.private ? '<span class="chip" style="padding:0 6px">' + window.I18n.t('私有') + '</span>' : '') +
-      (repo.archived ? '<span class="chip" style="padding:0 6px">已归档</span>' : '') + '</div>' +
+      (repo.archived ? '<span class="chip" style="padding:0 6px">' + window.I18n.t('已归档') + '</span>' : '') + '</div>' +
       (up ? '<div class="repo-forkline">' + window.icon('repo-forked', 13) +
         '<span>' + window.I18n.t('fork 自') + '</span>' +
         '<a href="#/' + U.esc(up.full_name) + '">' + U.esc(up.full_name) + '</a>' +
@@ -182,7 +182,7 @@
       '<div class="repo-stats">' +
       '<span data-act="stargazers">' + window.icon('star', 14) + U.num(repo.stargazers_count) + ' star</span>' +
       '<span data-act="forks">' + window.icon('repo-forked', 14) + U.num(repo.forks_count) + ' fork</span>' +
-      '<span data-act="watchers">' + window.icon('eye', 14) + U.num(repo.subscribers_count) + ' 关注</span>' +
+      '<span data-act="watchers">' + window.icon('eye', 14) + U.num(repo.subscribers_count) + ' ' + window.I18n.t('关注') + '</span>' +
       (repo.language ? '<span><i style="width:8px;height:8px;border-radius:50%;background:' + U.langColor(repo.language) + ';display:inline-block"></i>' + U.esc(repo.language) + '</span>' : '') +
       (repo.license && repo.license.spdx_id !== 'NOASSERTION' ? '<span>' + window.icon('law', 14) + U.esc(repo.license.spdx_id) + '</span>' : '') +
       (activeTab === 'code' && repo.default_branch ? '<span>' + window.icon('git-branch', 14) + '<span class="mono">' + U.esc(repo.default_branch) + '</span></span>' : '') +
@@ -192,7 +192,7 @@
       '</div>' +
       '<div class="repo-actions">' +
       '<button class="btn" id="btn-star">' + window.icon(state.starred ? 'star-fill' : 'star', 15) + '<span id="star-txt">Star</span></button>' +
-      '<button class="btn" id="btn-watch"><span id="watch-ico">' + window.icon('eye', 15) + '</span><span id="watch-txt">关注</span></button>' +
+      '<button class="btn" id="btn-watch"><span id="watch-ico">' + window.icon('eye', 15) + '</span><span id="watch-txt">' + window.I18n.t('关注') + '</span></button>' +
       /* Fork 按钮恒定：任何情况下都只创建 Fork，不随仓库类型变形。
          同步上游的入口在 Code tab 文件列表上方的状态条（见 syncForkBannerHtml）；
      该状态条只在确实落后上游时出现，已是最新或刚同步成功会自动消失。 */
@@ -1018,7 +1018,7 @@
           html += '<div class="card"><div class="list-row static" style="flex-direction:column;align-items:stretch">' +
             '<div class="rowflex" style="justify-content:space-between;margin-bottom:8px">' +
             '<span style="font-weight:600">' + U.esc(readme.name) + '</span>' +
-            '<button class="btn sm" data-go="' + U.esc(rmUrl + (rmUrl.indexOf('?') >= 0 ? '&' : '?') + 'view=src') + '">查看源码</button></div>' +
+            '<button class="btn sm" data-go="' + U.esc(rmUrl + (rmUrl.indexOf('?') >= 0 ? '&' : '?') + 'view=src') + '">' + window.I18n.t('查看源码') + '</button></div>' +
             '<div id="readme"></div></div></div>';
         }
       }
@@ -1651,12 +1651,12 @@
    * 卡片里跟正文无关的克隆地址块是件正经工具，单独留成一张卡。 */
   function cloneCard(repo) {
     return '<div class="card about-card"><div class="clone-box" style="margin-top:0;border-top:0;padding-top:0">' +
-      '<div class="clone-head"><span class="t">克隆地址</span>' +
-      '<button class="btn sm" id="clone-copy">' + window.icon('copy', 13) + '<span id="clone-copy-t">复制</span></button></div>' +
+      '<div class="clone-head"><span class="t">' + window.I18n.t('克隆地址') + '</span>' +
+      '<button class="btn sm" id="clone-copy">' + window.icon('copy', 13) + '<span id="clone-copy-t">' + window.I18n.t('复制') + '</span></button></div>' +
       '<div class="clone-seg" id="clone-seg">' +
       '<button data-k="https" class="active">HTTPS</button>' +
       '<button data-k="ssh">SSH</button>' +
-      '<button data-k="zip">下载 ZIP</button>' +
+      '<button data-k="zip">' + window.I18n.t('下载 ZIP') + '</button>' +
       '</div>' +
       '<div class="clone-row">' +
       UI.input({ id: 'clone-input', type: 'text', autocomplete: 'off', attrs: 'readonly spellcheck="false"' }) +
@@ -1803,7 +1803,7 @@
           (x.protected ? '<span class="chip">' + window.icon('shield', 12) + '</span>' : '') +
           (name === cur ? '<span style="color:var(--accent)">' + window.icon('check', 16) + '</span>' : '') + '</button>';
       }).join('') + '</div>' +
-        (!st.done[which] ? '<button class="btn block mt8" id="refmore">加载更多</button>' : '');
+        (!st.done[which] ? '<button class="btn block mt8" id="refmore">' + window.I18n.t('加载更多') + '</button>' : '');
     }
 
     UI.sheet({
@@ -1933,8 +1933,8 @@
        一条横条上三颗同等重量的按钮，指示与开关分不出来。 */
     var bar = '<div class="file-bar" id="fbar">' +
       '<span class="fb-seg">' +
-      '<button class="fb-seg-btn sel" data-mdv="render">渲染</button>' +
-      '<button class="fb-seg-btn" data-mdv="code">源码</button>' +
+      '<button class="fb-seg-btn sel" data-mdv="render">' + window.I18n.t('渲染') + '</button>' +
+      '<button class="fb-seg-btn" data-mdv="code">' + window.I18n.t('源码') + '</button>' +
       '</span></div>';
     function setBtn(active) {
       UI.$$('button[data-mdv]', body).forEach(function (b) {
@@ -2437,14 +2437,14 @@
     var html = '<div style="padding:10px 12px 4px">' +
       UI.seg('ist', [{ key: 'open', label: window.I18n.t('待处理') }, { key: 'closed', label: window.I18n.t('已完成') }, { key: 'all', label: window.I18n.t('全部') }], ctx.query.state || 'open') +
       '</div><div class="chips">' +
-      '<span class="chip" id="f-label">' + window.icon('tag', 13) + '标签</span>' +
+      '<span class="chip" id="f-label">' + window.icon('tag', 13) + window.I18n.t('标签') + '</span>' +
       '<span class="chip' + (ctx.query.milestone ? ' active' : '') + '" id="f-ms">' + window.icon('milestone', 13) +
       (ctx.query.milestone ? U.esc(ctx.query.milestone) : window.I18n.t('里程碑')) + '</span>' +
-      '<span class="chip" id="f-assign">' + window.icon('person', 13) + '指派</span>' +
-      '<span class="chip" id="f-sort">' + window.icon('filter', 13) + '排序</span>' +
-      '<span class="chip" id="f-search">' + window.icon('search', 13) + '搜索</span>' +
-      '<span class="chip" id="f-more">' + window.icon('filter', 13) + '更多筛选</span>' +
-      (ctx.query.labels || ctx.query.assignee || ctx.query.milestone ? '<span class="chip" id="f-clear">' + window.icon('x', 13) + '清除筛选</span>' : '') +
+      '<span class="chip" id="f-assign">' + window.icon('person', 13) + window.I18n.t('指派') + '</span>' +
+      '<span class="chip" id="f-sort">' + window.icon('filter', 13) + window.I18n.t('排序') + '</span>' +
+      '<span class="chip" id="f-search">' + window.icon('search', 13) + window.I18n.t('搜索') + '</span>' +
+      '<span class="chip" id="f-more">' + window.icon('filter', 13) + window.I18n.t('更多筛选') + '</span>' +
+      (ctx.query.labels || ctx.query.assignee || ctx.query.milestone ? '<span class="chip" id="f-clear">' + window.icon('x', 13) + window.I18n.t('清除筛选') + '</span>' : '') +
       '</div>';
     return html;
   }
@@ -2552,9 +2552,9 @@
     var I = window.I18n, root = document.getElementById('sheet-root');
     var login = (window.Session && window.Session.user && window.Session.user.login) || '';
     var quick = [
-      { k: 'author:' + login, n: '我创建的' }, { k: 'mentions:' + login, n: '提及我的' },
-      { k: 'no:assignee', n: '未指派' }, { k: 'no:label', n: '无标签' },
-      { k: 'no:milestone', n: '无里程碑' }, { k: 'is:closed', n: '已关闭' }
+      { k: 'author:' + login, n: I.t('我创建的') }, { k: 'mentions:' + login, n: I.t('提及我的') },
+      { k: 'no:assignee', n: I.t('未指派') }, { k: 'no:label', n: I.t('无标签') },
+      { k: 'no:milestone', n: I.t('无里程碑') }, { k: 'is:closed', n: I.t('已关闭的') }
     ];
     UI.sheet({
       title: I.t('搜索议题'), full: true,
@@ -2564,7 +2564,7 @@
           return '<span class="chip" data-q="' + U.esc(o.k) + '">' + U.esc(o.n) + '</span>';
         }).join('') + '</div>' +
         '<div id="isres" class="list"><div class="muted tiny" style="padding:10px">' + I.t('输入关键词后点「搜索」') + '</div></div>',
-      foot: UI.sheetFoot({ cancel: '关闭', ok: '搜索' }),
+      foot: UI.sheetFoot({ cancel: I.t('关闭'), ok: I.t('搜索') }),
       onMount: function () {
         var inp = root.querySelector('#isq'), box = root.querySelector('#isres');
         function go() {
@@ -3938,7 +3938,7 @@
 
     box.innerHTML =
       (canRelease ? '<div style="padding:10px 12px">' +
-        '<button class="btn primary block" id="newrel">' + window.icon('tag', 15) + ' 创建新的发布版本</button></div>' : '') +
+        '<button class="btn primary block" id="newrel">' + window.icon('tag', 15) + ' ' + window.I18n.t('创建新的发布版本') + '</button></div>' : '') +
       '<div id="rlist">' + UI.skeleton(4) + '</div>';
 
     var nb = UI.$('#newrel', box);
@@ -5848,32 +5848,32 @@
         window.I18n.t("你不是该仓库的所有者，只能查看设置信息。</div></div>")) +
 
       /* ---- 基础信息（可编辑） ---- */
-      '<div class="set-group-title">基础信息</div>' +
+      '<div class="set-group-title">' + window.I18n.t('基础信息') + '</div>' +
       '<div class="card" style="padding:14px">' +
-      '<div class="field"><label>仓库名称</label>' +
+      '<div class="field"><label>' + window.I18n.t('仓库名称') + '</label>' +
       UI.input({ id: 's-name', value: repo.name, disabled: !canEdit }) +
-      '<div class="hint">重命名后旧地址会自动跳转到新地址。</div></div>' +
-      '<div class="field"><label>简介</label>' +
+      '<div class="hint">' + window.I18n.t('重命名后旧地址会自动跳转到新地址。') + '</div></div>' +
+      '<div class="field"><label>' + window.I18n.t('简介') + '</label>' +
       UI.input({ id: 's-desc', value: repo.description || '', placeholder: '一句话描述这个仓库',
             disabled: !canEdit }) + '</div>' +
-      '<div class="field"><label>网站</label>' +
+      '<div class="field"><label>' + window.I18n.t('网站') + '</label>' +
       UI.input({ id: 's-home', value: repo.homepage || '', placeholder: 'https://example.com',
             disabled: !canEdit }) + '</div>' +
       '<div class="field"><label>Topics</label>' +
       UI.input({ id: 's-topics', value: (repo.topics || []).join(', '),
             placeholder: '用英文逗号分隔，如 android, root, kernel', disabled: !canEdit }) +
-      '<div class="hint">最多 20 个，只能包含小写字母、数字和连字符。</div></div>' +
-      (canEdit ? '<button class="btn primary block" id="s-save">' + window.icon('check', 15) + ' 保存修改</button>' : '') +
+      '<div class="hint">' + window.I18n.t('最多 20 个，只能包含小写字母、数字和连字符。') + '</div></div>' +
+      (canEdit ? '<button class="btn primary block" id="s-save">' + window.icon('check', 15) + ' ' + window.I18n.t('保存修改') + '</button>' : '') +
       '</div>' +
 
       '<div class="section"></div>' +
 
       /* ---- 协作者与邀请 ---- */
-      '<div class="set-group-title">协作者与邀请</div>' +
+      '<div class="set-group-title">' + window.I18n.t('协作者与邀请') + '</div>' +
       '<div class="card" style="padding:14px">' +
       '<div class="rowflex" style="gap:10px;align-items:flex-start">' +
       '<span style="flex:none;margin-top:2px">' + window.icon('people', 16) + '</span>' +
-      '<span class="grow"><b>谁能动这个仓库</b>' +
+      '<span class="grow"><b>' + window.I18n.t('谁能动这个仓库') + '</b>' +
       '<div class="tiny muted" style="margin-top:4px;line-height:1.5">' +
       window.I18n.t("五个等级：Read / Triage / Write / Maintain / Admin。可以邀请人、改权限、移除，") +
       window.I18n.t("以及处理还没被接受的邀请。</div></span></div>") +
@@ -5884,7 +5884,7 @@
       '<div class="section"></div>' +
 
       /* ---- 可见性 ---- */
-      '<div class="set-group-title">可见性</div>' +
+      '<div class="set-group-title">' + window.I18n.t('可见性') + '</div>' +
       '<div class="card" style="padding:14px">' +
       '<div class="rowflex" style="gap:10px;align-items:flex-start">' +
       '<span style="flex:none;margin-top:2px">' + window.icon(repo.private ? 'lock' : 'globe', 16) + '</span>' +
@@ -5896,23 +5896,23 @@
       '</div>' +
 
       (canEdit ? '<div class="section"></div>' +
-        '<div class="set-group-title" style="color:var(--danger)">危险区域</div>' +
+        '<div class="set-group-title" style="color:var(--danger)">' + window.I18n.t('危险区域') + '</div>' +
         '<div class="card" style="padding:14px">' +
         '<div class="rowflex" style="gap:10px;align-items:flex-start;padding-bottom:12px;border-bottom:1px solid var(--border-muted)">' +
         '<span class="grow"><b>' + (repo.archived ? window.I18n.t('取消归档') : window.I18n.t('归档仓库')) + '</b>' +
         '<div class="tiny muted" style="margin-top:4px">' +
         (repo.archived ? window.I18n.t("归档后仓库为只读状态，取消后可恢复写入。") : window.I18n.t("归档后仓库变为只读，任何人都无法推送。")) + '</div></span>' +
-        '<button class="btn sm" style="flex:none" id="s-arch">' + (repo.archived ? window.I18n.t('取消归档') : '归档') + '</button></div>' +
+        '<button class="btn sm" style="flex:none" id="s-arch">' + (repo.archived ? window.I18n.t('取消归档') : window.I18n.t('归档')) + '</button></div>' +
         '<div class="rowflex" style="gap:10px;align-items:flex-start;padding-top:12px">' +
-        '<span class="grow"><b style="color:var(--danger)">删除仓库</b>' +
-        '<div class="tiny muted" style="margin-top:4px">此操作不可撤销，所有代码、议题、PR 都会被永久删除。</div></span>' +
-        '<button class="btn sm danger" style="flex:none;border-color:var(--danger)" id="s-del">删除</button></div>' +
+        '<span class="grow"><b style="color:var(--danger)">' + window.I18n.t('删除仓库') + '</b>' +
+        '<div class="tiny muted" style="margin-top:4px">' + window.I18n.t('此操作不可撤销，所有代码、议题、PR 都会被永久删除。') + '</div></span>' +
+        '<button class="btn sm danger" style="flex:none;border-color:var(--danger)" id="s-del">' + window.I18n.t('删除') + '</button></div>' +
         '</div>' : '') +
 
       '<div class="section"></div>' +
 
       /* ---- 只读信息 ---- */
-      '<div class="set-group-title">仓库信息（只读）</div>' +
+      '<div class="set-group-title">' + window.I18n.t('仓库信息（只读）') + '</div>' +
       '<div class="set-group">' +
       setInfoRow(window.I18n.t("默认分支"), repo.default_branch || '—') +
       setInfoRow(window.I18n.t('议题'), repo.has_issues ? window.I18n.t('已启用') : window.I18n.t('已关闭')) +

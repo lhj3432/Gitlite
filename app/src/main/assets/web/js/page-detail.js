@@ -313,7 +313,7 @@
       var root = document.getElementById('sheet-root');
       UI.sheet({
         title: window.I18n.t('合并拉取请求'), body: body,
-        foot: UI.sheetFoot({ ok: '确认合并' }),
+        foot: UI.sheetFoot({ ok: window.I18n.t('确认合并') }),
         onMount: function () {
           var method = 'squash';
           UI.$$('#mseg button', root).forEach(function (b) {
@@ -557,7 +557,7 @@
         var pc = pendingCount(full, n);
         s.innerHTML = h + (pc ? '<div class="fnote">' + window.icon('comment', 12) +
           window.I18n.t("有 <b>") + pc + window.I18n.t("</b> 条行内评论待提交") +
-          '　<button class="btn sm" id="rv-sub">提交评审</button>' +
+          '　<button class="btn sm" id="rv-sub">' + window.I18n.t('提交评审') + '</button>' +
           '　<button class="btn sm" id="rv-clr">清空</button></div>' : '');
         var sb = UI.$('#rv-sub', s);
         if (sb) sb.onclick = function () { reviewPR(full, n, it); };
@@ -782,7 +782,7 @@
         '<button class="btn sm" data-md="preview" style="margin-left:auto">预览</button></div>' +
         '<textarea class="textarea" id="cb" style="min-height:160px" placeholder="' + window.I18n.t("支持 Markdown，可使用 @ 提及他人") + '">' + U.esc(text) + '</textarea>' +
         '<div id="prev" class="card" hidden style="padding:12px;margin-top:10px"></div>',
-      foot: UI.sheetFoot({ ok: '提交评论' }),
+      foot: UI.sheetFoot({ ok: window.I18n.t('提交评论') }),
       onMount: function () {
         var ta = root.querySelector('#cb');
         setTimeout(function () { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); }, 150);

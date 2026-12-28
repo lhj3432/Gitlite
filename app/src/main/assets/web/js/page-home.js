@@ -1819,7 +1819,7 @@
         /* 搜索框统一走 UI.searchBox（放大镜 + 输入 + 清除），接线走 UI.onSearch。
            这段 markup 以前在搜索页、仓库列表、Star 列表、分支选择里各写一遍。 */
         UI.searchBox({ id: 'q', value: q, placeholder: window.I18n.t('搜索仓库、用户、代码…'), clearId: 'clr' }) +
-        '<button class="btn" id="go">搜索</button>' +
+        '<button class="btn" id="go">' + window.I18n.t('搜索') + '</button>' +
         '</div>' +
         /* GitHub 链接的「直接打开」提示条。
            位置放在类型页签之上而不是结果区里：它是「这一次输入的东西」
@@ -1840,9 +1840,9 @@
         (hasFilters(f) ? '<span class="chip" id="f-reset">' + window.icon('x', 13) + '清除筛选</span>' : '') +
         '</div>' +
         '<div class="fnote" id="f-sortnote"' + (effQ && f.sort ? '' : ' hidden') + '>' +
-        window.icon('arrow-up', 12) + ' 按「<span id="f-sortlabel">' + U.esc(sortLabel(type, f.sort)) + '</span>」排序</div>' +
+        window.icon('arrow-up', 12) + ' ' + window.I18n.t('按「') + '<span id="f-sortlabel">' + U.esc(sortLabel(type, f.sort)) + '</span>' + window.I18n.t('」排序') + '</div>' +
         '<div class="fnote" id="f-eqnote"' + (effQ && hasFilters(f) ? '' : ' hidden') + '>' +
-        window.icon('search', 12) + ' 实际搜索：<span class="mono" id="f-eqtext">' + U.esc(effQ) + '</span></div>' +
+        window.icon('search', 12) + ' ' + window.I18n.t('实际搜索：') + '<span class="mono" id="f-eqtext">' + U.esc(effQ) + '</span></div>' +
         '<div id="sres">' + (q ? UI.skeleton(4) : renderHistory(hist)) + '</div>';
 
       // 本次渲染的身份：结果回来时拿它对一下，页面换过就不要这份数据了
@@ -2283,7 +2283,7 @@
 
     function chipRow(id, label, items, cur) {
       return '<div class="ffield"><label>' + label + '</label><div class="chips" id="' + id + '">' +
-        '<span class="chip' + (!cur ? ' active' : '') + '" data-v="">不限</span>' +
+        '<span class="chip' + (!cur ? ' active' : '') + '" data-v="">' + window.I18n.t('不限') + '</span>' +
         items.map(function (x) {
           return '<span class="chip' + (x.key === cur ? ' active' : '') + '" data-v="' + U.esc(x.key) + '">' +
             U.esc(x.label) + '</span>';
@@ -2325,7 +2325,7 @@
       if (!el) return;
       var eq = composeQuery(text, draft);
       var cap = descMaxValue(draft);
-      el.innerHTML = '将搜索：<span class="mono">' + U.esc(eq || '（空）') + '</span>' +
+      el.innerHTML = window.I18n.t('将搜索：') + '<span class="mono">' + U.esc(eq || '（空）') + '</span>' +
         (cap >= 0
           ? '<div class="muted" style="margin-top:6px">' +
             window.I18n.t("另有本地条件：简介不超过 ") + cap + window.I18n.t(" 字符（GitHub 没有这个限定符，结果取回后再筛）") +
@@ -2498,7 +2498,7 @@
     }
     var head = '';
     if (total) {
-      head = '<div class="section-title">共 ' + U.num(total) + ' 条结果' +
+      head = '<div class="section-title">' + window.I18n.t('共 ') + U.num(total) + window.I18n.t(' 条结果') +
         (res.cut
           ? window.I18n.t("（已加载 ") + items.length + window.I18n.t(" 条，其中 ") +
             shown.length + window.I18n.t(" 条符合简介上限）")
@@ -2727,7 +2727,7 @@
     { key: 'release', label: '发行版' },
     { key: 'star', label: '星标' },
     { key: 'repo', label: '仓库' },
-    { key: 'follow', label: '关注' },
+    { key: 'follow', label: window.I18n.t('关注') },
     { key: 'suggest', label: '建议' }
   ];
 

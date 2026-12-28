@@ -175,7 +175,7 @@
         });
         var pmax = 0;
         grid.forEach(function (row) { row.forEach(function (v) { if (v > pmax) pmax = v; }); });
-        var dnames = [T('日'), T('一'), T('二'), T('三'), T('四'), T('五'), T('六')];
+        var dnames = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'].map(T);
 
         host.innerHTML =
           '<div class="card" style="padding:14px">' +
@@ -188,7 +188,7 @@
           '<div class="card" style="padding:14px;margin-top:10px">' +
           '<div class="rowflex"><b class="grow">' + T('我自己 / 所有人（每周）') + '</b></div>' +
           bars((part.all || []).map(function (v, i) { return v; }),
-            (part.all || []).map(function (v, i) { return T('第') + (i + 1) + T('周'); }), 'var(--attention)') +
+            (part.all || []).map(function (v, i) { return tf('第 {n} 周', { n: i + 1 }); }), 'var(--attention)') +
           '<div class="muted tiny">' + T('所有人合计最近 52 周：') + ((part.all || []).reduce(function (a, b) { return a + b; }, 0)) +
           ' · ' + T('其中我：') + ((part.owner || []).reduce(function (a, b) { return a + b; }, 0)) + '</div>' +
           '</div>' +

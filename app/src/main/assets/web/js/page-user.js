@@ -179,8 +179,8 @@
           '<a href="#/' + U.esc(login) + '?tab=repos"><b>' + U.num(repoCount(u)) + '</b>' + window.I18n.t('仓库') + '</a>' +
           (u.type === 'Organization'
             ? '<a href="#/' + U.esc(login) + '?tab=followers"><b>' + U.num(u.followers) + '</b>成员</a>'
-            : '<a href="#/' + U.esc(login) + '?tab=followers"><b>' + U.num(u.followers) + '</b>粉丝</a>' +
-              '<a href="#/' + U.esc(login) + '?tab=following"><b>' + U.num(u.following) + '</b>关注</a>') +
+            : '<a href="#/' + U.esc(login) + '?tab=followers"><b>' + U.num(u.followers) + '</b>' + window.I18n.t('粉丝') + '</a>' +
+              '<a href="#/' + U.esc(login) + '?tab=following"><b>' + U.num(u.following) + '</b>' + window.I18n.t('关注') + '</a>') +
           '<a href="#/' + U.esc(login) + '?tab=stars"><b id="starcount">—</b>Star</a>' +
           '<a href="#/' + U.esc(login) + '?tab=gists"><b>' + U.num(gistCount(u)) + '</b>Gist</a>' +
           '</div>' +
@@ -302,8 +302,8 @@
         var slot = UI.$('#ovrepos', box);
         if (!slot) return;
         if (!repos.length) { slot.innerHTML = ''; return; }
-        slot.innerHTML = '<div class="section-title">' + window.icon('repo', 14) + ' 最近更新的仓库' +
-          '<button class="btn sm" style="margin-left:auto" data-tab="repos">全部</button></div>' +
+        slot.innerHTML = '<div class="section-title">' + window.icon('repo', 14) + ' ' + window.I18n.t('最近更新的仓库') +
+          '<button class="btn sm" style="margin-left:auto" data-tab="repos">' + window.I18n.t('全部') + '</button></div>' +
           '<div class="list">' + repos.map(window.repoRow).join('') + '</div>';
         window.bindRepoCards(slot);
         var all = UI.$('[data-tab]', slot);
