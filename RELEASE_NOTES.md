@@ -1,3 +1,40 @@
+# GitLite v1.4.1（通知点一下就进详情：讨论 / 安全告警不再「点了没反应」）
+
+> 版本 1.4.1 / 1004001。
+
+## 一、改了什么
+
+通知行的 `data-url` 是 `subject.url`（api 地址）。议题 / PR / 提交 / 发布 / Actions
+本来能靠返回体里的 `html_url` 或 `head_sha` 找到站内页；但**讨论、安全告警**这类
+既没有站内页、详情接口又可能 404 的类型，最后只落到一句「暂不支持打开该类型」——
+表现就是点了没反应。
+
+这一版把两条兜底补上：
+
+| 场景 | 现在 |
+| --- | --- |
+| 议题 / PR / 提交 / 发布 / Actions | 与原来一致：直接进站内详情（发布按 `?tag=` 定位，Actions 按 `head_sha` 反查运行） |
+| 讨论 | 推成 `github.com/<owner>/<repo>/discussions/<n>`，走「打开外部链接」确认后交给系统浏览器 |
+| 安全告警（`vulnerability-alerts`） | 打开仓库的 `security/dependabot` |
+| check-suite / check-run | 先问一次拿 `head_sha` 再反查运行；取不到就进仓库 Actions 列表 |
+| 详情接口失败 | 不再只弹「打开失败」，先试推网页地址打开，推不出来才报错 |
+| 真拿到线程对象（`thread.subject.url`） | 新增 `openThreadSubject()` 按 subject 直接映射站内路由，不再把线程当对象去猜 |
+
+## 二、验证
+
+- 六类通知逐个点（桩桥造真实返回体）：议题 → `#/o/r/issues/12`、PR → `#/o/r/pull/7`、
+  提交 → `#/o/r/commit/…`、发布 → `#/o/r/releases?tag=v9.9.9`、CheckSuite → `#/o/r/actions/777`、
+  讨论 → 外链确认面板，确认后打开 `https://github.com/o/r/discussions/3`；
+- `ui11.js` 八页冒烟 `ERR: []`；`qa-i18n.js` / `qa-langswitch.js` 剩余 0；
+- 双锁 1.4.1 / 1004001；`SRC_SHA256 = bd21a90b…891229`；
+- 包 963 677 字节，SHA-256 `5e26168a…136dc3`；前端 32 文件 0 问题；证书一致；存储体检 0 违规。
+
+## 三、未推送
+
+远端 `main` 仍是 1.4.0（`5ba974a`）。
+
+---
+
 # GitLite v1.4.0（里程碑版本：全站中英双语 + 外链交给系统，README 同步重写）
 
 > 版本 1.4.0 / 1004000。这一版没有新功能，是把 1.3.89–1.3.94 六版的界面双语工程

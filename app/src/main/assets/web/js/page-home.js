@@ -1371,20 +1371,88 @@
     UI.loading(true);
     window.API.get(url.replace('https://api.github.com', '')).then(function (r) {
       UI.loading(false);
-      openSubject(type, r.data || {}, url, full);
       markRead();
+      /* 拿回来的是「线程」（thread），真正的对象在 thread.subject.url 里。
+         以前直接把 thread 交给 openSubject —— 线程没有 html_url，
+         三个正则全不命中，最后落到「暂不支持打开该类型」，看起来就是点了没反应。 */
+      var d = r.data || {};
+      if (openThreadSubject(d.subject || {}, type, (d.repository && d.repository.full_name) || full)) return;
+      openSubject(type, d, url, full);
     }).catch(function (e) {
       UI.loading(false);
       markRead();
-      /* 取不到详情不等于点不动：Actions 至少还能进仓库的 Actions 页，
-         其他类型有得看就交给统一分流，实在没线索才报错。 */
+      /* 取不到详情不等于点不动：Actions 进仓库的 Actions 页；
+         其余类型推得出网页地址就交给系统浏览器（讨论、安全告警这类站内本来没页面）。 */
       if (isActionsType(type) && full) {
         UI.toast(window.I18n.t('读取运行详情失败，已打开 Actions 列表'));
         window.Router.go('/' + full + '/actions');
         return;
       }
+      var w = webUrlOfSubject(url, full, type);
+      if (w) { window.openWeb(w); return; }
       UI.toast(window.I18n.t("打开失败：") + e.message);
     });
+  }
+
+  /**
+   * 按 thread.subject.url 直接进对应详情页。
+   *
+   * 通知的线程对象长这样：
+   *   { id, unread, subject: { title, type, url, latest_comment_url }, repository: { full_name } }
+   * subject.url 指向真对象：/repos/o/r/issues/12、/pulls/7、/commits/{sha}、
+   * /releases/{id}、/check-suites/{id}、/discussions/3 …
+   * 这里只做「URL → 站内路由」的映射，不发请求（发布要 tag 才多问一次）。
+   *
+   * @returns true 表示已经处理（调用方不要再走 openSubject）
+   */
+  function openThreadSubject(subj, type, full) {
+    var surl = subj && subj.url;
+    if (!surl) return false;
+    var m;
+
+    /* 议题 / PR：同一个 url 形状，靠 subject.type 区分 */
+    if ((m = surl.match(/\/repos\/([^/]+\/[^/]+)\/(?:issues|pulls)\/(\d+)/))) {
+      var isPr = type === 'PullRequest' || /\/pulls\//.test(surl);
+      window.Router.go('/' + m[1] + (isPr ? '/pull/' : '/issues/') + m[2]);
+      return true;
+    }
+    /* 提交 */
+    if ((m = surl.match(/\/repos\/([^/]+\/[^/]+)\/commits\/([0-9a-f]{7,40})/))) {
+      window.Router.go('/' + m[1] + '/commit/' + m[2]);
+      return true;
+    }
+    /* 发布：站内发布页按 ?tag= 定位，得先问一次 tag_name */
+    if ((m = surl.match(/\/repos\/([^/]+\/[^/]+)\/releases\/(\d+)/))) {
+      var repo = m[1];
+      window.API.get(surl.replace('https://api.github.com', '')).then(function (r) {
+        var tag = r.data && r.data.tag_name;
+        window.Router.go('/' + repo + '/releases' + (tag ? '?tag=' + encodeURIComponent(tag) : ''));
+      }).catch(function () {
+        window.Router.go('/' + repo + '/releases');
+      });
+      return true;
+    }
+    /* Actions：运行 id 能直接进运行详情；check-suite / check-run 的 id 不是运行 id，
+       先问一次拿 head_sha，剩下的交给 openSubject 那套「按 head_sha 反查运行」。 */
+    if ((m = surl.match(/\/repos\/([^/]+\/[^/]+)\/actions\/runs\/(\d+)/))) {
+      window.Router.go('/' + m[1] + '/actions/' + m[2]);
+      return true;
+    }
+    if ((m = surl.match(/\/repos\/([^/]+\/[^/]+)\/check-(?:suites|runs)\/(\d+)/))) {
+      var repoFull = m[1];
+      window.API.get(surl.replace('https://api.github.com', '')).then(function (r) {
+        openSubject(type, r.data || {}, surl, repoFull);
+      }).catch(function () {
+        window.Router.go('/' + repoFull + '/actions');
+      });
+      return true;
+    }
+    /* 讨论：站内没有页面，交给系统浏览器（走统一外链确认） */
+    if ((m = surl.match(/\/repos\/([^/]+\/[^/]+)\/discussions\/(\d+)/))) {
+      window.openWeb('https://github.com/' + m[1] + '/discussions/' + m[2]);
+      return true;
+    }
+    return false;
   }
 
   function isActionsType(type) {
@@ -1451,7 +1519,36 @@
       window.openWeb((hit && hit.url) || html);
       return;
     }
+    var w = webUrlOfSubject(url, full, type);
+    if (w) { window.openWeb(w); return; }
     UI.toast(window.I18n.t("暂不支持打开该类型"));
+  }
+
+  /**
+   * 通知的 subject.url 是 api 地址，推一个能看的网页地址出来。
+   *
+   * 议题 / PR / 提交 / 发布 / 讨论 的 api 与网页路径同形，直接换域名即可；
+   * 安全告警和 check-suite 没有对应网页页，给仓库里的目录页。
+   * @returns 网页地址，推不出来给空串
+   */
+  function webUrlOfSubject(apiUrl, full, type) {
+    if (!apiUrl || apiUrl.indexOf('api.github.com') < 0) return '';
+    var path = apiUrl.replace('https://api.github.com', '');
+    var m;
+    if ((m = path.match(/^\/repos\/([^/]+\/[^/]+)\/(?:vulnerability-alerts|dependabot)/))) {
+      return 'https://github.com/' + m[1] + '/security/dependabot';
+    }
+    if ((m = path.match(/^\/repos\/([^/]+\/[^/]+)\/(?:check-suites|check-runs|actions)/))) {
+      return 'https://github.com/' + m[1] + '/actions';
+    }
+    if ((m = path.match(/^\/repos\/([^/]+\/[^/]+)\/pulls\/(\d+)/))) {
+      return 'https://github.com/' + m[1] + '/pull/' + m[2];
+    }
+    if (/^\/repos\/[^/]+\/[^/]+\/(?:issues|commits|releases|discussions)/.test(path)) {
+      return 'https://github.com' + path.replace(/^\/repos/, '');
+    }
+    if (full) return 'https://github.com/' + full;
+    return '';
   }
 
   /* ================= 搜索 ================= */
