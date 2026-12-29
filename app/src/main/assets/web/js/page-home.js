@@ -1136,6 +1136,8 @@
         var meta = notifTypeMeta(type);
         return '<button class="notif' + (n.unread ? ' unread' : '') + '" data-id="' + U.esc(n.id) + '" data-url="' + U.esc(n.subject && n.subject.url || '') +
           '" data-type="' + U.esc(type) +
+          '" data-repo="' + U.esc(n.repository && n.repository.full_name || '') +
+          '" data-updated="' + U.esc(n.updated_at || '') +
           '" data-latest="' + U.esc(n.subject && n.subject.latest_comment_url || '') + '">' +
           '<span class="notif-pick" aria-hidden="true"></span>' +
           '<span class="notif-ico">' + window.icon(meta.icon, 18) + '</span>' +
@@ -1240,15 +1242,22 @@
         btn.onclick = function () {
           if (suppress) { suppress = false; return; }
           if (notifSel.on) { notifSel.ids[id] = !notifSel.ids[id]; sync(); return; }
-          openNotification(btn.getAttribute('data-url'), id, btn.getAttribute('data-type') || '', function () {
-            var row = box.querySelector('.notif[data-id="' + id + '"]');
-            if (row) row.classList.remove('unread');
-            /* 「未读」这一档本来就只放未读的：读掉的那条直接从当前列表移除，
-               否则读完了还挂在未读里，看着像没生效。 */
-            var tab = (location.hash.match(/[?&]read=1/) ? 'read' : (location.hash.match(/[?&]all=1/) ? 'all' : 'unread'));
-            if (tab === 'unread' && row && row.parentNode) {
-              row.parentNode.removeChild(row);
-              if (!box.querySelector('.notif')) paint([], true);
+          openNotification({
+            url: btn.getAttribute('data-url'),
+            id: id,
+            type: btn.getAttribute('data-type') || '',
+            repo: btn.getAttribute('data-repo') || '',
+            updated: btn.getAttribute('data-updated') || '',
+            onRead: function () {
+              var row = box.querySelector('.notif[data-id="' + id + '"]');
+              if (row) row.classList.remove('unread');
+              /* 「未读」这一档本来就只放未读的：读掉的那条直接从当前列表移除，
+                 否则读完了还挂在未读里，看着像没生效。 */
+              var tab = (location.hash.match(/[?&]read=1/) ? 'read' : (location.hash.match(/[?&]all=1/) ? 'all' : 'unread'));
+              if (tab === 'unread' && row && row.parentNode) {
+                row.parentNode.removeChild(row);
+                if (!box.querySelector('.notif')) paint([], true);
+              }
             }
           });
         };
@@ -1356,6 +1365,20 @@
   }
 
   /**
+   * 标一条通知为已读，并在成功后回调（界面就地改那一行）。
+   *
+   * 文档方法是 PATCH（成功 205，已在 api.js 白名单里）—— 以前用 PUT 是错的：
+   * PUT 不是这个端点的方法，404 被静默吞掉，「打开之后还是未读」。
+   * 整箱标已读才是 PUT /notifications，别搞混。
+   */
+  function markReadThread(id, onRead) {
+    if (!id) return;
+    window.API.patch('/notifications/threads/' + id, {}).catch(function () {}).then(function () {
+      if (typeof onRead === 'function') onRead();
+    });
+  }
+
+  /**
    * 打开一条通知。
    *
    * 分流顺序（原则：能在站内渲染的一律站内打开，带登录态）：
@@ -1369,20 +1392,31 @@
    * 以前只有 ①③ 里的一小截 + ④，其他一律「暂不支持打开该类型」——
    * Actions 通知因此是点不动的死行。
    */
-  function openNotification(url, id, type, onRead) {
-    if (!url) return;
-    var full = repoOfApiUrl(url);
-    var markRead = function () {
-      // 打开 = 标记已读。文档方法是 PATCH（成功 205，已进 api.js 白名单）——
-      // 之前用 PUT 是错的：PUT 不是这个端点的方法，404 被静默吞掉，
-      // 「打开之后还是未读」。整箱标已读才是 PUT /notifications，别搞混。
-      /* 标完把这一行在界面上就地改掉（去底色），不必等下次刷新 ——
-         以前只有服务端变了，回来列表还是一片「未读」色。 */
-      if (!id) return;
-      window.API.patch('/notifications/threads/' + id, {}).catch(function () {}).then(function () {
-        if (typeof onRead === 'function') onRead();
-      });
-    };
+  function openNotification(o) {
+    o = o || {};
+    var url = o.url || '', id = o.id, type = o.type || '', onRead = o.onRead;
+    var full = repoOfApiUrl(url) || o.repo || '';
+
+    /* 有些通知天生没有详情地址：CheckSuite 的 subject.url 在官方接口里**就是 null**
+       （2026-12-30 实测仓库里两条 ci_activity 通知 url / latest_comment_url 均为 null，
+       只给了标题「Build APK workflow run failed for main branch」）。
+       以前这里一句 `if (!url) return;` 把点击整个吞掉 —— 既没跳转也没提示，
+       连已读都没标，那一行就一直挂在「未读」里，看起来就是「点了没反应」。 */
+    if (!url) {
+      markReadThread(id, onRead);
+      if (isActionsType(type) && full) {
+        if (!openNewestRunIfFresh(full, o.updated)) {
+          UI.toast(window.I18n.t('这条通知没有详情地址，已打开 Actions 列表'));
+          window.Router.go('/' + full + '/actions');
+        }
+        return;
+      }
+      UI.toast(window.I18n.t('这条通知没有可打开的详情'));
+      return;
+    }
+
+    /* 标已读 + 就地改那一行，实现见 markReadThread（打开任何一条都走它） */
+    var markRead = function () { markReadThread(id, onRead); };
     UI.loading(true);
     window.API.get(url.replace('https://api.github.com', '')).then(function (r) {
       UI.loading(false);
@@ -1407,6 +1441,37 @@
       if (w) { window.openWeb(w); return; }
       UI.toast(window.I18n.t("打开失败：") + e.message);
     });
+  }
+
+  /**
+   * CheckSuite 通知没有运行 id，只能「猜」一次：刚跑完的通知，最新那次运行就是它。
+   *
+   * 用通知的 updated_at 卡一个 10 分钟窗口 —— 超出窗口就不再猜（几天后才点开，
+   * 最新运行早就换了别的），直接给 Actions 列表更诚实。
+   * 猜是按「最新一次」取的，多花一个请求（per_page=1），只在这类没有地址的行上发生。
+   *
+   * @returns true 表示已经接手跳转，调用方不要再自己跳
+   */
+  var RUN_FRESH_MS = 10 * 60 * 1000;
+  function openNewestRunIfFresh(full, when) {
+    var t = Date.parse(when || '');
+    if (!t || Date.now() - t > RUN_FRESH_MS) return false;
+    UI.loading(true);
+    window.API.get('/repos/' + full + '/actions/runs', { per_page: 1 }, { cache: 0 }).then(function (r) {
+      UI.loading(false);
+      var run = ((r.data && r.data.workflow_runs) || [])[0];
+      if (run && run.id) {
+        UI.toast(window.I18n.t('这条通知没有详情地址，已打开最近一次运行'));
+        window.Router.go('/' + full + '/actions/' + run.id);
+      } else {
+        UI.toast(window.I18n.t('这条通知没有详情地址，已打开 Actions 列表'));
+        window.Router.go('/' + full + '/actions');
+      }
+    }).catch(function () {
+      UI.loading(false);
+      window.Router.go('/' + full + '/actions');
+    });
+    return true;
   }
 
   /**
