@@ -1240,7 +1240,17 @@
         btn.onclick = function () {
           if (suppress) { suppress = false; return; }
           if (notifSel.on) { notifSel.ids[id] = !notifSel.ids[id]; sync(); return; }
-          openNotification(btn.getAttribute('data-url'), id, btn.getAttribute('data-type') || '');
+          openNotification(btn.getAttribute('data-url'), id, btn.getAttribute('data-type') || '', function () {
+            var row = box.querySelector('.notif[data-id="' + id + '"]');
+            if (row) row.classList.remove('unread');
+            /* 「未读」这一档本来就只放未读的：读掉的那条直接从当前列表移除，
+               否则读完了还挂在未读里，看着像没生效。 */
+            var tab = (location.hash.match(/[?&]read=1/) ? 'read' : (location.hash.match(/[?&]all=1/) ? 'all' : 'unread'));
+            if (tab === 'unread' && row && row.parentNode) {
+              row.parentNode.removeChild(row);
+              if (!box.querySelector('.notif')) paint([], true);
+            }
+          });
         };
       }
 
@@ -1359,14 +1369,19 @@
    * 以前只有 ①③ 里的一小截 + ④，其他一律「暂不支持打开该类型」——
    * Actions 通知因此是点不动的死行。
    */
-  function openNotification(url, id, type) {
+  function openNotification(url, id, type, onRead) {
     if (!url) return;
     var full = repoOfApiUrl(url);
     var markRead = function () {
       // 打开 = 标记已读。文档方法是 PATCH（成功 205，已进 api.js 白名单）——
       // 之前用 PUT 是错的：PUT 不是这个端点的方法，404 被静默吞掉，
       // 「打开之后还是未读」。整箱标已读才是 PUT /notifications，别搞混。
-      if (id) window.API.patch('/notifications/threads/' + id, {}).catch(function () {});
+      /* 标完把这一行在界面上就地改掉（去底色），不必等下次刷新 ——
+         以前只有服务端变了，回来列表还是一片「未读」色。 */
+      if (!id) return;
+      window.API.patch('/notifications/threads/' + id, {}).catch(function () {}).then(function () {
+        if (typeof onRead === 'function') onRead();
+      });
     };
     UI.loading(true);
     window.API.get(url.replace('https://api.github.com', '')).then(function (r) {
@@ -1739,12 +1754,13 @@
     { key: '>=100', label: '≥ 100' },
     { key: '>=1000', label: '≥ 1,000' }
   ];
+  /* 只存中文原句，可选项目标渲染时才 t()（理由同 page-repo 的 TABS） */
   var PUSH_RANGES = [
-    { key: '1d', label: window.I18n.t("今天") },
-    { key: '7d', label: window.I18n.t("最近一周") },
-    { key: '30d', label: window.I18n.t("最近一月") },
-    { key: '90d', label: window.I18n.t("最近三月") },
-    { key: '1y', label: window.I18n.t("最近一年") }
+    { key: '1d', label: '今天' },
+    { key: '7d', label: '最近一周' },
+    { key: '30d', label: '最近一月' },
+    { key: '90d', label: '最近三月' },
+    { key: '1y', label: '最近一年' }
   ];
   /** 相对时间 -> 具体的 pushed: 日期（GitHub 只认日期，不认 "7d"） */
   function pushQualifier(rel) {
@@ -2393,7 +2409,7 @@
         '<span class="chip' + (!cur ? ' active' : '') + '" data-v="">' + window.I18n.t('不限') + '</span>' +
         items.map(function (x) {
           return '<span class="chip' + (x.key === cur ? ' active' : '') + '" data-v="' + U.esc(x.key) + '">' +
-            U.esc(x.label) + '</span>';
+            U.esc(window.I18n.t(x.label)) + '</span>';
         }).join('') + '</div></div>';
     }
 
@@ -2830,12 +2846,12 @@
     每一类都是「取不到就空着」，绝不编数据；分类开关存在本机，下次进来还是那几类。
   */
   var EXPLORE_CATS = [
-    { key: 'announce', label: window.I18n.t('公告') },
-    { key: 'release', label: window.I18n.t('发行版') },
-    { key: 'star', label: window.I18n.t('星标') },
-    { key: 'repo', label: window.I18n.t('仓库') },
-    { key: 'follow', label: window.I18n.t('关注') },
-    { key: 'suggest', label: window.I18n.t('建议') }
+    { key: 'announce', label: '公告' },
+    { key: 'release', label: '发行版' },
+    { key: 'star', label: '星标' },
+    { key: 'repo', label: '仓库' },
+    { key: 'follow', label: '关注' },
+    { key: 'suggest', label: '建议' }
   ];
 
   var CAT_KEY = 'explore_cats';

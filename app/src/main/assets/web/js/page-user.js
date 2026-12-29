@@ -122,11 +122,12 @@
     });
   }
 
+  /* 同 page-repo 的 TABS：只存中文原句，渲染时再 t()，否则切语言时这排按钮不跟着变 */
   var USER_TABS = [
-    { key: 'overview', label: window.I18n.t("概览") }, { key: 'repos', label: window.I18n.t('仓库') },
+    { key: 'overview', label: '概览' }, { key: 'repos', label: '仓库' },
     { key: 'stars', label: 'Star' }, { key: 'gists', label: 'Gist' },
-    { key: 'activity', label: window.I18n.t("动态") }, { key: 'followers', label: window.I18n.t('粉丝') },
-    { key: 'following', label: window.I18n.t('关注') }, { key: 'orgs', label: window.I18n.t('组织') }
+    { key: 'activity', label: '动态' }, { key: 'followers', label: '粉丝' },
+    { key: 'following', label: '关注' }, { key: 'orgs', label: '组织' }
   ];
 
   /* ============ 用户 / 组织 ============ */
@@ -190,7 +191,7 @@
         var tabsHtml = '<div class="tabs" id="utabs">' + USER_TABS.filter(function (t) {
             return !(u.type === 'Organization' && (t.key === 'stars' || t.key === 'following' || t.key === 'gists'));
           }).map(function (t) {
-            return '<button data-t="' + t.key + '" class="' + (t.key === tab ? 'active' : '') + '">' + t.label + '</button>';
+            return '<button data-t="' + t.key + '" class="' + (t.key === tab ? 'active' : '') + '">' + window.I18n.t(t.label) + '</button>';
           }).join('') + '</div>';
 
         /* 这五档（我的仓库 / 我的 Star / 我的组织 / 粉丝 / 关注）都是从「我的」页

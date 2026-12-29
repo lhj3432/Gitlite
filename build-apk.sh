@@ -149,8 +149,15 @@ else
 fi
 
 # 4. 构建
+#    「先清陈旧锁，撞锁失败再清一次并绕过构建缓存重试一次」这套逻辑只写在
+#    tools/build-safe.sh 里，这里直接调它 —— 同一件事不要在两个脚本里各写一份，
+#    否则迟早改一处漏一处。文件不在（老库）就退回裸调用。
 cd "$PRJ"
-"$GRADLE" assembleRelease --console=plain -q
+if [ -f "$PRJ/tools/build-safe.sh" ]; then
+    BUILD_TASK=assembleRelease GRADLE="$GRADLE" bash "$PRJ/tools/build-safe.sh" || { echo "构建失败"; exit 1; }
+else
+    "$GRADLE" assembleRelease --console=plain -q
+fi
 
 # 5. 输出到工作区，并清掉旧的包，只留最新这一个
 SRC="$PRJ/app/build/outputs/apk/release/app-release.apk"

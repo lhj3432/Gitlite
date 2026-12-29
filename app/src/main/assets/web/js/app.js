@@ -1736,9 +1736,11 @@
         if (segs[3]) return { name: 'release', ctx: Object.assign(ctx, { tab: 'releases', tag: segs[3] }) };
       }
       if (sub === 'commit' && segs[3]) return { name: 'commit', ctx: Object.assign(ctx, { tab: 'commits', sha: segs[3] }) };
+      /* 讨论：列表与单条都落在仓库页的 discussions 档（详情靠 ctx.number 区分） */
+      if (sub === 'discussions' && segs[3]) return { name: 'repo', ctx: Object.assign(ctx, { tab: 'discussions', number: segs[3] }) };
       // 仓库子页白名单：不在名单里的第 3 段会被当成文件路径，
       // 所以每加一个 tab 都必须来这里登记，否则点进去只会落到代码页
-      var allow = ['issues', 'pulls', 'actions', 'releases', 'commits', 'contributors', 'branches', 'tags', 'settings', 'stargazers', 'watchers', 'forks', 'milestones', 'collaborators'];
+      var allow = ['issues', 'pulls', 'actions', 'releases', 'commits', 'discussions', 'contributors', 'branches', 'tags', 'settings', 'stargazers', 'watchers', 'forks', 'milestones', 'collaborators'];
       if (allow.indexOf(sub) >= 0) { ctx.tab = sub; return { name: 'repo', ctx: ctx }; }
       return { name: 'repo', ctx: ctx };
     }

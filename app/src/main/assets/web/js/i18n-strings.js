@@ -2524,6 +2524,12 @@
     "接口频率已达上限，": "API rate limit reached; ",
     " 秒后可重试。": " s until retry.",
     /* ===== 补齐结束 ===== */
+    /* ---- 1.4.2：讨论（Discussions）只读页 ---- */
+    "还没有讨论": "No discussions yet",
+    "这个仓库没有开启讨论，或暂时没人发帖": "Discussions are off for this repo, or nobody has posted yet",
+    "已采纳答案": "Answer accepted",
+    "在浏览器参与讨论": "Join this discussion in browser",
+    "在浏览器打开讨论": "Open discussions in browser",
   };
   window.I18N_STRINGS = S;
 })();

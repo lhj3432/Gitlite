@@ -8,11 +8,14 @@
   /* 按用户要求只留四枚：代码 / Actions / 发布 / 更多。
      议题与拉取请求不再占顶栏——仓库级列表挪进「更多」菜单，
      「我的议题 / 我的拉取请求」照旧在「我的」页，功能一条没少。 */
+  /* label 存中文原句，画的时候再 t()：模块只加载一次，写成
+     window.I18n.t('代码') 会把启动时的语言**冻结**在按钮上 ——
+     运行时切到英文，这一排还是中文（1.4.2 修的就是这个）。 */
   var TABS = [
-    { key: 'code', label: window.I18n.t('代码'), icon: 'code' },
+    { key: 'code', label: '代码', icon: 'code' },
     { key: 'actions', label: 'Actions', icon: 'workflow' },
-    { key: 'releases', label: window.I18n.t("发布"), icon: 'tag' },
-    { key: 'more', label: window.I18n.t('更多'), icon: 'three-bars' }
+    { key: 'releases', label: '发布', icon: 'tag' },
+    { key: 'more', label: '更多', icon: 'three-bars' }
   ];
   var TAB_KEYS = TABS.map(function (t) { return t.key; });
 
@@ -201,7 +204,7 @@
       '</div>' +
       '<div class="tabs" id="rtabs">' + TABS.map(function (t) {
         return '<button data-t="' + t.key + '" class="' + (activeTab === t.key ? 'active' : '') + '">' +
-          window.icon(t.icon, 15) + '<span>' + t.label + '</span></button>';
+          window.icon(t.icon, 15) + '<span>' + window.I18n.t(t.label) + '</span></button>';
       }).join('') + '</div>';
   }
 
@@ -769,6 +772,7 @@
     UI.menu(window.I18n.t('更多'), [
       { icon: 'issue-opened', label: window.I18n.t('议题'), key: 'issues' },
       { icon: 'git-pull-request', label: window.I18n.t('拉取请求'), key: 'pulls' },
+      { icon: 'comment-discussion', label: window.I18n.t('讨论'), key: 'discussions' },
       '-',
       { icon: 'graph', label: window.I18n.t('仓库分析'), key: 'analytics' },
       '-',
@@ -880,6 +884,7 @@
     switch (tab) {
       case 'issues': return tabIssues(repo, ctx, box);
       case 'pulls': return tabPulls(repo, ctx, box);
+      case 'discussions': return tabDiscussions(repo, ctx, box);
       case 'actions': return tabActions(repo, ctx, box);
       case 'releases': return tabReleases(repo, ctx, box);
       case 'commits': return tabCommits(repo, ctx, box);
@@ -894,6 +899,93 @@
       case 'collaborators': return tabCollaborators(repo, ctx, box);
       default: return tabCode(repo, ctx, box);
     }
+  }
+
+  /* ============ 讨论（gh discussions，只读） ============ */
+
+  /**
+   * 讨论列表 / 单条详情。
+   *
+   * GitHub 的 Discussions 有自己的 REST 接口（/repos/{o}/{r}/discussions），
+   * 不复用议题那一套：编号、回复层级、是否已采纳答案都不一样。
+   * 这里只做「看」——发帖要 GraphQL mutation，留给网页端（面板里给了出口）。
+   * 接口不给权限（404/403，常见于企业版或未开讨论的仓库）时就地说明并给外链。
+   */
+  function tabDiscussions(repo, ctx, box) {
+    var full = repo.full_name;
+    if (ctx.number) return discussionDetail(repo, ctx, box);
+
+    box.innerHTML = '<div id="dslist">' + window.UI.skeleton(4) + '</div>';
+    var host = UI.$('#dslist', box);
+    window.API.get('/repos/' + full + '/discussions', { per_page: 30 }, { cache: 60000 }).then(function (r) {
+      var list = r.data || [];
+      if (!list.length) {
+        host.innerHTML = window.UI.empty('comment-discussion', window.I18n.t('还没有讨论'),
+          window.I18n.t('这个仓库没有开启讨论，或暂时没人发帖'));
+        return;
+      }
+      host.innerHTML = '<div class="card" style="padding:6px">' + list.map(function (d) {
+        return '<button class="list-row" data-n="' + d.number + '">' +
+          '<span style="flex:none;margin-top:2px">' + window.icon(d.answer_chosen_at ? 'check-circle-fill' : 'comment-discussion', 16) + '</span>' +
+          '<span class="row-main"><span class="row-title">' + U.esc(d.title || '') + '</span>' +
+          '<span class="row-desc">#' + d.number + ' · ' + U.esc((d.user && d.user.login) || '') +
+          (d.category && d.category.name ? ' · ' + U.esc(d.category.name) : '') + '</span>' +
+          '<span class="row-meta"><span>' + U.timeAgo(d.updated_at || d.created_at) + '</span></span></span></button>';
+      }).join('') + '</div>';
+      UI.$$('[data-n]', host).forEach(function (b) {
+        b.onclick = function () { window.Router.go('/' + full + '/discussions/' + b.getAttribute('data-n')); };
+      });
+    }).catch(function (e) {
+      host.innerHTML = window.UI.errorBox(e) +
+        '<button class="btn block mt8" id="dsweb">' + window.I18n.t('在浏览器打开讨论') + '</button>';
+      var w = UI.$('#dsweb', host);
+      if (w) w.onclick = function () { window.openWeb('https://github.com/' + full + '/discussions'); };
+    });
+  }
+
+  function discussionDetail(repo, ctx, box) {
+    var full = repo.full_name;
+    var n = ctx.number;
+    box.innerHTML = window.UI.skeleton(5);
+    Promise.all([
+      window.API.get('/repos/' + full + '/discussions/' + n, null, { cache: 30000 }),
+      window.API.get('/repos/' + full + '/discussions/' + n + '/comments', { per_page: 100 }, { cache: 30000 })
+        .catch(function () { return { data: [] }; })
+    ]).then(function (rs) {
+      var d = rs[0].data || {};
+      var cs = rs[1].data || [];
+      var mdctx = { repo: full, ref: repo.default_branch };
+      box.innerHTML =
+        '<div class="card" style="padding:12px">' +
+        '<div class="rowflex" style="gap:8px;align-items:center">' +
+        window.UI.avatar((d.user && d.user.login) || '', d.user && d.user.avatar_url, 24) +
+        '<span class="grow"><b>' + U.esc((d.user && d.user.login) || '') + '</b>' +
+        '<span class="muted tiny"> #' + d.number + ' · ' + U.timeAgo(d.created_at) + '</span></span>' +
+        (d.answer_chosen_at ? '<span class="chip" style="color:var(--success)">' + window.I18n.t('已采纳答案') + '</span>' : '') +
+        '</div>' +
+        '<div style="font-weight:600;font-size:16px;margin:8px 0">' + U.esc(d.title || '') + '</div>' +
+        (d.category && d.category.name ? '<div class="muted tiny" style="margin-bottom:6px">' + U.esc(d.category.name) + '</div>' : '') +
+        '<div class="md">' + window.MD.render(d.body || '', mdctx) + '</div>' +
+        '</div>' +
+        (cs.length ? '<div class="card" style="padding:12px;margin-top:10px">' + cs.map(function (c) {
+          return '<div style="padding:8px 0;border-bottom:1px solid var(--border-muted)">' +
+            '<div class="rowflex" style="gap:8px;align-items:center">' +
+            window.UI.avatar((c.user && c.user.login) || '', c.user && c.user.avatar_url, 20) +
+            '<b class="tiny">' + U.esc((c.user && c.user.login) || '') + '</b>' +
+            '<span class="muted tiny">' + U.timeAgo(c.created_at) + '</span></div>' +
+            '<div class="md" style="margin-top:4px">' + window.MD.render(c.body || '', mdctx) + '</div></div>';
+        }).join('') + '</div>' : '') +
+        '<button class="btn block mt12" id="dsopen">' + window.I18n.t('在浏览器参与讨论') + '</button>';
+      var open = UI.$('#dsopen', box);
+      if (open) open.onclick = function () {
+        window.openWeb('https://github.com/' + full + '/discussions/' + n);
+      };
+    }).catch(function (e) {
+      box.innerHTML = window.UI.errorBox(e) +
+        '<button class="btn block mt8" id="dsopen2">' + window.I18n.t('在浏览器打开') + '</button>';
+      var b = UI.$('#dsopen2', box);
+      if (b) b.onclick = function () { window.openWeb('https://github.com/' + full + '/discussions/' + n); };
+    });
   }
 
   /* ============ 代码 ============ */
@@ -7240,17 +7332,18 @@
    * 混着写的话，「Read」在邀请那边得发成 read、在协作者那边得发成 pull，
    * 写反了不报错，只是等级对不上 —— 这种错最难查。
    * ============================================================ */
+  /* 说明文案同样只存中文原句，pickLevel 渲染时再 t() —— 否则启动语言被冻结 */
   var COLLAB_LEVELS = [
-    { key: 'pull', inv: 'read', label: 'Read', cn: window.I18n.t("只读"), icon: 'eye',
-      desc: window.I18n.t("能看、能 clone、能开议题、能评论。给只是想围观的人。") },
-    { key: 'triage', inv: 'triage', label: 'Triage', cn: window.I18n.t("分类"), icon: 'tag',
-      desc: window.I18n.t("上面全部，外加能管议题和 PR —— 打标签、指派、关里程碑、标重复。但一行代码都不能写。适合帮你当客服、整理议题的人。") },
-    { key: 'push', inv: 'write', label: 'Write', cn: window.I18n.t("写"), icon: 'pencil',
-      desc: window.I18n.t("上面全部，外加能推分支、能合并 PR。日常协作者默认给这个。") },
-    { key: 'maintain', inv: 'maintain', label: 'Maintain', cn: window.I18n.t("维护"), icon: 'gear',
-      desc: window.I18n.t("上面全部，外加能管仓库大部分设置（分支保护、webhook 这类）。但不能删仓库、不能转让、不能改可见性。") },
-    { key: 'admin', inv: 'admin', label: 'Admin', cn: window.I18n.t("管理员"), icon: 'shield',
-      desc: window.I18n.t("全部 —— 删仓库、转让、改可见性、管安全设置、再邀请别人。") }
+    { key: 'pull', inv: 'read', label: 'Read', cn: '只读', icon: 'eye',
+      desc: '能看、能 clone、能开议题、能评论。给只是想围观的人。' },
+    { key: 'triage', inv: 'triage', label: 'Triage', cn: '分类', icon: 'tag',
+      desc: '上面全部，外加能管议题和 PR —— 打标签、指派、关里程碑、标重复。但一行代码都不能写。适合帮你当客服、整理议题的人。' },
+    { key: 'push', inv: 'write', label: 'Write', cn: '写', icon: 'pencil',
+      desc: '上面全部，外加能推分支、能合并 PR。日常协作者默认给这个。' },
+    { key: 'maintain', inv: 'maintain', label: 'Maintain', cn: '维护', icon: 'gear',
+      desc: '上面全部，外加能管仓库大部分设置（分支保护、webhook 这类）。但不能删仓库、不能转让、不能改可见性。' },
+    { key: 'admin', inv: 'admin', label: 'Admin', cn: '管理员', icon: 'shield',
+      desc: '全部 —— 删仓库、转让、改可见性、管安全设置、再邀请别人。' }
   ];
 
   function levelOf(key) {
@@ -7284,7 +7377,7 @@
 
   function levelText(key) {
     var l = levelOf(key);
-    return l ? l.label + '（' + l.cn + '）' : (key || window.I18n.t('未知'));
+    return l ? l.label + '（' + window.I18n.t(l.cn) + '）' : (key || window.I18n.t('未知'));
   }
 
   /**
@@ -7311,9 +7404,9 @@
       '<div class="list">' + COLLAB_LEVELS.map(function (l) {
         return '<button class="list-row" data-k="' + U.esc(l.key) + '">' +
           '<span class="row-main">' +
-          '<span class="row-title">' + U.esc(l.label + '（' + l.cn + '）') +
+          '<span class="row-title">' + U.esc(l.label + '（' + window.I18n.t(l.cn) + '）') +
           (l.key === cur ? window.I18n.t('　<span class="chip" style="padding:0 6px">当前</span>') : '') + '</span>' +
-          '<span class="row-desc">' + U.esc(l.desc) + '</span>' +
+          '<span class="row-desc">' + U.esc(window.I18n.t(l.desc)) + '</span>' +
           '</span>' +
           (l.key === cur ? '<span class="row-side">' + window.icon('check', 16) + '</span>' : '') +
           '</button>';
@@ -7390,7 +7483,7 @@
         '<span style="flex:none;margin-top:2px">' + window.icon((levelOf(mine) || {}).icon || 'person', 18) + '</span>' +
         '<span class="grow"><b>' + U.esc(me || window.I18n.t('未登录')) + '　' + U.esc(levelText(mine)) + '</b>' +
         '<div class="tiny muted" style="margin-top:4px;line-height:1.5">' +
-        U.esc((levelOf(mine) || {}).desc || window.I18n.t("取不到你的权限，可能没有访问这个仓库。")) +
+        U.esc(window.I18n.t((levelOf(mine) || {}).desc || "取不到你的权限，可能没有访问这个仓库。")) +
         '</div></span></div>' +
         (isAdmin ? '' : '<div class="tiny muted" style="margin-top:10px">' +
           window.I18n.t("邀请、改权限、移除都只有 Admin 能做，下面的按钮已置灰。</div>")) +

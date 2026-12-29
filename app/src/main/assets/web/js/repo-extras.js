@@ -626,6 +626,45 @@
     }
   }
 
+  /**
+   * 一条动态落到哪个站内页面。
+   *
+   * 以前只有「点进去看仓库」一条路 —— 明明写的是「开了议题 #12」，
+   * 点开还是仓库首页，得自己再找一遍。这里按事件类型给出目标路由。
+   * 认不出来的就回仓库页，绝不空点。
+   */
+  function feedTarget(e) {
+    var pl = e.payload || {};
+    var repo = (e.repo && e.repo.name) || '';
+    if (!repo) return '';
+    var base = '/' + repo;
+    switch (e.type) {
+      case 'IssuesEvent':
+      case 'IssueCommentEvent':
+        return pl.issue && pl.issue.number ? base + '/issues/' + pl.issue.number : base;
+      case 'PullRequestEvent':
+      case 'PullRequestReviewEvent':
+      case 'PullRequestReviewCommentEvent':
+        return pl.pull_request && pl.pull_request.number ? base + '/pull/' + pl.pull_request.number : base;
+      case 'PushEvent': {
+        var cs = pl.commits || [];
+        var last = cs[cs.length - 1];
+        return last && last.sha ? base + '/commit/' + last.sha : base;
+      }
+      case 'CommitCommentEvent':
+        return pl.commit_id ? base + '/commit/' + pl.commit_id : base;
+      case 'ReleaseEvent':
+        return pl.release && pl.release.tag_name ? base + '/releases?tag=' + encodeURIComponent(pl.release.tag_name) : base + '/releases';
+      case 'CreateEvent':
+        if (pl.ref_type === 'tag' && pl.ref) return base + '/releases?tag=' + encodeURIComponent(pl.ref);
+        return base;
+      case 'ForkEvent':
+        return pl.forkee && pl.forkee.full_name ? '/' + pl.forkee.full_name : base;
+      default:
+        return base;
+    }
+  }
+
   function events(login) {
     var who = login || (window.Session.user && window.Session.user.login) || '';
     if (!who) return window.UI.toast(T('请先登录'));
@@ -641,7 +680,7 @@
         host.innerHTML = '<div class="card" style="padding:6px">' + list.map(function (e) {
           var x = eventText(e);
           var t = ago(e.created_at);
-          return '<button class="list-row" data-repo="' + esc(x.sub) + '">' +
+          return '<button class="list-row" data-repo="' + esc(x.sub) + '" data-path="' + esc(feedTarget(e)) + '">' +
             '<span style="flex:none;margin-top:2px">' + window.icon(x.icon, 16) + '</span>' +
             '<span class="row-main"><span class="row-title">' + esc(x.title) + '</span>' +
             '<span class="row-desc mono tiny">' + esc(x.sub) + '</span>' +
@@ -649,6 +688,10 @@
         }).join('') + '</div>';
         window.UI.$$('[data-repo]', host).forEach(function (b) {
           b.onclick = function () {
+            /* 优先按事件类型进具体对象（议题 / PR / 提交 / 发布 / Fork 出的仓库），
+               只有推不出目标时才退回仓库页 */
+            var path = b.getAttribute('data-path');
+            if (path) { window.Router.go(path); return; }
             var rp = b.getAttribute('data-repo');
             if (rp && rp.indexOf('/') > 0) window.Router.go('/' + rp);
           };

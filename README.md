@@ -82,6 +82,7 @@
 - 表情回应、任务清单勾选
 - **议题转移到其它仓库**
 - 合并请求：评审（批准 / 请求修改）、按文件查看 diff、合并 / 关闭 / 转草稿
+- **讨论（Discussions）**：仓库「更多」菜单进，列表（是否已采纳答案 / 分类 / 作者 / 更新时间）与单条详情（正文与回复按 Markdown 渲染）；只读，发帖请到网页端，面板里给了出口
 
 ### 4. Actions
 
@@ -340,15 +341,21 @@
 # 1) 重算包内源码指纹（会写回 app/src/main/assets/web/js/api.js 的 SRC_SHA256）
 python3 tools/gen-srcfingerprint.py
 
-# 2) 打包 release
+# 2) 打包 release（推荐：撞陈旧锁会自己清、并绕过构建缓存重试一次）
 JAVA_HOME=/path/to/jdk-17 ANDROID_HOME=/path/to/android-sdk \
-  ./gradlew :app:assembleRelease
+  bash tools/build-safe.sh
 
 # 产物
 app/build/outputs/apk/release/app-release.apk
 ```
 
 > `version.lock` 会校验 `versionName` / `versionCode` 与构建脚本是否一致，改版本号请连着改。
+>
+> `tools/build-safe.sh` 做三件事：开跑先删 `~/.gradle/caches`（最多三层）与项目 `.gradle`
+> 下的 `*.lock`、收掉没有归属的 Gradle 守护进程；失败且日志里出现 `waiting to lock`
+> 时再清一次并以 `--no-build-cache` 重试**一次**；仍失败才把日志尾巴打出来。
+> 日志默认落在 `/tmp/gitlite-build-<时间>.log`（`BUILD_LOG` 可改）。
+> `build-apk.sh` 第 4 步直接调它，两边逻辑只有一份。
 
 ### 签名
 
