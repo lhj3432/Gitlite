@@ -1166,6 +1166,9 @@
         if (!painted) {
           if (!incoming.length) {
             if (!done) return;   // 这一页全被过滤掉了，等下一页
+            /* 「未读」这一档空了 = 真的没有未读了：顶栏铃铛和红点必须跟着灭，
+               否则页面上写着「没有通知」，右上角还挂着个红点。 */
+            if (mode === 'unread') window.App.setUnread(0);
             box.innerHTML = (mode === 'read'
               ? UI.empty('check', window.I18n.t('没有已读通知'), window.I18n.t("读过的通知会归档到这里"))
               : UI.empty('bell', window.I18n.t("没有通知"), window.I18n.t("有新消息时会显示在这里")));
@@ -1226,6 +1229,10 @@
         /* 已经画出来的内容不要被一条错误信息顶掉；只有一片空白时才报错 */
         if (!painted) { box.innerHTML = UI.errorBox(e); return; }
         UI.toast(window.I18n.t('读取通知失败：') + e.message);
+      }).then(function () {
+        /* 列表读完后跟服务端对一次数字：本机加减只保证「这一趟」准，
+           网页端 / 别的设备读过的这边并不知道，进这一页就以服务端为准修正顶栏。 */
+        if (document.body.contains(box)) window.App.refreshUnread();
       });
 
       function bindRow(btn) {
@@ -1250,6 +1257,9 @@
             updated: btn.getAttribute('data-updated') || '',
             onRead: function () {
               var row = box.querySelector('.notif[data-id="' + id + '"]');
+              /* 原本是未读的才减一：在「已读 / 全部」档点开一条早就读过的，
+                 再减就成了负数（setUnread 会夹到 0，但别让计数先错） */
+              if (row && row.classList.contains('unread')) window.App.unreadDelta(-1);
               if (row) row.classList.remove('unread');
               /* 「未读」这一档本来就只放未读的：读掉的那条直接从当前列表移除，
                  否则读完了还挂在未读里，看着像没生效。 */
@@ -1330,11 +1340,14 @@
                 .catch(function (e) { return (e && (e.status === 404 || e.notFound)) ? id : null; });
             })).then(function (rs) {
               UI.loading(false);
-              var failed = 0, okIds = [];
+              var failed = 0, okIds = [], unreadGone = 0;
               ids.forEach(function (id, i) {
                 if (rs[i]) {
                   okIds.push(id);
                   var el = UI.$('.notif[data-id="' + id + '"]', box);
+                  /* 「删掉的里面有几条还没读」要在移除节点前数：Done 之后
+                     REST 不再返回它们，服务端数字会自己变小，但顶栏要立刻跟上 */
+                  if (el && el.classList.contains('unread')) unreadGone++;
                   if (el) el.remove();
                 } else {
                   failed++;
@@ -1342,6 +1355,7 @@
                 }
               });
               notifMarkDones(okIds);   // 记账：刷新后别再被 all=true 拉回来
+              if (unreadGone) window.App.unreadDelta(-unreadGone);
               var left = UI.$('.notif', box);
               if (!left) {
                 notifSel = { on: false, ids: {} };

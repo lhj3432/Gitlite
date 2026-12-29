@@ -325,6 +325,18 @@
       if (changed) App.paintNotifAction();
     },
 
+    /**
+     * 本机动了未读（读掉一条、删掉几条）就先把顶栏这颗铃铛对一下，
+     * 不等下一次轮询 —— 轮询默认 5 分钟，读完最后一条还挂着红点会持续五分钟，
+     * 看着就像「明明清空了怎么还有」。
+     *
+     * 只做加减，不发请求；真正的权威值由 refreshUnread（轮询 / 进通知页时）纠正。
+     */
+    unreadDelta: function (d) {
+      if (!d) return;
+      App.setUnread(App._unread + d);
+    },
+
     /** 只重画这一颗按钮，不重建整条工具栏（会打断别的按钮的 onclick） */
     paintNotifAction: function () {
       var box = document.getElementById('appbar-actions');
