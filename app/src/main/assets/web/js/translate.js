@@ -996,9 +996,15 @@
         continue;
       }
       if (n.__tr_orig === undefined) n.__tr_orig = n.nodeValue;
-      n.nodeValue = out;
+      /* 原文首尾的空白要还回去：采集时 norm() 剥掉了空格，
+         而紧邻内联元素（链接、加粗）时那一格就是词与词的分隔 ——
+         不还回去，「See <a>the docs</a>」会粘成「Seethe docs」。 */
+      var raw = String(n.nodeValue || '');
+      var lead = (raw.match(/^\s*/) || [''])[0];
+      var tail = (raw.match(/\s*$/) || [''])[0];
+      n.nodeValue = lead + out + tail;
       n.__tr_done = true;
-      n.__tr_sig = String(out);          // 记下我们写进去的内容，供 observer 区分来源
+      n.__tr_sig = String(n.nodeValue);  // 记下我们写进去的内容，供 observer 区分来源
       state.nodes.push(n);
       /* data-translated：规则要求的「已翻」标记。只在父元素里只有一个文本子节点时
        * 打属性 —— 否则同一父元素里别的文本节点会被一起跳过。
@@ -1300,23 +1306,16 @@
     try { return !!p.closest('.repo-desc, .repo-blurb, .profile-bio, .tr-body, [data-tr-content]'); }
     catch (e) { return false; }
   }
-  /* 链接标题文字不翻：一整块就是一个链接（或链接在标题里）时，翻的是「名字」而不是句子，
-     翻出来就跟点进去的东西对不上 —— 仓库名、议题标题、文件名都是这一类。
-     夹在句子中间、前后还有正文的链接照常翻，那是句子的一部分。 */
-  function isLinkTitle(p) {
-    var a = p.closest && p.closest('a[href]');
-    if (!a) return false;
-    if (a.closest && a.closest('h1,h2,h3,h4,h5,h6')) return true;
-    var blk = a.closest('p,li,td,th,dd,blockquote,div,span') || a.parentElement;
-    if (!blk) return false;
-    return norm(blk.textContent) === norm(a.textContent);
-  }
-
   function inSkip(node) {
     var p = node.parentElement;
     if (!p) return true;
     if (!inContent(p)) return true;
-    if (isLinkTitle(p)) return true;
+    /* 链接文字一律不翻 —— 不分是不是整块、是不是在标题里。
+       链接指向的是别处，「前往 Releases 下载最新版 APK。」里的 Releases
+       翻了就成了中文名，点进去却是英文页面，对不上。
+       1.4.9 只排除了「整块就是一个链接」的标题，1.4.10 起连句子里的链接也排除。
+       链接地址本身早在 1.4.7 就不进请求体。 */
+    try { if (p.closest('a[href]')) return true; } catch (e) { }
     if (p.closest) {
       try {
         if (p.closest(SKIP_SEL)) return true;
