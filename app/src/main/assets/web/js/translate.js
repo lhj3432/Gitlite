@@ -1016,7 +1016,13 @@
       var raw = String(n.nodeValue || '');
       var lead = (raw.match(/^\s*/) || [''])[0];
       var tail = (raw.match(/\s*$/) || [''])[0];
-      n.nodeValue = lead + out + tail;
+      var next = lead + out + tail;
+      if (raw === next) {          // 已经是这段译文：不再写回（写回会惊动 observer，形成「同一段翻好几次」）
+        n.__tr_done = true;
+        n.__tr_sig = next;
+        continue;
+      }
+      n.nodeValue = next;
       n.__tr_done = true;
       n.__tr_sig = String(n.nodeValue);  // 记下我们写进去的内容，供 observer 区分来源
       state.nodes.push(n);
@@ -1046,6 +1052,9 @@
     if (looksLikeNotice(out, u.src)) return false;
     u.out = out;
     rememberOut(norm(out));
+    /* 页面重画带回来的是「我们写进去的样子」，collect 比较前会先 protect（URL 变 token），
+       所以保护后的形态也要登记，否则同一段会被当成新文本再翻一遍（还会叠成「百译:百译:」）。 */
+    try { rememberOut(norm(protect(out).text)); } catch (e) { }
     cacheSet(ck(u.eng, u.text), out);
     if (u.nodes && u.nodes.length) applyNodes(u, out);
     state.used[u.eng] = (state.used[u.eng] || 0) + 1;
@@ -1161,15 +1170,18 @@
    * 那就直接落地，不再发请求。
    */
   function dedupeByText(units, eng) {
-    var idx = {}, uniq = [], at = [], extra = [];
+    var idx = {}, uniq = [], at = [], extra = [];   /* idx 按 norm(文本) 归并 */
     for (var i = 0; i < units.length; i++) {
       var u = units[i];
       var hit = cacheGet(ck(eng, u.text));
-      if (hit) { u.eng = eng; if (commitUnit(u, hit)) continue; }
+      if (hit) { u.eng = eng; if (commitUnit(u, hit)) continue; }   // 落地失败还得继续发，不能悄悄丢掉
       var w = wireKey(eng, u.text);
       if (state.wire[w]) { extra.push(u); continue; }
-      var j = idx[u.text];
-      if (j === undefined) { j = uniq.length; idx[u.text] = j; uniq.push(u.text); }
+      /* key 用 norm()：同一句话里多敲一个空格就是两个 raw 文本，cache 与 wire 都按 norm 算，
+         只有这里按 raw 就会把同一段发两行（额度翻倍）。 */
+      var nk = norm(u.text);
+      var j = idx[nk];
+      if (j === undefined) { j = uniq.length; idx[nk] = j; uniq.push(u.text); }
       at.push({ u: u, at: j, text: u.text });
     }
     return { uniq: uniq, at: at, extra: extra };
@@ -1445,7 +1457,15 @@
       /* 已经是目标语言的段落：只有 md 正文里「夹着一整句英文」才继续，
          并且只翻那一句（sp 记下它的位置）。界面文字不做这种拆句。 */
       var sp = null;
-      if (isTargetLanguage(src, mix)) {
+      var tgt = isTargetLanguage(src, mix);
+      if (!tgt) {
+        /* 中文占一大半的混排段（「普通中文段落…：the archive inspector now opens twice as fast…」）
+           按「外语段」整段送出去，会把中文一起翻掉 —— 额度按整段算（实测一段 117 字全烧掉），
+           落地又是整段替换，页面一重画就再烧一次。这里退回「只翻那一句英文」。 */
+        var cjkN = (mix.counts.cjk || 0), share = cjkN / (mix.letters || 1);
+        if (cjkN >= 6 && share >= 0.15 && /[A-Za-z]{2,}/.test(src)) tgt = true;
+      }
+      if (tgt) {
         if (!ctxMd) continue;
         sp = foreignSpan(src);
         if (!sp) continue;
