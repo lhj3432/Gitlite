@@ -961,6 +961,7 @@
   var state = {
     seq: 1, busy: false, done: false, nodes: [], okCount: 0, used: {}, silent: true,
     tries: {}, flying: {}, cool: {}, giveUp: 0,
+    wire: {},          /* 正在飞的那一行（引擎|文本哈希）：别把同一段文字发第二遍，额度按字符算 */
     manual: false,      /* 用户手动翻的这一批还没结束（自动开关关着也要让它落地） */
     trial: {},          /* 手动「启用」过的引擎：这一次调用成功就重置它的额度统计 */
     outs: {}, outN: 0 } /* 我们产出的译文（识别「重画回来的已经是译文」） */
@@ -1148,11 +1149,43 @@
     return out;
   }
 
+  /**
+   * 额度按「发出的字符」算，同一批里文本相同的单元只该发一行。
+   *
+   * 同一个句子可能来自不同分类（列表标签 / 简介 / 正文），单元键带 cls 就被拆成两份；
+   * 两份一起进批，百度那边就是两行同样的字，白烧一倍额度。这里按文本合并：
+   * 返回 uniq（真正要发的行）、idx（每个单元对应 uniq 的第几行）、extra（另外在途请求里已有的，
+   * 不必再发，等它落地即可）。
+   *
+   * 顺便再查一次缓存：同一批并发（DeepL 与百度同时开跑）时，另一条链可能刚刚把这段写进缓存，
+   * 那就直接落地，不再发请求。
+   */
+  function dedupeByText(units, eng) {
+    var idx = {}, uniq = [], at = [], extra = [];
+    for (var i = 0; i < units.length; i++) {
+      var u = units[i];
+      var hit = cacheGet(ck(eng, u.text));
+      if (hit) { u.eng = eng; if (commitUnit(u, hit)) continue; }
+      var w = wireKey(eng, u.text);
+      if (state.wire[w]) { extra.push(u); continue; }
+      var j = idx[u.text];
+      if (j === undefined) { j = uniq.length; idx[u.text] = j; uniq.push(u.text); }
+      at.push({ u: u, at: j, text: u.text });
+    }
+    return { uniq: uniq, at: at, extra: extra };
+  }
+  /* 已经在飞的那一行，别再发第二遍（同一段文字换个分类就会走到这里） */
+  function wireKey(eng, text) { return eng + '|' + hash(norm(text)); }
+
   function runBaidu(units, seqAt) {
-    var batches = chunkByChars(units, BAIDU_MAX_CHARS, BAIDU_MAX_ITEMS);
+    var d0 = dedupeByText(units, 'baidu');
+    if (d0.extra.length) for (var x = 0; x < d0.extra.length; x++) d0.extra[x].waitWire = 1;
+    if (!d0.at.length) return Promise.resolve();
+    var batches = chunkByChars(d0.at, BAIDU_MAX_CHARS, BAIDU_MAX_ITEMS);
+    d0.at.forEach(function (w) { state.wire[wireKey('baidu', w.u.text)] = 1; });
     return mapLimit(batches, 3, function (b) {
       if (seqAt !== undefined && seqAt !== state.seq) return null;
-      var lines = b.map(function (u) { return u.text; });
+      var lines = b.map(function (w) { return w.u.text; });
       var sent = 0;
       for (var q = 0; q < lines.length; q++) sent += lines[q].length;
       return baiduBatch(lines).then(function (arr) {
@@ -1160,31 +1193,35 @@
         addUsed(KEY_BAIDU_USED, fresh ? 0 : sent);
         for (var i = 0; i < b.length; i++) {
           if (seqAt !== undefined && seqAt !== state.seq) break;
-          if (!commitUnit(b[i], arr[i])) failUnit(b[i]);
+          if (!commitUnit(b[i].u, arr[i])) failUnit(b[i].u);
         }
       }, function (err) {
         var soft = !!(err && err.rate);                 // 限速/超时：留在百度下一轮重试
         if (err && err.rate) baiduExtraGap = Math.min(1500, baiduExtraGap + 400);
         if (err && err.quota) markDead('baidu');
         if (err && err.dead) setOff('baidu', true);
-        for (var i = 0; i < b.length; i++) failUnit(b[i], soft);
+        for (var i = 0; i < b.length; i++) failUnit(b[i].u, soft);
       });
-    }, function () { return seqAt !== undefined && seqAt !== state.seq; });
+    }, function () { return seqAt !== undefined && seqAt !== state.seq; })
+      .then(function () { d0.at.forEach(function (w) { delete state.wire[wireKey('baidu', w.u.text)]; }); });
   }
 
   function runDeepl(units, seqAt) {
-    var batches = chunkByChars(units, DEEPL_MAX_CHARS, DEEPL_MAX_ITEMS);
+    var d0 = dedupeByText(units, 'deepl');
+    if (!d0.at.length) return Promise.resolve();
+    var batches = chunkByChars(d0.at, DEEPL_MAX_CHARS, DEEPL_MAX_ITEMS);
+    d0.at.forEach(function (w) { state.wire[wireKey('deepl', w.u.text)] = 1; });
     return mapLimit(batches, 2, function (b) {
       if (seqAt !== undefined && seqAt !== state.seq) return null;
-      var body = b.map(function (u) { return 'text=' + encodeURIComponent(u.text); }).join('&') +
+      var body = b.map(function (w) { return 'text=' + encodeURIComponent(w.u.text); }).join('&') +
         '&target_lang=' + encodeURIComponent(deeplLang(TO) || 'ZH-HANS');
       return deeplPost(body).then(function (arr) {
         if (!arr || arr.length !== b.length) throw new Error(window.I18n.t('DeepL 返回条数不符'));
         var sent = 0;
         for (var i = 0; i < b.length; i++) {
-          sent += b[i].text.length;
+          sent += b[i].u.text.length;
           if (seqAt !== undefined && seqAt !== state.seq) break;
-          if (!commitUnit(b[i], arr[i])) failUnit(b[i]);
+          if (!commitUnit(b[i].u, arr[i])) failUnit(b[i].u);
         }
         var freshD = noteOk('deepl');
         addUsed(KEY_DEEPL_USED, freshD ? 0 : sent);
@@ -1192,24 +1229,40 @@
         if (err && err.quota) markDead('deepl');
         if (err && err.dead) setOff('deepl', true);
         var soft = !!(err && err.rate);
-        for (var i = 0; i < b.length; i++) failUnit(b[i], soft);
+        for (var i = 0; i < b.length; i++) failUnit(b[i].u, soft);
       });
-    }, function () { return seqAt !== undefined && seqAt !== state.seq; });
+    }, function () { return seqAt !== undefined && seqAt !== state.seq; })
+      .then(function () { d0.at.forEach(function (w) { delete state.wire[wireKey('deepl', w.u.text)]; }); });
   }
 
   function runMymemory(units, seqAt) {
-    return mapLimit(units, 4, function (u) {
+    var d0 = dedupeByText(units, 'mymemory');
+    if (!d0.at.length) return Promise.resolve();
+    /* 按「一行」收一次费：同一段文字只发一个请求，落地时展开回每个单元 */
+    var byLine = {};
+    d0.at.forEach(function (w) {
+      var j = byLine[w.at] || (byLine[w.at] = { text: w.u.text, us: [] });
+      j.us.push(w.u);
+    });
+    var lines = [];
+    for (var key in byLine) if (Object.prototype.hasOwnProperty.call(byLine, key)) lines.push(byLine[key]);
+    lines.forEach(function (l) { state.wire[wireKey('mymemory', l.text)] = 1; });
+    return mapLimit(lines, 4, function (l) {
       if (seqAt !== undefined && seqAt !== state.seq) return null;
-      if (u.bytes > MM_MAX_BYTES) { failUnit(u); return null; }
-      return mmGet(u.text).then(function (dst) {
+      if (utf8len(l.text) > MM_MAX_BYTES) { for (var z = 0; z < l.us.length; z++) failUnit(l.us[z]); return null; }
+      return mmGet(l.text).then(function (dst) {
         var freshM = noteOk('mymemory');
-        addUsed(KEY_MM_USED, freshM ? 0 : u.text.length);
-        if (!commitUnit(u, dst)) failUnit(u);
+        addUsed(KEY_MM_USED, freshM ? 0 : l.text.length);
+        for (var i = 0; i < l.us.length; i++) {
+          var ok = commitUnit(l.us[i], dst);
+          if (!ok) failUnit(l.us[i]);
+        }
       }, function (err) {
         if (err && err.quota) markDead('mymemory');
-        failUnit(u);
+        for (var i = 0; i < l.us.length; i++) failUnit(l.us[i]);
       });
-    }, function () { return seqAt !== undefined && seqAt !== state.seq; });
+    }, function () { return seqAt !== undefined && seqAt !== state.seq; })
+      .then(function () { lines.forEach(function (l) { delete state.wire[wireKey('mymemory', l.text)]; }); });
   }
 
   /* ================= 调度 ================= */
@@ -1247,6 +1300,21 @@
       var round = 0;
       function step() {
         if (seqAt !== undefined && seqAt !== state.seq) return resolve(units);
+        /* 等那条在途请求的：别再发第二遍（它落地后写进缓存，下一轮直接命中）。
+           同一段文字换个分类就是另一个单元，靠这道闸拦住重复计费。 */
+        for (var w = 0; w < units.length; w++) {
+          var uw = units[w];
+          if (!uw.waitWire) continue;
+          delete uw.waitWire;
+          if (uw.out != null) continue;
+          var chW = chainOf(uw.cls), hitW = '', engW = '';
+          for (var cw = uw.ci; cw < chW.length && !hitW; cw++) {
+            if (!usable(chW[cw], uw)) continue;
+            hitW = cacheGet(ck(chW[cw], uw.text));
+            if (hitW) engW = chW[cw];
+          }
+          if (hitW) { uw.eng = engW; commitUnit(uw, hitW); }
+        }
         var live = units.filter(function (u) { return u.out == null && u.ci < 99; });
         if (!live.length || round >= CHAIN_MAX) return resolve(units);
         round++;
@@ -1590,6 +1658,12 @@
   }
 
   function manualTranslate() {
+    /* 连点两下「翻译」不该发两轮请求：额度按字符算，第二轮全是同一批文字。
+       队列里还有活、或者这一批正在飞，就直接拦下并说明。 */
+    if (pumping || queue.length) {
+      toast(window.I18n.t('正在翻译，请稍候'));
+      return;
+    }
     state.silent = false;
     state.manual = true;
     var units = applyCached(collectNew());

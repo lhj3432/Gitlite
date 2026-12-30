@@ -2554,6 +2554,7 @@
     "额度报错当天自动停用；手动「启用」只是再试一次，仍报额度就继续停用，「今日额度已用完」标签保留到真调通为止，调通即清统计与标签。":
       "A quota error disables an engine for the day; tapping Enable only retries once — another quota error disables it again, and the badge stays until a translation really succeeds, which then clears both the badge and the stats.",
     "正在重试": "Retrying",
+    "正在翻译，请稍候": "Translating — please wait",
   };
   window.I18N_STRINGS = S;
 })();
