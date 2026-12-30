@@ -945,7 +945,6 @@
     seq: 1, busy: false, done: false, nodes: [], okCount: 0, used: {}, silent: true,
     tries: {}, flying: {}, cool: {}, giveUp: 0,
     manual: false,      /* 用户手动翻的这一批还没结束（自动开关关着也要让它落地） */
-    recent: {},         /* key → {t0,n}：同一段文字最近几秒落地了多少次 */
     outs: {}, outN: 0 } /* 我们产出的译文（识别「重画回来的已经是译文」） */
 
   /* 落地次数看门狗：原地重画的页面会出现「重画 → 采集 → 落地 → 又重画」，
@@ -962,20 +961,28 @@
   function isOurOut(s) { return !!state.outs[s]; }
 
   var APPLY_WIN = 6000, APPLY_MAX = 4;
-  function bumpApply(k) {
-    var now = Date.now(), r = state.recent[k];
-    if (!r || now - r.t0 > APPLY_WIN) { state.recent[k] = { t0: now, n: 1 }; return false; }
-    r.n++;
-    if (r.n > APPLY_MAX) { setCool(k, 300000); state.recent[k] = null; return true; }
+  /**
+   * 「同一段几秒内落地几十次」才判定原地重画循环 —— 但这个判定必须按**节点**算。
+   *
+   * 以前按文字算（key = 分类|文字）：列表重排会整块换掉文本节点
+   * （Star 时间异步回填、切排序、下拉刷新都会），新节点第一次落地也去累加同一串
+   * 文字的次数，数到第 5 次就锁 5 分钟 —— 表现正是「译文闪几下变回原文，最后只剩原文」。
+   * 现在新节点永远放行（缓存命中，不会多发请求），只有同一个节点被人反复写回原文
+   * 才会冷却它自己。 */
+  function bumpApply(n) {
+    var now = Date.now();
+    if (n.__tr_cool && now < n.__tr_cool) return true;
+    if (!n.__tr_t0 || now - n.__tr_t0 > APPLY_WIN) { n.__tr_t0 = now; n.__tr_n = 1; return false; }
+    if (++n.__tr_n > APPLY_MAX) { n.__tr_cool = now + COOL_MS; n.__tr_n = 0; return true; }
     return false;
   }
 
   function applyNodes(u, out) {
-    if (bumpApply(keyOf(u))) return;      // 同一段几秒内重复落地几十次：判定原地重画循环
     for (var i = 0; i < u.nodes.length; i++) {
       var n = u.nodes[i];
       if (!n || n.__tr_done) continue;
       if (!document.contains(n)) continue;
+      if (bumpApply(n)) continue;         // 这一个节点几秒内被反复写回原文：停手，别抖
       /* 半句翻译：只把那一段英文换掉，前后中文原样。半句不挂来源标记 ——
          「本段由谁译」在半句场景下会误导（其余部分是原文）。 */
       if (n.__tr_span) {
@@ -1091,7 +1098,8 @@
     node.__tr_span = null;
     node.__tr_done = false;
     var k = keyOf(u);
-    delete state.tries[k]; delete state.cool[k]; state.recent[k] = null;
+    delete state.tries[k]; delete state.cool[k];
+    delete node.__tr_t0; delete node.__tr_n; delete node.__tr_cool;   // 手动重译不受落地守卫影响
     el.removeAttribute('data-tr-eng');
     setBusy(true);
     routeUnits([u], state.seq).then(function () {
@@ -1181,6 +1189,35 @@
   }
 
   /* ================= 调度 ================= */
+  /**
+   * 缓存命中就当场贴回去（同步、零请求），返回还要走网络的单元。
+   *
+   * 列表重排（Star 时间异步回填、切排序、下拉刷新）会把文本节点整块换掉：
+   * 只走正常队列要过防抖 + 排期，实测 280ms 才回来 —— 肉眼就是「闪一下英文」。
+   * 这里有缓存就直接落，剩下的才交给队列。
+   */
+  function applyCached(units) {
+    var rest = [];
+    for (var i = 0; i < units.length; i++) {
+      var u = units[i];
+      if (u.noCache) { rest.push(u); continue; }
+      var hitEng = '', hit = null, ch = chainOf(u.cls);
+      for (var c = u.ci; c < ch.length; c++) {
+        if (!usable(ch[c], u)) continue;
+        var v = cacheGet(ck(ch[c], u.text));
+        if (v) { hitEng = ch[c]; hit = v; break; }
+      }
+      if (!hitEng) { rest.push(u); continue; }
+      u.eng = hitEng;
+      u.out = hit;
+      rememberOut(norm(hit));
+      if (u.nodes && u.nodes.length) applyNodes(u, hit);
+      state.used[hitEng] = (state.used[hitEng] || 0) + 1;
+      state.okCount++;
+    }
+    return rest;
+  }
+
   function routeUnits(units, seqAt) {
     return new Promise(function (resolve) {
       var round = 0;
@@ -1291,7 +1328,14 @@
     var n;
     while ((n = walker.nextNode())) {
       if (!n.nodeValue || !n.nodeValue.trim()) continue;
-      if (n.__tr_done) continue;
+      if (n.__tr_done) {
+        /* __tr_done 不是永恒状态：页面把这段文字写回原文了（同一节点重画、
+           撤销了译文、自己改了内容），就该重新入队，否则永远停在原文。 */
+        if (n.__tr_orig !== undefined && norm(n.nodeValue) === norm(n.__tr_orig)) {
+          delete n.__tr_done;
+          delete n.__tr_orig;
+        } else continue;
+      }
       var p = n.parentElement;
       var skipped = skips.get(p);
       if (skipped === undefined) { skipped = inSkip(n, ctxMd); skips.set(p, skipped); }
@@ -1468,28 +1512,39 @@
      ① 自动翻译关着、也没有正在手动翻的批次 —— 什么都不做；
         （原来这里不看开关，关了自动翻译，列表一重画就又翻一遍）
      ② 同一组内容 4 秒内刷新到第 3 次 —— 按住 10 秒，掐死「重画↔翻译」的循环。 */
-  var rfTimer = 0, rfSig = '', rfAt = 0, rfHits = 0, rfHoldUntil = 0;
+  var rfTimer = 0, rfSig = '', rfAt = 0, rfHits = 0, rfHoldUntil = 0, rfResume = 0;
 
   function refresh() {
     if (!prefGet(KEY_AUTO, false) && !state.manual) return;
     if (rfTimer) return;
+    /* 60ms 而不是 120ms：列表重排后这一小段就是「闪一下英文」的时长 */
     rfTimer = setTimeout(function () {
       rfTimer = 0;
       doRefresh();
-    }, 120);
+    }, 60);
   }
 
   function doRefresh() {
     if (!prefGet(KEY_AUTO, false) && !state.manual) return;
     var now = Date.now();
     if (now < rfHoldUntil) return;
-    var units = collectNew();
+    /* 先贴缓存：重画出来的还是同一段文字时，这里同步补上，不闪英文 */
+    var units = applyCached(collectNew());
     if (!units.length) return;
     var sig = units.map(keyOf).join('\u0001');
     if (sig === rfSig && now - rfAt < 4000) {
       if (++rfHits >= 2) {                  // 同一组内容 4 秒里第 3 次
-        rfHoldUntil = now + 10000;
+        /* 掐一下，但必须自己回来：以前按住 10 秒且没人再触发，
+           结果就是「闪几下 → 停在原文」。我们的落地已经不会再喂这个计数器
+           （落地后的节点带 __tr_done，collect 直接跳），所以 2.5 秒足够断循环。 */
+        rfHoldUntil = now + 2500;
         rfHits = 0; rfSig = '';
+        if (!rfResume) {
+          rfResume = setTimeout(function () {
+            rfResume = 0;
+            doRefresh();
+          }, 2600);
+        }
         return;
       }
     } else {
@@ -1505,7 +1560,7 @@
     watchTimer = setTimeout(function () {
       watchTimer = 0;
       if (!prefGet(KEY_AUTO, false)) return;
-      var units = collectNew();
+      var units = applyCached(collectNew());
       if (units.length) enqueue(units);
     }, ms || 260);
   }
@@ -1513,8 +1568,13 @@
   function manualTranslate() {
     state.silent = false;
     state.manual = true;
-    var units = collectNew();
-    if (!units.length) { toast(window.I18n.t('这一页没有需要翻译的内容')); return; }
+    var units = applyCached(collectNew());
+    if (!units.length) {
+      /* 全都是缓存命中（刚贴完）：也算翻完了，别说「没有需要翻译的内容」 */
+      if (state.okCount) { finish(state.seq); return; }
+      toast(window.I18n.t('这一页没有需要翻译的内容'));
+      return;
+    }
     enqueue(units);
   }
 
@@ -1598,7 +1658,9 @@
     if (!view || !window.MutationObserver) return;
     new MutationObserver(function () {
       if (!prefGet(KEY_AUTO, false)) return;
-      schedule(260);            // 同一帧内的多次变更合并成一次采集
+      /* 走 refresh（60ms 合并 + 先贴缓存）：原来这条 260ms 的慢路径正是
+         「列表重排后闪一下英文」的时长；缓存命中时现在是同帧补回。 */
+      refresh();
     }).observe(view, { childList: true, subtree: true, characterData: true });
   }
   function watchScroll() {
