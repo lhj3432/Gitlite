@@ -879,9 +879,14 @@
        集体留英文，长段落却还能靠 DeepL 翻出来。截图里那三行英文就是这么来的：
        三条 bullet 都在 50 字以内，正好掉进没有 DeepL 的那条链。 */
     var md = !!(ctx && ctx.md);
+    /* body：仓库简介 / 个人简介 / 议题正文这类「内容区」，虽然不是 .md 长文，
+       但同样是给人读的整句，不是按钮。四十来字的简介正好落在 50 字以下，
+       以前和「Read」一样进 label 链（只有 百度 → MyMemory），
+       百度额度一用完，整页简介集体留英文 —— 和 1.4.5 修的是同一类错。 */
+    var body = !!(ctx && ctx.body);
     if (md && len >= MD_LONG_MIN) return CLS_LONG;
     if (len > LONG_MIN) return CLS_LONG;
-    if (!md && len < LABEL_MAX) return CLS_LABEL;
+    if (!md && !body && len < LABEL_MAX) return CLS_LABEL;
     return CLS_MID;
   }
   function chainOf(cls) {
@@ -1247,10 +1252,25 @@
     }
     return false;
   }
-  function inSkip(node) {
+  function looksLikeAddress(s) {
+    return RE_URL.test(s) || RE_PATH.test(s) || /^[\w.+-]+@[\w.-]+\.[a-z]{2,}$/i.test(s);
+  }
+  /* 内容区（简介 / 个人简介 / 议题正文）≠ 长文：决定这条短句走哪条引擎链。 */
+  function inBody(p) {
+    if (!p || !p.closest) return false;
+    try { return !!p.closest('.repo-desc, .repo-blurb, .profile-bio, .tr-body, [data-tr-content]'); }
+    catch (e) { return false; }
+  }
+  function inSkip(node, ctxMd) {
     var p = node.parentElement;
     if (!p) return true;
     if (!inContent(p)) return true;
+    /* 链接文字不翻：界面上「点进去」的文字（仓库名、文件名、主页地址）保持原样，
+       翻了反而认不出点的是什么。正文里的链接例外 —— 那是句子的一部分，
+       半句中文半句英文更难看。 */
+    if (!ctxMd && !inBody(p)) {
+      try { if (p.closest('a[href]')) return true; } catch (e) { }
+    }
     if (p.closest) {
       try {
         if (p.closest(SKIP_SEL)) return true;
@@ -1274,13 +1294,16 @@
       if (n.__tr_done) continue;
       var p = n.parentElement;
       var skipped = skips.get(p);
-      if (skipped === undefined) { skipped = inSkip(n); skips.set(p, skipped); }
+      if (skipped === undefined) { skipped = inSkip(n, ctxMd); skips.set(p, skipped); }
       if (skipped) continue;
       /* 先做两件最便宜的判断（长度 / 是否目标语言），过了再跑 protect：
          protect 是一串正则，整页几百个节点上都跑一遍很贵，而 GitHub 页面上
          大半节点（日期、数字、已经中文的文案）在这两步就该出局。 */
       var src = norm(n.nodeValue);
       if (src.length < 2) continue;
+      /* 链接文字里的「网址 / 邮箱 / 路径」不翻：送出去只会回来一串乱码，
+         而且这些串本身不需要翻译。正文里「Read the docs」这种链接标签照常翻。 */
+      if (looksLikeAddress(src)) continue;
       var mix = scriptMixed(src);
       if (!mix.letters) continue;
       /* 已经是目标语言的段落：只有 md 正文里「夹着一整句英文」才继续，
@@ -1306,7 +1329,7 @@
         if (!whole && !(r.bottom > -pad && r.top < vh + down)) continue;
       }
       out.push({ node: n, text: pr.text, src: base, tokens: pr.tokens,
-        cls: classOf(pr.text, { md: !!ctxMd }), top: top,
+        cls: classOf(pr.text, { md: !!ctxMd, body: !ctxMd && inBody(p) }), top: top,
         span: sp ? { s: sp.s, e: sp.e } : null });
     }
     out.sort(function (a, b) { return Math.abs(a.top - vh / 2) - Math.abs(b.top - vh / 2); });

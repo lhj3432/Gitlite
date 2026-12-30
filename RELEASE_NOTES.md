@@ -1,3 +1,45 @@
+# GitLite v1.4.7（修：仓库简介整列表没翻）
+
+> 版本 1.4.7 / 1004007。承接 1.4.6，补上一处同源的漏翻。
+
+## 一、根因：简介被当成「界面标签」，掉了没有 DeepL 的那条链
+
+截图里的两行简介 —— `Bring macOS "Quick Look" feature to Windows`（41 字）、
+`A Kernel based root solution for Android`（40 字）—— 都在 50 字以内，而它们所在的
+`.repo-blurb` 不是 `.md`，于是 `classOf` 判成 **label**，引擎链只有
+**百度 → MyMemory**。百度额度一用完（54004），MyMemory 再被限流（429），整列表的简介
+就集体留英文；页面上其它中文都是界面词条，所以看着像「只有简介没翻」。
+
+**先排除了「链接文字被跳过」这条**：这两行是 `<button class="list-row">` 里的
+`<span class="row-desc repo-blurb">`，不在任何 `<a>` 里，`inSkip()` 也不会拦它 ——
+桩测在百度可用时，这两行确实被翻译并带上 `data-tr-eng=baidu`。
+
+## 二、改法
+
+- `classOf(text, {md, body})` 新增 **body**：`.repo-desc / .repo-blurb / .profile-bio /
+  .tr-body / [data-tr-content]` 这类内容区，即便不是 `.md`、即便不到 50 字，也走
+  **mid（百度 → DeepL → MyMemory）**，不再掉进 label。
+- 链接文字里的**网址 / 邮箱 / 路径**不再送引擎（`looksLikeAddress()`，复用 `RE_URL` /
+  `RE_PATH`）：`[Read the docs](https://example.com/docs)` 只翻「Read the docs」，
+  URL 原样留着。正文里的链接标签仍是句子的一部分，照常翻。
+- 非正文区域的 `<a href>` 文字一律不翻（仓库名、文件名这类「点进去」的文字保持原样）。
+
+## 三、验证
+
+| 用例 | 百度正常 | 百度 54004（MyMemory 也 429） |
+| --- | --- | --- |
+| 星标列表两条简介 | 译出，签 `baidu` | **译出，签 `DeepL`**（修前：两条都留英文） |
+| 发布说明短句 bullet | 译出，签 `baidu` | 译出，签 `DeepL` |
+| `MIT License` / `API` | 原文保留 | 原文保留 |
+| 中文行（含 ZipCrypto / AES-256） | 零请求 | 零请求 |
+| 中文段里嵌的英文句 | 只发那一句 | 只发那一句 |
+| 链接 `[Read the docs](https://…)` | 只发「Read the docs」 | 同左 |
+| 八页中英冒烟 | `ERR: []` | — |
+
+**包信息**：1.4.7 / `1004007`，973 133 字节，SHA-256 `6e5e6802…8d54d1`，
+`SRC_SHA256 = 4bf85562…65a1d3`；前端 32 文件 0 问题，证书 `d824a1d4…1dd88` 一致，
+存储违规 0。**未推送。**
+
 # GitLite v1.4.6（译文看得清来源，也换得动引擎）
 
 > 版本 1.4.6 / 1004006。承接 1.4.5 的三条翻译优化建议。
