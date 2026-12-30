@@ -489,32 +489,16 @@
      按我们的自然月去封会误伤下一个月里已经重置的帐号。 */
   var DEAD_KEYS = { baidu: KEY_BAIDU_DEAD, deepl: KEY_DEEPL_DEAD, mymemory: KEY_MM_DEAD };
   function deadToday(k) { return prefGet(DEAD_KEYS[k], '') === today(); }
-  /* 手动「启用」= 恢复正常运行，不是「试跑一次」。
-     旧行为：启用只清当天标记，下一次 54004 又立刻封回去，还会飘回「今日额度已用完」标签 ——
-     用户看到的就是「点了启用，过一会儿又自己停了」。
-     新行为：启用时记一个当天的 force 标记（`gh_tr_force_day` = {引擎: 日期}），
-     当天不再因额度报错自动停用；真调通一次再清标记、清统计、摘标签（见 noteOk）。 */
-  var KEY_FORCE = 'gh_tr_force_day';   // 换个键名：gh_tr_force_on 是旧版那套，启动时会被清掉
-  function forceMap() {
-    /* prefGet 走的 Store.getJSON 已经是解析过的值，别再 JSON.parse 一遍
-       （再解一次会抛，被 catch 成 {}，于是 force 永远读不到）。 */
-    var m = prefGet(KEY_FORCE, {});
-    return (m && typeof m === 'object' && !Array.isArray(m)) ? m : {};
-  }
-  function forced(k) { return forceMap()[k] === today(); }
-  function setForced(k, on) {
-    var m = forceMap();
-    if (on) m[k] = today(); else delete m[k];
-    prefSet(KEY_FORCE, m);
-  }
-  /* 额度报错就封当天 —— 但手动启用过的这家除外（那是用户的明确选择）。 */
+  /* 手动「启用」不是「今天免封」，只是「再给我试一次」：
+     试的结果只有两种 —— 真通了（清标记、清统计、摘标签，见 noteOk）；
+     又报额度（markDead 照旧封当天，标签继续挂着，引擎重新被跳过）。
+     所以这里不再记任何「豁免」，只按内存里的 trial 放行这一轮调度。 */
+  function trialOn(k) { return !!state.trial[k]; }
+  /* 额度报错就封当天；「今日额度已用完」标签跟着这枚标记走，一直留到真调通。 */
   function markDead(k) {
-    if (forced(k)) return;        // 今天手动启用过：不自动停用，也不再挂标签
-    delete state.trial[k];
+    delete state.trial[k];        // 这次又失败：重试资格收回，回到「被跳过」
     prefSet(DEAD_KEYS[k], today());
   }
-  /* 手动「启用」= 一次试跑：这一次真调通了，就认为额度其实还在（换了 Key、扩了容、
-     服务端提前恢复），把这家本地记账清零重新记；再报额度就照旧封当天。 */
   function trialMark(k) { state.trial[k] = true; }
   function clearStats(k) {
     if (k === 'baidu') prefDel(KEY_BAIDU_USED);
@@ -525,23 +509,21 @@
      就说明额度其实还在（换了 Key / 扩了容 / 服务端提前恢复）——
      清标记、清这一家的本地记账、标签一起摘掉，当天恢复正常调度。 */
   function noteOk(k) {
-    var hadTrial = !!state.trial[k];
+    var hadTrial = trialOn(k);
     if (hadTrial) delete state.trial[k];
     var hadDead = deadToday(k);
-    var wasForced = forced(k);            // 手动启用过、且这次真调通了
     /* 隔天留下的旧标记也算：标签已经不显示了，但那次的统计还挂着，
        这次真调通了就一并清零。 */
     var stale = !!prefGet(DEAD_KEYS[k], '');
-    if (!hadTrial && !hadDead && !wasForced && !stale) return false;
+    if (!hadTrial && !hadDead && !stale) return false;
     prefDel(DEAD_KEYS[k]);
     clearStats(k);
-    setForced(k, false);          // 已经恢复正常，不用再护着它
     toast(hadDead ? window.tf('{s} 已恢复可用，额度统计已重置', { s: engLabel(k) })
       : window.tf('{s} 已恢复正常，额度统计已重置', { s: engLabel(k) }));
     return true;
   }
-  /* 面板上的「停用」= 用户手动关的，或者今天被服务端挡下来的 */
-  function paused(k) { return isOff(k) || (deadToday(k) && !forced(k)); }
+  /* 面板上的「停用」= 用户手动关的、今天被服务端挡下来的、或者重试也失败又落回去的 */
+  function paused(k) { return isOff(k) || (deadToday(k) && !trialOn(k)); }
   /* GET /v2/usage：只回 character_count / character_limit（Free 与 Pro Classic），
      成功就用它覆盖本地账，顺带记下账单周期起止。 */
   function deeplUsageFetch() {
@@ -945,7 +927,7 @@
   }
   function usable(k, u) {
     if (isOff(k)) return false;
-    var dead = deadToday(k) && !forced(k);      // 手动启用过的，当天照常参与调度
+    var dead = deadToday(k) && !trialOn(k);     // 手动启用放行的那一轮照常参与调度
     if (k === 'baidu') return !!(baiduAppid() && baiduKey()) && !dead;
     if (k === 'deepl') return !!deeplKey() && !dead;
     if (k === 'mymemory') return !!u && u.bytes <= MM_MAX_BYTES && !dead;
@@ -1852,16 +1834,20 @@
       if (!(baiduAppid() && baiduKey())) return window.I18n.t('未填 APP ID 或密钥');
       var bq = window.tf('月额度:{n}/{m}字符', { n: baiduSpent(), m: MONTH_CAP });
       return window.I18n.t('已填 APP ID 与密钥') + ' · ' + bq +
-        (deadToday('baidu') ? ' · ' + window.I18n.t('今日额度已用完') : '');
+        (deadToday('baidu') ? ' · ' + window.I18n.t('今日额度已用完') : '') + retryHint('baidu');
     }
     if (k === 'deepl') {
       if (!deeplKey()) return window.I18n.t('未填 Key');
       var dq = window.tf('月额度:{n}/{m}字符', { n: deeplSpentView(), m: deeplCapView() });
       return window.I18n.t('已填 Key') + ' · ' + dq +
-        (deadToday('deepl') ? ' · ' + window.I18n.t('今日额度已用完，长文本走百度') : '');
+        (deadToday('deepl') ? ' · ' + window.I18n.t('今日额度已用完，长文本走百度') : '') + retryHint('deepl');
     }
     return window.tf('本月已用额度:{n}字符', { n: mmSpent() }) +
-      (deadToday('mymemory') ? ' · ' + window.I18n.t('今日额度已用完') : '');
+      (deadToday('mymemory') ? ' · ' + window.I18n.t('今日额度已用完') : '') + retryHint('mymemory');
+  }
+  /* 手动启用放行的那一轮：标签还在，但调度已经恢复，得让用户看出来在试 */
+  function retryHint(k) {
+    return (deadToday(k) && trialOn(k)) ? ' · ' + window.I18n.t('正在重试') : '';
   }
   function engineSheet() {
     if (!window.UI || !UI.sheet) return;
@@ -1885,7 +1871,7 @@
     });
     html += '</div>';
     html += '<p class="muted tiny" style="margin:6px 2px 0">' +
-      esc(window.I18n.t('额度报错当天自动停用；手动「启用」即恢复正常运行，当天不再自动停用，调通一次会清掉额度统计与标签。')) +
+      esc(window.I18n.t('额度报错当天自动停用；手动「启用」只是再试一次，仍报额度就继续停用，「今日额度已用完」标签保留到真调通为止，调通即清统计与标签。')) +
       '</p>';
     UI.sheet({
       title: window.I18n.t('翻译引擎与密钥'), icon: 'gear', body: html,
@@ -1907,25 +1893,23 @@
           if (key === 'baidu') { editBaiduKeys(); return; }
           if (key === 'deepl') { editDeeplKey(); return; }
           if (off) {
-            var wasPaused = paused(off), wasDead = deadToday(off);
+            var wasPaused = paused(off);
             /* 点「启用」= 回到正常运行，不是「今天免封」：
                额度停用只清当天标记，绝不写进「用户停用」名单（写进去就跨天还关着）。 */
             setOff(off, !wasPaused);
             if (wasPaused) {
-              prefDel(DEAD_KEYS[off]);
               /* 顺带把这一批的失败计数与冷却清掉：不清的话同一个 key 还要再等
                  60 秒才重排队，「点了启用却没反应」就是这么来的 */
               resetTries();
-              /* 手动启用 = 恢复正常运行：当天不再因额度报错自动停用（force 标记）；
-                 真调通一次就清统计、摘标签。用户自己关掉的不动账。 */
-              if (wasDead) {
-                setForced(off, true);
+              /* 只给这一轮放行（内存里的 trial），不写任何「豁免」：
+                 再报额度就照旧自动停用；「今日额度已用完」标签也故意留着，
+                 它说的是服务端当天确实报过额度，只有真调通一次（noteOk）才翻篇。 */
+              if (deadToday(off)) {
                 trialMark(off);
-                toast(window.tf('已启用 {s}：今天不再自动停用', { s: engLabel(off) }));
+                toast(window.tf('已重新尝试 {s}：额度标记保留，调通后自动清除', { s: engLabel(off) }));
               }
             } else {
-              /* 手动停用：连当天的 force 一起撤掉，否则第二天也说不清是谁开的 */
-              setForced(off, false);
+              delete state.trial[off];   // 主动停用：把这一轮放行也收回去
             }
             if (window.UI.closeSheet) UI.closeSheet();
             engineSheet();
@@ -2020,7 +2004,7 @@
   function migrate() {
     if (prefGet('gh_tr_v6', '') !== '1') {
       /* 旧版那套「整天不自动封」用 gh_tr_force_on，1.4.11 起废弃，老记录清掉；
-         现在的手动启用只写 gh_tr_force_day（{引擎:日期}，见 forced()），两者不共用键。 */
+         现在的手动启用只写内存里的 trial（见 trialOn()），不落盘，两者不共用键。 */
       prefDel('gh_tr_force_on');
       prefSet('gh_tr_v6', '1');
     }

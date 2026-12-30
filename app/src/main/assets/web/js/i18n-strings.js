@@ -2548,11 +2548,12 @@
     "换引擎后仍没翻成，原文留着": "Still failed after switching engine — original kept",
     "这一段没有可重译的原文": "No original text to retranslate here",
     "没有别的可用引擎，已重翻一次": "No other engine available — retranslated once",
-    /* ---- 1.4.11：额度停用改为「手动启用即当天正常运行」 ---- */
-    "已启用 {s}：今天不再自动停用": "{s} enabled — it will not be auto-disabled today",
+    /* ---- 1.4.11 / 1.4.12：额度停用只认「再试一次」，标签留到真调通 ---- */
+    "已重新尝试 {s}：额度标记保留，调通后自动清除": "{s} will be retried — the quota badge stays until a translation actually succeeds",
     "{s} 已恢复可用，额度统计已重置": "{s} is usable again — quota stats reset",
-    "额度报错当天自动停用；手动「启用」即恢复正常运行，当天不再自动停用，调通一次会清掉额度统计与标签。":
-      "A quota error disables an engine for the day; tapping Enable puts it back to normal operation for the rest of the day, and one successful call clears its quota stats and badge.",
+    "额度报错当天自动停用；手动「启用」只是再试一次，仍报额度就继续停用，「今日额度已用完」标签保留到真调通为止，调通即清统计与标签。":
+      "A quota error disables an engine for the day; tapping Enable only retries once — another quota error disables it again, and the badge stays until a translation really succeeds, which then clears both the badge and the stats.",
+    "正在重试": "Retrying",
   };
   window.I18N_STRINGS = S;
 })();
