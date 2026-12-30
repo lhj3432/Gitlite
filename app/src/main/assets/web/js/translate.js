@@ -39,7 +39,6 @@
   var KEY_MM_DEAD = 'gh_tr_mm_dead';           // 免费额度用完 当天标记
   var KEY_DEEPL_USAGE = 'gh_tr_deepl_usage';   // { at:ts, n, cap } 来自官方 /v2/usage
   var KEY_DEEPL_PERIOD = 'gh_tr_deepl_period';
-  var KEY_FORCE_ON = 'gh_tr_force_on';         // { deepl:'2026-12-27' } 用户当天手动启用过
   var KEY_MM_USED = 'gh_tr_mm_used';           // { m:'2026-12', n:1234 }
   var KEY_BAIDU_USED = 'gh_tr_baidu_used';     // { m:'2026-12', n:1234 }
   var KEY_OFF = 'gh_tr_off';                   // ['deepl'] 用户停用
@@ -490,24 +489,59 @@
      按我们的自然月去封会误伤下一个月里已经重置的帐号。 */
   var DEAD_KEYS = { baidu: KEY_BAIDU_DEAD, deepl: KEY_DEEPL_DEAD, mymemory: KEY_MM_DEAD };
   function deadToday(k) { return prefGet(DEAD_KEYS[k], '') === today(); }
-  /* 用户当天点过「启用」的引擎：不再自动封它，直到第二天。
-     服务端确实满了也没关系 —— 顶多多撞一次错误，不至于整天用不了。 */
-  function overrodeToday(k) {
-    var o = prefGet(KEY_FORCE_ON, null);
-    return !!(o && o[k] === today());
+  /* 手动「启用」= 恢复正常运行，不是「试跑一次」。
+     旧行为：启用只清当天标记，下一次 54004 又立刻封回去，还会飘回「今日额度已用完」标签 ——
+     用户看到的就是「点了启用，过一会儿又自己停了」。
+     新行为：启用时记一个当天的 force 标记（`gh_tr_force_day` = {引擎: 日期}），
+     当天不再因额度报错自动停用；真调通一次再清标记、清统计、摘标签（见 noteOk）。 */
+  var KEY_FORCE = 'gh_tr_force_day';   // 换个键名：gh_tr_force_on 是旧版那套，启动时会被清掉
+  function forceMap() {
+    /* prefGet 走的 Store.getJSON 已经是解析过的值，别再 JSON.parse 一遍
+       （再解一次会抛，被 catch 成 {}，于是 force 永远读不到）。 */
+    var m = prefGet(KEY_FORCE, {});
+    return (m && typeof m === 'object' && !Array.isArray(m)) ? m : {};
   }
-  function setOverride(k) {
-    var o = prefGet(KEY_FORCE_ON, null);
-    if (!o || typeof o !== 'object') o = {};
-    o[k] = today();
-    prefSet(KEY_FORCE_ON, o);
+  function forced(k) { return forceMap()[k] === today(); }
+  function setForced(k, on) {
+    var m = forceMap();
+    if (on) m[k] = today(); else delete m[k];
+    prefSet(KEY_FORCE, m);
   }
+  /* 额度报错就封当天 —— 但手动启用过的这家除外（那是用户的明确选择）。 */
   function markDead(k) {
-    if (overrodeToday(k)) return;
+    if (forced(k)) return;        // 今天手动启用过：不自动停用，也不再挂标签
+    delete state.trial[k];
     prefSet(DEAD_KEYS[k], today());
   }
+  /* 手动「启用」= 一次试跑：这一次真调通了，就认为额度其实还在（换了 Key、扩了容、
+     服务端提前恢复），把这家本地记账清零重新记；再报额度就照旧封当天。 */
+  function trialMark(k) { state.trial[k] = true; }
+  function clearStats(k) {
+    if (k === 'baidu') prefDel(KEY_BAIDU_USED);
+    else if (k === 'deepl') { prefDel(KEY_DEEPL_USED); prefDel(KEY_DEEPL_USAGE); }
+    else prefDel(KEY_MM_USED);
+  }
+  /* 调通一次：只要这家还挂着「今日额度已用完」标签、或刚被手动启用过，
+     就说明额度其实还在（换了 Key / 扩了容 / 服务端提前恢复）——
+     清标记、清这一家的本地记账、标签一起摘掉，当天恢复正常调度。 */
+  function noteOk(k) {
+    var hadTrial = !!state.trial[k];
+    if (hadTrial) delete state.trial[k];
+    var hadDead = deadToday(k);
+    var wasForced = forced(k);            // 手动启用过、且这次真调通了
+    /* 隔天留下的旧标记也算：标签已经不显示了，但那次的统计还挂着，
+       这次真调通了就一并清零。 */
+    var stale = !!prefGet(DEAD_KEYS[k], '');
+    if (!hadTrial && !hadDead && !wasForced && !stale) return false;
+    prefDel(DEAD_KEYS[k]);
+    clearStats(k);
+    setForced(k, false);          // 已经恢复正常，不用再护着它
+    toast(hadDead ? window.tf('{s} 已恢复可用，额度统计已重置', { s: engLabel(k) })
+      : window.tf('{s} 已恢复正常，额度统计已重置', { s: engLabel(k) }));
+    return true;
+  }
   /* 面板上的「停用」= 用户手动关的，或者今天被服务端挡下来的 */
-  function paused(k) { return isOff(k) || deadToday(k); }
+  function paused(k) { return isOff(k) || (deadToday(k) && !forced(k)); }
   /* GET /v2/usage：只回 character_count / character_limit（Free 与 Pro Classic），
      成功就用它覆盖本地账，顺带记下账单周期起止。 */
   function deeplUsageFetch() {
@@ -911,9 +945,10 @@
   }
   function usable(k, u) {
     if (isOff(k)) return false;
-    if (k === 'baidu') return !!(baiduAppid() && baiduKey()) && !deadToday('baidu');
-    if (k === 'deepl') return !!deeplKey() && !deadToday('deepl');
-    if (k === 'mymemory') return !!u && u.bytes <= MM_MAX_BYTES && !deadToday('mymemory');
+    var dead = deadToday(k) && !forced(k);      // 手动启用过的，当天照常参与调度
+    if (k === 'baidu') return !!(baiduAppid() && baiduKey()) && !dead;
+    if (k === 'deepl') return !!deeplKey() && !dead;
+    if (k === 'mymemory') return !!u && u.bytes <= MM_MAX_BYTES && !dead;
     return false;
   }
   function engineFor(u) {
@@ -945,12 +980,8 @@
     seq: 1, busy: false, done: false, nodes: [], okCount: 0, used: {}, silent: true,
     tries: {}, flying: {}, cool: {}, giveUp: 0,
     manual: false,      /* 用户手动翻的这一批还没结束（自动开关关着也要让它落地） */
+    trial: {},          /* 手动「启用」过的引擎：这一次调用成功就重置它的额度统计 */
     outs: {}, outN: 0 } /* 我们产出的译文（识别「重画回来的已经是译文」） */
-
-  /* 落地次数看门狗：原地重画的页面会出现「重画 → 采集 → 落地 → 又重画」，
-     同一段文字在十秒里被反复写上十来次 —— 用户看到的就是「这段内容一直在反复翻译」。
-     同一个 key 六秒内落地超过 4 次就按下去 5 分钟（这段文字留原文，页面不再抖）。
-     正常页面不会踩到：一页里重复十遍的同一句话是一个单元、只落地一次。 */
   /* 我们产出的译文样本：页面被整块重画时，重画用的 HTML 里可能已经带上译文，
      再翻一遍就会叠成「中:中:…」。采集时先认一下这个表。 */
   function rememberOut(s) {
@@ -1143,7 +1174,8 @@
       var sent = 0;
       for (var q = 0; q < lines.length; q++) sent += lines[q].length;
       return baiduBatch(lines).then(function (arr) {
-        addUsed(KEY_BAIDU_USED, sent);
+        var fresh = noteOk('baidu');
+        addUsed(KEY_BAIDU_USED, fresh ? 0 : sent);
         for (var i = 0; i < b.length; i++) {
           if (seqAt !== undefined && seqAt !== state.seq) break;
           if (!commitUnit(b[i], arr[i])) failUnit(b[i]);
@@ -1172,7 +1204,8 @@
           if (seqAt !== undefined && seqAt !== state.seq) break;
           if (!commitUnit(b[i], arr[i])) failUnit(b[i]);
         }
-        addUsed(KEY_DEEPL_USED, sent);
+        var freshD = noteOk('deepl');
+        addUsed(KEY_DEEPL_USED, freshD ? 0 : sent);
       }, function (err) {
         if (err && err.quota) markDead('deepl');
         if (err && err.dead) setOff('deepl', true);
@@ -1187,7 +1220,8 @@
       if (seqAt !== undefined && seqAt !== state.seq) return null;
       if (u.bytes > MM_MAX_BYTES) { failUnit(u); return null; }
       return mmGet(u.text).then(function (dst) {
-        addUsed(KEY_MM_USED, u.text.length);
+        var freshM = noteOk('mymemory');
+        addUsed(KEY_MM_USED, freshM ? 0 : u.text.length);
         if (!commitUnit(u, dst)) failUnit(u);
       }, function (err) {
         if (err && err.quota) markDead('mymemory');
@@ -1851,7 +1885,7 @@
     });
     html += '</div>';
     html += '<p class="muted tiny" style="margin:6px 2px 0">' +
-      esc(window.I18n.t('服务端报额度用完只停当天，隔天自动恢复。')) +
+      esc(window.I18n.t('额度报错当天自动停用；手动「启用」即恢复正常运行，当天不再自动停用，调通一次会清掉额度统计与标签。')) +
       '</p>';
     UI.sheet({
       title: window.I18n.t('翻译引擎与密钥'), icon: 'gear', body: html,
@@ -1873,11 +1907,26 @@
           if (key === 'baidu') { editBaiduKeys(); return; }
           if (key === 'deepl') { editDeeplKey(); return; }
           if (off) {
-            var wasPaused = paused(off);
+            var wasPaused = paused(off), wasDead = deadToday(off);
+            /* 点「启用」= 回到正常运行，不是「今天免封」：
+               额度停用只清当天标记，绝不写进「用户停用」名单（写进去就跨天还关着）。 */
             setOff(off, !wasPaused);
-            /* 手动点「启用」= 不信这一天的判断：清掉当天额度标记，立刻可用。
-               这一步是给误判兜底的（比如换了 Key、扩容了、服务端提前恢复）。 */
-            if (wasPaused) { prefDel(DEAD_KEYS[off]); setOverride(off); }
+            if (wasPaused) {
+              prefDel(DEAD_KEYS[off]);
+              /* 顺带把这一批的失败计数与冷却清掉：不清的话同一个 key 还要再等
+                 60 秒才重排队，「点了启用却没反应」就是这么来的 */
+              resetTries();
+              /* 手动启用 = 恢复正常运行：当天不再因额度报错自动停用（force 标记）；
+                 真调通一次就清统计、摘标签。用户自己关掉的不动账。 */
+              if (wasDead) {
+                setForced(off, true);
+                trialMark(off);
+                toast(window.tf('已启用 {s}：今天不再自动停用', { s: engLabel(off) }));
+              }
+            } else {
+              /* 手动停用：连当天的 force 一起撤掉，否则第二天也说不清是谁开的 */
+              setForced(off, false);
+            }
             if (window.UI.closeSheet) UI.closeSheet();
             engineSheet();
           }
@@ -1969,6 +2018,12 @@
   /* ================= 迁移 / 导出 / 初始化 ================= */
   function orderList() { return ['baidu', 'deepl', 'mymemory']; }
   function migrate() {
+    if (prefGet('gh_tr_v6', '') !== '1') {
+      /* 旧版那套「整天不自动封」用 gh_tr_force_on，1.4.11 起废弃，老记录清掉；
+         现在的手动启用只写 gh_tr_force_day（{引擎:日期}，见 forced()），两者不共用键。 */
+      prefDel('gh_tr_force_on');
+      prefSet('gh_tr_v6', '1');
+    }
     if (prefGet('gh_tr_v5', '') !== '1') {
       /* 1.3.65 起额度「只统计、不拦」，1.3.73 收尾：只清真正没用的旧键。
          注意别再删 KEY_DEEPL_USED / KEY_MM_USED —— 那是当前还在用的本月记账，

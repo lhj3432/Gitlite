@@ -1590,6 +1590,9 @@
     "有 {n} 段没翻成，原文先留着": "{n} block(s) could not be translated; original text kept",
     "这一页没有需要翻译的内容": "Nothing to translate on this page",
     "服务端报额度用完只停当天，隔天自动恢复。": "When an engine reports its quota exhausted, it pauses for the rest of the day and resumes tomorrow.",
+    "额度报错即刻停用；手动「启用」只解这一次，再报错仍会停用，成功一次则重置额度统计。": "A quota error disables the engine at once; a manual Enable lasts only until the next try, and one success resets its usage stats.",
+    "已启用 {s}；这次成功就重置额度统计": "{s} enabled — a success on this try resets its usage stats",
+    "{s} 已恢复正常，额度统计已重置": "{s} is working again — usage stats reset",
     "主力：短标签与中等段落": "Primary: short labels and mid-size paragraphs",
     "提质：README / 长段落": "Quality: READMEs / long paragraphs",
     "兜底：仅在前两者失败时": "Last resort: only when the other two fail",
@@ -2545,6 +2548,11 @@
     "换引擎后仍没翻成，原文留着": "Still failed after switching engine — original kept",
     "这一段没有可重译的原文": "No original text to retranslate here",
     "没有别的可用引擎，已重翻一次": "No other engine available — retranslated once",
+    /* ---- 1.4.11：额度停用改为「手动启用即当天正常运行」 ---- */
+    "已启用 {s}：今天不再自动停用": "{s} enabled — it will not be auto-disabled today",
+    "{s} 已恢复可用，额度统计已重置": "{s} is usable again — quota stats reset",
+    "额度报错当天自动停用；手动「启用」即恢复正常运行，当天不再自动停用，调通一次会清掉额度统计与标签。":
+      "A quota error disables an engine for the day; tapping Enable puts it back to normal operation for the rest of the day, and one successful call clears its quota stats and badge.",
   };
   window.I18N_STRINGS = S;
 })();
