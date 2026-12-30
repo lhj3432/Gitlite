@@ -696,11 +696,20 @@
     return acc / lat > 0.08;
   }
   function hasForeignWord(s, want) {
-    var run = 0;
-    for (var i = 0; i < s.length; i++) {
-      var id = scriptOfChar(s.charCodeAt(i));
-      if (id && id !== want) { run++; if (run >= 2) return true; }
-      else run = 0;
+    var run = 0, at = 0, i, id, w;
+    for (i = 0; i <= s.length; i++) {
+      id = i < s.length ? scriptOfChar(s.charCodeAt(i)) : 0;
+      if (id && id !== want) { if (!run) at = i; run++; continue; }
+      if (run) {
+        /* 夹在中文里的短拉丁词（ZIP / AES / API / 1.8.0）是技术名，不算外语。
+           以前一律当外语：「将 ZipCrypto 改为 AES-256」这种整句被判成外语，
+           白占一次额度，回来还可能被改写成「材料设计」这类怪词。 */
+        w = s.slice(at, i);
+        /* 12 个字母以内都当技术名/产品名（ZipCrypto 9、JavaScript 10、
+           Kubernetes 10 都在里面）；再长就真是外语句子了。 */
+        if (!(want === 'cjk' && run <= 12 && /^[A-Za-z0-9.+#_\-]+$/.test(w))) return true;
+        run = 0;
+      }
     }
     return false;
   }
@@ -833,9 +842,15 @@
 
   function classOf(text, ctx) {
     var len = text.length;
-    if ((ctx && ctx.md) && len >= MD_LONG_MIN) return CLS_LONG;
+    /* 正文（.md / README / 议题 / 发布说明）里的短句也是正文，不是界面标签。
+       以前不区分：20 字的 bullet 和「Read」这种按钮一样被归成 label，
+       而 label 的引擎链只有 百度 → MyMemory —— 百度额度一用完，正文里所有短句
+       集体留英文，长段落却还能靠 DeepL 翻出来。截图里那三行英文就是这么来的：
+       三条 bullet 都在 50 字以内，正好掉进没有 DeepL 的那条链。 */
+    var md = !!(ctx && ctx.md);
+    if (md && len >= MD_LONG_MIN) return CLS_LONG;
     if (len > LONG_MIN) return CLS_LONG;
-    if (len < LABEL_MAX) return CLS_LABEL;
+    if (!md && len < LABEL_MAX) return CLS_LABEL;
     return CLS_MID;
   }
   function chainOf(cls) {
