@@ -3,8 +3,8 @@
  *
  * 这一版不再有「选一个引擎硬翻、谁先探通用谁」那套轮转，而是按内容分流：
  *
- *   短标签 / UI 文字（<50 字）        → 百度 → MyMemory(≤500B) → 保留原文
- *   中等自然语言段落（50–6000 字）    → 百度 → DeepL → MyMemory(≤500B)
+ *   短标签 / UI 文字（<50 字）        → 百度 → Bing（匿名网页链路）→ 保留原文
+ *   中等自然语言段落（50–6000 字）    → 百度 → DeepL → Bing
  *   长段落（>6000 字 或 README 正文） → DeepL → 百度 → 保留原文
  *
  * 规则原文里的几条硬约束都在这里落地：
@@ -17,8 +17,10 @@
  *     （externalCacheDir/b/tr/cache.json）—— 清缓存自然带走，A 一字节不动；
  *   · 百度按 10 次/秒限速，54003 自动降速重试；DeepL 每天字符上限（默认
  *     100000），456 当天标记不可用、长文本退回百度；
- *   · MyMemory 只在百度与 DeepL 都失败、且文本 ≤500 字节时兜底，
- *     匿名 50000 字符/天用完即停，低匹配分不落 DOM。
+ *   · Bing 走网页版匿名链路（ttranslatev3）：GET /translator 取匿名令牌
+ *     （IG / IID / params_AbusePreventionHelper），再逐条 POST；不需要 Key、
+ *     没有月额度，只在 429 / 验证码时当天退让。这是 MyMemory 的替代者
+ *     —— MyMemory 单条只吃 500 字节、当天额度几十次就光，且回的是翻译记忆库里的旧句。
  *
  * 只在应用自己的页面里跑：内置浏览器的整页翻译已经整块移除，
  * 引擎选择 / 限速 / 占位符 / 缓存只有这一份实现。
@@ -36,10 +38,12 @@
   var KEY_DEEPL_USED = 'gh_tr_deepl_used';     // { m:'2026-12', n:1234 } 本月已用
   var KEY_DEEPL_DEAD = 'gh_tr_deepl_dead';     // 456 当天标记
   var KEY_BAIDU_DEAD = 'gh_tr_baidu_dead';     // 54004 当天标记
-  var KEY_MM_DEAD = 'gh_tr_mm_dead';           // 免费额度用完 当天标记
+  var KEY_BING_DEAD = 'gh_tr_bing_dead';       // 429/验证码 当天标记
+  var KEY_MM_DEAD = 'gh_tr_mm_dead';           // 旧 MyMemory 键：只用于清理
   var KEY_DEEPL_USAGE = 'gh_tr_deepl_usage';   // { at:ts, n, cap } 来自官方 /v2/usage
   var KEY_DEEPL_PERIOD = 'gh_tr_deepl_period';
-  var KEY_MM_USED = 'gh_tr_mm_used';           // { m:'2026-12', n:1234 }
+  var KEY_MM_USED = 'gh_tr_mm_used';           // 旧 MyMemory 键：只用于清理
+  var KEY_BING_USED = 'gh_tr_bing_used';       // { m:'2026-12', n:1234 } 本月送出字符（统计用，非额度）
   var KEY_BAIDU_USED = 'gh_tr_baidu_used';     // { m:'2026-12', n:1234 }
   var KEY_OFF = 'gh_tr_off';                   // ['deepl'] 用户停用
   var KEY_MIG = 'gh_tr_v2';                    // 旧版清理由此只做一次
@@ -72,8 +76,7 @@
   /* 额度：只统计、不拦。三家都不再按字符数掐断（用户要求「取消所有限额」），
      这里唯一的用途是把本月用量显示给人看。MONTH_CAP 只是面板上的分母。 */
   var MONTH_CAP = 1000000;
-  var MM_MAX_BYTES = 500;     // 单条查询的接口上限，不是额度
-  var MM_MATCH_MIN = 0.5;
+  var BING_MAX_CHARS = 3000;  // 单条上限（网页接口没有 Key，长文逐条发，超了就留给别的引擎）
 
   var REQ_TIMEOUT = 8000;
   var CHAIN_MAX = 4;          // 一条单元最多换几个引擎（含限速重试轮）
@@ -191,13 +194,16 @@
     if (headers) for (var k in headers) if (Object.prototype.hasOwnProperty.call(headers, k)) h[k] = headers[k];
     if (hasBridge()) {
       return window.Native.http(method, url, body || null, h).then(function (res) {
-        return { status: (res && res.status) || 0, body: (res && res.body) || '' };
+        /* headers 要带回来：Bing 的匿名会话靠 set-cookie 里的 MUID 认人 */
+        return { status: (res && res.status) || 0, body: (res && res.body) || '', headers: (res && res.headers) || {} };
       });
     }
     var init = { method: method, mode: 'cors', credentials: 'omit', headers: h };
     if (body) init.body = body;
     return fetch(url, init).then(function (r) {
-      return r.text().then(function (t) { return { status: r.status, body: t }; });
+      var hs = {};
+      try { r.headers.forEach(function (v, k) { hs[k] = v; }); } catch (e) { }
+      return r.text().then(function (t) { return { status: r.status, body: t, headers: hs }; });
     });
   }
 
@@ -484,10 +490,10 @@
     return u && u.cap > 0 ? u.cap : MONTH_CAP;
   }
   function baiduSpent() { return monthUsed(KEY_BAIDU_USED); }
-  function mmSpent() { return monthUsed(KEY_MM_USED); }
+  function bingSpent() { return monthUsed(KEY_BING_USED); }
   /* 服务端说「额度用完了」只封当天。各家计费周期的起始日不一样，
      按我们的自然月去封会误伤下一个月里已经重置的帐号。 */
-  var DEAD_KEYS = { baidu: KEY_BAIDU_DEAD, deepl: KEY_DEEPL_DEAD, mymemory: KEY_MM_DEAD };
+  var DEAD_KEYS = { baidu: KEY_BAIDU_DEAD, deepl: KEY_DEEPL_DEAD, bing: KEY_BING_DEAD };
   function deadToday(k) { return prefGet(DEAD_KEYS[k], '') === today(); }
   /* 手动「启用」不是「今天免封」，只是「再给我试一次」：
      试的结果只有两种 —— 真通了（清标记、清统计、摘标签，见 noteOk）；
@@ -503,7 +509,7 @@
   function clearStats(k) {
     if (k === 'baidu') prefDel(KEY_BAIDU_USED);
     else if (k === 'deepl') { prefDel(KEY_DEEPL_USED); prefDel(KEY_DEEPL_USAGE); }
-    else prefDel(KEY_MM_USED);
+    else prefDel(KEY_BING_USED);
   }
   /* 调通一次：只要这家还挂着「今日额度已用完」标签、或刚被手动启用过，
      就说明额度其实还在（换了 Key / 扩了容 / 服务端提前恢复）——
@@ -607,28 +613,123 @@
     });
   }
 
-  /* ================= MyMemory ================= */
-  function mmSource(text) {
-    var map = { cjk: 'zh', kana: 'ja', hangul: 'ko', cyrillic: 'ru', arabic: 'ar',
-      hebrew: 'he', thai: 'th', greek: 'el', devanagari: 'hi', latin: 'en' };
-    return map[detectScript(text)] || 'en';
+  /* ================= Bing（网页版匿名链路，取代 MyMemory） =================
+   *
+   * MyMemory 的问题是硬的：单条 500 字节、当天免费额度几十次就光、命中的还是
+   * 公开翻译记忆库里的旧句子。Bing 网页版不需要 Key，也没有月额度：
+   *   ① GET https://www.bing.com/translator → 取 IG / data-iid /
+   *      params_AbusePreventionHelper=[key, token, interval]
+   *   ② POST /ttranslatev3?isVertical=1&IG=…&IID=…，表单 fromLang=auto-detect&text&token&key&to
+   * 令牌按 tokenTTL 复用（一次抓页面换 50 分钟），401/403 立刻重抓一次再重试；
+   * 429 或 ShowCaptcha 视为「这一阵被限流」—— 当天退让，交给别的引擎。
+   */
+  var BING_PAGE = 'https://www.bing.com/translator';
+  var BING_PATH = '/ttranslatev3?isVertical=1&';
+  var BING_TTL = 50 * 60 * 1000;
+  var bingCfg = null, bingAt = 0, bingPending = null, bingCookie = '';
+
+  function bingHeaders(extra) {
+    var h = {
+      'User-Agent': 'Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 ' +
+        '(KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36',
+      'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.6'
+    };
+    if (bingCookie) h['Cookie'] = bingCookie;
+    if (extra) for (var k in extra) if (Object.prototype.hasOwnProperty.call(extra, k)) h[k] = extra[k];
+    return h;
   }
-  function mmGet(text) {
-    var url = 'https://api.mymemory.translated.net/get?q=' + encodeURIComponent(text) +
-      '&langpair=' + encodeURIComponent(mmSource(text) + '|' + (TO === 'zh-Hans' ? 'zh-CN' : TO));
-    return rawRequest('GET', url, null, {}).then(function (res) {
+  /* 只留形状：桥把同名头折叠成最后一个，够用（Bing 认 MUID 一类就够） */
+  function bingGrabCookie(res) {
+    var raw = res && res.headers && res.headers['set-cookie'];
+    if (!raw) return;
+    var one = String(raw).split(';')[0];
+    if (!one || one.indexOf('=') < 0) return;
+    var parts = bingCookie ? bingCookie.split('; ') : [];
+    var name = one.slice(0, one.indexOf('='));
+    parts = parts.filter(function (x) { return x.slice(0, x.indexOf('=')) !== name; });
+    parts.push(one);
+    bingCookie = parts.join('; ');
+  }
+  function bingFetchCfg() {
+    return rawRequest('GET', BING_PAGE + '?_=' + Date.now(), null,
+      bingHeaders({ 'Accept': 'text/html,*/*' })).then(function (res) {
+      bingGrabCookie(res);
+      if (res.status !== 200) throw new Error('Bing 页面 HTTP ' + res.status);
+      var html = String(res.body || '');
+      var ig = html.match(/IG:"([^"]+)"/);
+      var iid = html.match(/data-iid="([^"]+)"/);
+      var helper = html.match(/params_AbusePreventionHelper\s?=\s?([^\]]+\])/);
+      if (!ig || !iid || !helper) throw new Error(window.I18n.t('Bing 匿名令牌解析失败'));
+      var arr = null;
+      try { arr = JSON.parse(helper[1]); } catch (e) { arr = null; }
+      if (!arr || !arr[0] || !arr[1]) throw new Error(window.I18n.t('Bing 匿名令牌内容异常'));
+      return { ig: ig[1], iid: iid[1], key: String(arr[0]), token: String(arr[1]) };
+    });
+  }
+  function bingEnsure(force) {
+    if (!force && bingCfg && Date.now() - bingAt < BING_TTL) return Promise.resolve(bingCfg);
+    if (bingPending) return bingPending;
+    bingPending = bingFetchCfg().then(function (c) {
+      bingCfg = c; bingAt = Date.now(); bingPending = null; return c;
+    }, function (err) {
+      bingPending = null; throw err;
+    });
+    return bingPending;
+  }
+  function bingPost(cfg, text, host) {
+    host = host || 'www.bing.com';
+    var url = 'https://' + host + BING_PATH +
+      'IG=' + encodeURIComponent(cfg.ig) + '&IID=' + encodeURIComponent(cfg.iid);
+    var body = 'fromLang=' + encodeURIComponent('auto-detect') +
+      '&text=' + encodeURIComponent(text) +
+      '&token=' + encodeURIComponent(cfg.token) +
+      '&key=' + encodeURIComponent(cfg.key) +
+      '&to=' + encodeURIComponent(TO || 'zh-Hans') +
+      '&tryFetchingGenderDebiasedTranslations=true';
+    return rawRequest('POST', url, body, bingHeaders({
+      'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+      'Referer': 'https://' + host + '/translator',
+      'Accept': '*/*'
+    })).then(function (res) {
+      if (res.status === 401 || res.status === 403) {
+        var eA = new Error(window.I18n.t('Bing 匿名令牌失效')); eA.stale = true; throw eA;
+      }
+      if (res.status === 429) {
+        var eR = new Error(window.I18n.t('Bing 请求过于频繁')); eR.rate = true; throw eR;
+      }
+      if (res.status !== 200) {
+        var eH = new Error('Bing HTTP ' + res.status);
+        if (res.status === 400 || res.status === 404) eH.host = true;   // 换 cn.bing.com 再来
+        throw eH;
+      }
       var d = null;
       try { d = JSON.parse(String(res.body || '')); } catch (e) { d = null; }
-      var r = d && d.responseData && d.responseData.translatedText;
-      if (!r || /MYMEMORY WARNING/i.test(r)) {
-        var eQ = new Error(window.I18n.t('MyMemory 今日额度已用完'));
-        eQ.quota = true;
-        throw eQ;
+      if (d && !Array.isArray(d) && d.ShowCaptcha) {
+        var eC = new Error(window.I18n.t('Bing 触发验证码')); eC.rate = true; eC.captcha = true; throw eC;
       }
-      var match = d && d.responseData && d.responseData.match;
-      var mv = typeof match === 'number' ? match : parseFloat(match);
-      if (isFinite(mv) && mv < MM_MATCH_MIN) throw new Error(window.I18n.t('MyMemory 匹配度过低'));
-      return norm(r);
+      var tr = d && d[0] && d[0].translations && d[0].translations[0];
+      if (!tr || typeof tr.text !== 'string' || !tr.text) throw new Error(window.I18n.t('Bing 响应格式异常'));
+      return tr.text;
+    });
+  }
+  /* 同一段文字：令牌过期就重抓一次再发，429 交给调度重试 */
+  function bingGet(text, tried) {
+    return bingEnsure(false).then(function (cfg) {
+      return bingPost(cfg, text);
+    }).catch(function (err) {
+      if (err && err.stale && !tried) {
+        return bingEnsure(true).then(function (cfg) { return bingPost(cfg, text); });
+      }
+      /* 大陆网络下 www 常被跳到 cn：同一份令牌换主机再发一次 */
+      if (err && err.host && !tried) {
+        return bingEnsure(false).then(function (cfg) {
+          return bingPost(cfg, text, 'cn.bing.com').catch(function (e2) {
+            if (e2) e2.rate = true;    // 两家都 400：多半是这条文本本身不被接受
+            throw e2;
+          });
+        });
+      }
+      throw err;
     });
   }
 
@@ -891,13 +992,13 @@
     var len = text.length;
     /* 正文（.md / README / 议题 / 发布说明）里的短句也是正文，不是界面标签。
        以前不区分：20 字的 bullet 和「Read」这种按钮一样被归成 label，
-       而 label 的引擎链只有 百度 → MyMemory —— 百度额度一用完，正文里所有短句
+       而 label 的引擎链只有 百度 → 免费兜底 —— 百度额度一用完，正文里所有短句
        集体留英文，长段落却还能靠 DeepL 翻出来。截图里那三行英文就是这么来的：
        三条 bullet 都在 50 字以内，正好掉进没有 DeepL 的那条链。 */
     var md = !!(ctx && ctx.md);
     /* body：仓库简介 / 个人简介 / 议题正文这类「内容区」，虽然不是 .md 长文，
        但同样是给人读的整句，不是按钮。四十来字的简介正好落在 50 字以下，
-       以前和「Read」一样进 label 链（只有 百度 → MyMemory），
+       以前和「Read」一样进 label 链（只有 百度 → 免费兜底），
        百度额度一用完，整页简介集体留英文 —— 和 1.4.5 修的是同一类错。 */
     var body = !!(ctx && ctx.body);
     if (md && len >= MD_LONG_MIN) return CLS_LONG;
@@ -907,12 +1008,12 @@
   }
   function chainOf(cls) {
     if (cls === CLS_LONG) return ['deepl', 'baidu'];
-    if (cls === CLS_LABEL) return ['baidu', 'mymemory'];
-    return ['baidu', 'deepl', 'mymemory'];
+    if (cls === CLS_LABEL) return ['baidu', 'bing'];
+    return ['baidu', 'deepl', 'bing'];
   }
-  var SHORT = { baidu: window.I18n.t('百度翻译'), deepl: 'DeepL', mymemory: 'MyMemory' };
+  var SHORT = { baidu: window.I18n.t('百度翻译'), deepl: 'DeepL', bing: 'Bing' };
   /* 段尾那枚小签只用极短的名字：写「百度翻译」比正文还长 */
-  var BADGE = { baidu: window.I18n.t('百度'), deepl: 'DeepL', mymemory: 'MyMemory' };
+  var BADGE = { baidu: window.I18n.t('百度'), deepl: 'DeepL', bing: 'Bing' };
   function engLabel(k) { return SHORT[k] || String(k || ''); }
   function offList() {
     var v = prefGet(KEY_OFF, []);
@@ -930,7 +1031,7 @@
     var dead = deadToday(k) && !trialOn(k);     // 手动启用放行的那一轮照常参与调度
     if (k === 'baidu') return !!(baiduAppid() && baiduKey()) && !dead;
     if (k === 'deepl') return !!deeplKey() && !dead;
-    if (k === 'mymemory') return !!u && u.bytes <= MM_MAX_BYTES && !dead;
+    if (k === 'bing') return !!u && u.text.length <= BING_MAX_CHARS && !dead;
     return false;
   }
   function engineFor(u) {
@@ -1247,10 +1348,10 @@
       .then(function () { d0.at.forEach(function (w) { delete state.wire[wireKey('deepl', w.u.text)]; }); });
   }
 
-  function runMymemory(units, seqAt) {
-    var d0 = dedupeByText(units, 'mymemory');
+  function runBing(units, seqAt) {
+    var d0 = dedupeByText(units, 'bing');
     if (!d0.at.length) return Promise.resolve();
-    /* 按「一行」收一次费：同一段文字只发一个请求，落地时展开回每个单元 */
+    /* 网页接口是「一条文本一个请求」，按行收一次费：同文只发一次，落地时展开 */
     var byLine = {};
     d0.at.forEach(function (w) {
       var j = byLine[w.at] || (byLine[w.at] = { text: w.u.text, us: [] });
@@ -1258,23 +1359,24 @@
     });
     var lines = [];
     for (var key in byLine) if (Object.prototype.hasOwnProperty.call(byLine, key)) lines.push(byLine[key]);
-    lines.forEach(function (l) { state.wire[wireKey('mymemory', l.text)] = 1; });
-    return mapLimit(lines, 4, function (l) {
+    lines.forEach(function (l) { state.wire[wireKey('bing', l.text)] = 1; });
+    return mapLimit(lines, 3, function (l) {
       if (seqAt !== undefined && seqAt !== state.seq) return null;
-      if (utf8len(l.text) > MM_MAX_BYTES) { for (var z = 0; z < l.us.length; z++) failUnit(l.us[z]); return null; }
-      return mmGet(l.text).then(function (dst) {
-        var freshM = noteOk('mymemory');
-        addUsed(KEY_MM_USED, freshM ? 0 : l.text.length);
+      if (l.text.length > BING_MAX_CHARS) { for (var z = 0; z < l.us.length; z++) failUnit(l.us[z]); return null; }
+      return bingGet(l.text, 0).then(function (dst) {
+        var fresh = noteOk('bing');
+        addUsed(KEY_BING_USED, fresh ? 0 : l.text.length);
         for (var i = 0; i < l.us.length; i++) {
-          var ok = commitUnit(l.us[i], dst);
-          if (!ok) failUnit(l.us[i]);
+          if (!commitUnit(l.us[i], dst)) failUnit(l.us[i]);
         }
       }, function (err) {
-        if (err && err.quota) markDead('mymemory');
-        for (var i = 0; i < l.us.length; i++) failUnit(l.us[i]);
+        /* 429 / 验证码：这一阵被限流，当天退让；其它错误换下一家 */
+        if (err && (err.captcha || err.rate)) markDead('bing');
+        var soft = !!(err && err.rate);
+        for (var i = 0; i < l.us.length; i++) failUnit(l.us[i], soft);
       });
     }, function () { return seqAt !== undefined && seqAt !== state.seq; })
-      .then(function () { lines.forEach(function (l) { delete state.wire[wireKey('mymemory', l.text)]; }); });
+      .then(function () { lines.forEach(function (l) { delete state.wire[wireKey('bing', l.text)]; }); });
   }
 
   /* ================= 调度 ================= */
@@ -1330,7 +1432,7 @@
         var live = units.filter(function (u) { return u.out == null && u.ci < 99; });
         if (!live.length || round >= CHAIN_MAX) return resolve(units);
         round++;
-        var groups = { baidu: [], deepl: [], mymemory: [] };
+        var groups = { baidu: [], deepl: [], bing: [] };
         for (var i = 0; i < live.length; i++) {
           var u = live[i];
           /* 缓存先于引擎：《翻译规则》「滚动时先查缓存」 */
@@ -1360,7 +1462,7 @@
         var jobs = [];
         if (groups.baidu.length) jobs.push(runBaidu(groups.baidu, seqAt));
         if (groups.deepl.length) jobs.push(runDeepl(groups.deepl, seqAt));
-        if (groups.mymemory.length) jobs.push(runMymemory(groups.mymemory, seqAt));
+        if (groups.bing.length) jobs.push(runBing(groups.bing, seqAt));
         if (!jobs.length) return resolve(units);
         Promise.all(jobs).then(function () {
           var more = units.some(function (x) { return x.out == null && x.ci < 99; });
@@ -1887,7 +1989,7 @@
   }
   /* 菜单行右侧：只放一个短数，明细在引擎面板里 */
   function usageText() {
-    var n = baiduSpent() + deeplSpentView() + mmSpent();
+    var n = baiduSpent() + deeplSpentView() + bingSpent();
     if (!deeplKey() && !baiduAppid() && !n) return window.I18n.t('未配置');
     return window.tf('本月已用 {n} 字符', { n: n });
   }
@@ -1936,8 +2038,9 @@
       return window.I18n.t('已填 Key') + ' · ' + dq +
         (deadToday('deepl') ? ' · ' + window.I18n.t('今日额度已用完，长文本走百度') : '') + retryHint('deepl');
     }
-    return window.tf('本月已用额度:{n}字符', { n: mmSpent() }) +
-      (deadToday('mymemory') ? ' · ' + window.I18n.t('今日额度已用完') : '') + retryHint('mymemory');
+    return window.I18n.t('匿名通道 · 无需 Key（本月已用') + ' ' + bingSpent() + ' ' +
+      window.I18n.t('字符）') +
+      (deadToday('bing') ? ' · ' + window.I18n.t('今日请求过多，暂退让') : '') + retryHint('bing');
   }
   /* 手动启用放行的那一轮：标签还在，但调度已经恢复，得让用户看出来在试 */
   function retryHint(k) {
@@ -1948,7 +2051,7 @@
     var rows = [
       { k: 'baidu', title: window.I18n.t('百度翻译'), role: window.I18n.t('主力：短标签与中等段落') },
       { k: 'deepl', title: 'DeepL', role: window.I18n.t('提质：README / 长段落') },
-      { k: 'mymemory', title: 'MyMemory', role: window.I18n.t('兜底：仅在前两者失败时') }
+      { k: 'bing', title: 'Bing', role: window.I18n.t('兜底：匿名网页链路，无需 Key') }
     ];
     var html = '<div class="set-group">';
     rows.forEach(function (r) {
@@ -1956,7 +2059,7 @@
       html += '<div class="set-row static" style="cursor:default;flex-direction:column;align-items:stretch;gap:6px">' +
         '<div style="display:flex;align-items:center;gap:8px">' +
         '<span style="flex:1;min-width:0;font-size:14px' + (off ? ';opacity:.5' : '') + '">' + esc(r.title) + '</span>' +
-        (r.k === 'mymemory' ? '' : '<button class="btn sm" data-key="' + r.k + '">' + (r.k === 'deepl' ? 'Key' : 'APP ID') + '</button>') +
+        (r.k === 'bing' ? '' : '<button class="btn sm" data-key="' + r.k + '">' + (r.k === 'deepl' ? 'Key' : 'APP ID') + '</button>') +
         '<button class="btn sm" data-off="' + r.k + '">' + (off ? window.I18n.t('启用') : window.I18n.t('停用')) + '</button>' +
         '</div>' +
         '<div class="row-desc" style="margin:0">' + esc(r.role) + '</div>' +
@@ -2094,7 +2197,7 @@
   }
 
   /* ================= 迁移 / 导出 / 初始化 ================= */
-  function orderList() { return ['baidu', 'deepl', 'mymemory']; }
+  function orderList() { return ['baidu', 'deepl', 'bing']; }
   function migrate() {
     if (prefGet('gh_tr_v6', '') !== '1') {
       /* 旧版那套「整天不自动封」用 gh_tr_force_on，1.4.11 起废弃，老记录清掉；
@@ -2104,10 +2207,11 @@
     }
     if (prefGet('gh_tr_v5', '') !== '1') {
       /* 1.3.65 起额度「只统计、不拦」，1.3.73 收尾：只清真正没用的旧键。
-         注意别再删 KEY_DEEPL_USED / KEY_MM_USED —— 那是当前还在用的本月记账，
+         注意别再删 KEY_DEEPL_USED / KEY_BING_USED —— 那是当前还在用的本月记账，
          早先在这里一起删过，等于把正在用的数当垃圾清了。 */
       prefDel('gh_tr_deepl_daily');     // 1.3.64 的「每日额度」计数
       prefDel('gh_tr_mm_quota');        // 更早的 MyMemory 配额键
+      prefDel(KEY_MM_DEAD); prefDel(KEY_MM_USED);   // MyMemory 已由 Bing 取代
       prefDel('gh_tr_v4');              // 上一轮迁移标记，任务已完成
       prefSet('gh_tr_v5', '1');
     }
@@ -2173,7 +2277,7 @@
     _cache: cache,
     _usage: function () {
       var u = deeplUsageCache();
-      return { baidu: baiduSpent(), deepl: deeplSpentView(), mm: mmSpent(), cap: MONTH_CAP,
+      return { baidu: baiduSpent(), deepl: deeplSpentView(), bing: bingSpent(), cap: MONTH_CAP,
         deeplCap: deeplCapView(), deeplLive: !!u };
     }
   };
