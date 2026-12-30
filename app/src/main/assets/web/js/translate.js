@@ -990,6 +990,7 @@
         n.nodeValue = cur.slice(0, n.__tr_span.s) + out + cur.slice(n.__tr_span.e);
         n.__tr_span = null;
         n.__tr_done = true;         // 这一节点到此为止；再 collect 不要重翻这段
+        n.__tr_sig = String(n.nodeValue);
 
         state.nodes.push(n);
         continue;
@@ -997,6 +998,7 @@
       if (n.__tr_orig === undefined) n.__tr_orig = n.nodeValue;
       n.nodeValue = out;
       n.__tr_done = true;
+      n.__tr_sig = String(out);          // 记下我们写进去的内容，供 observer 区分来源
       state.nodes.push(n);
       /* data-translated：规则要求的「已翻」标记。只在父元素里只有一个文本子节点时
        * 打属性 —— 否则同一父元素里别的文本节点会被一起跳过。
@@ -1298,16 +1300,23 @@
     try { return !!p.closest('.repo-desc, .repo-blurb, .profile-bio, .tr-body, [data-tr-content]'); }
     catch (e) { return false; }
   }
-  function inSkip(node, ctxMd) {
+  /* 链接标题文字不翻：一整块就是一个链接（或链接在标题里）时，翻的是「名字」而不是句子，
+     翻出来就跟点进去的东西对不上 —— 仓库名、议题标题、文件名都是这一类。
+     夹在句子中间、前后还有正文的链接照常翻，那是句子的一部分。 */
+  function isLinkTitle(p) {
+    var a = p.closest && p.closest('a[href]');
+    if (!a) return false;
+    if (a.closest && a.closest('h1,h2,h3,h4,h5,h6')) return true;
+    var blk = a.closest('p,li,td,th,dd,blockquote,div,span') || a.parentElement;
+    if (!blk) return false;
+    return norm(blk.textContent) === norm(a.textContent);
+  }
+
+  function inSkip(node) {
     var p = node.parentElement;
     if (!p) return true;
     if (!inContent(p)) return true;
-    /* 链接文字不翻：界面上「点进去」的文字（仓库名、文件名、主页地址）保持原样，
-       翻了反而认不出点的是什么。正文里的链接例外 —— 那是句子的一部分，
-       半句中文半句英文更难看。 */
-    if (!ctxMd && !inBody(p)) {
-      try { if (p.closest('a[href]')) return true; } catch (e) { }
-    }
+    if (isLinkTitle(p)) return true;
     if (p.closest) {
       try {
         if (p.closest(SKIP_SEL)) return true;
@@ -1338,7 +1347,7 @@
       }
       var p = n.parentElement;
       var skipped = skips.get(p);
-      if (skipped === undefined) { skipped = inSkip(n, ctxMd); skips.set(p, skipped); }
+      if (skipped === undefined) { skipped = inSkip(n); skips.set(p, skipped); }
       if (skipped) continue;
       /* 先做两件最便宜的判断（长度 / 是否目标语言），过了再跑 protect：
          protect 是一串正则，整页几百个节点上都跑一遍很贵，而 GitHub 页面上
@@ -1656,8 +1665,23 @@
   function watchView() {
     var view = pageRoot();
     if (!view || !window.MutationObserver) return;
-    new MutationObserver(function () {
+    new MutationObserver(function (records) {
       if (!prefGet(KEY_AUTO, false)) return;
+      /* 我们自己落地只是改 nodeValue，这些变更不必再采集一遍：
+         每翻完一批都会立刻回报一次，整页 walk 全白跑（长列表滚动时最贵）。
+         逐个看变更记录，全是「已翻节点上的文字变化」就直接略过；
+         页面自己换文本节点（childList）或改别的文字，照常 refresh。 */
+      var mine = true;
+      for (var i = 0; i < records.length; i++) {
+        var r = records[i];
+        /* 只有「内容仍是我们写进去的那份」才算自我写入；页面把文字改回原文
+           （相对时间刷新、列表原地回填）时内容对不上，要照常采集。 */
+        if (r.type === 'characterData' && r.target && r.target.__tr_done &&
+          String(r.target.nodeValue) === r.target.__tr_sig) continue;
+        mine = false;
+        break;
+      }
+      if (mine) return;
       /* 走 refresh（60ms 合并 + 先贴缓存）：原来这条 260ms 的慢路径正是
          「列表重排后闪一下英文」的时长；缓存命中时现在是同帧补回。 */
       refresh();
