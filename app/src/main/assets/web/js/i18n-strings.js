@@ -2534,6 +2534,17 @@
     "这条通知没有详情地址，已打开最近一次运行": "No detail link in this notification — opened the latest run",
     "这条通知没有详情地址，已打开 Actions 列表": "No detail link in this notification — opened the Actions list",
     "这条通知没有可打开的详情": "This notification has no detail to open",
+    /* ---- 1.4.6：译文来源小签 + 换引擎重译 ---- */
+    "译文来自 {s}": "Translated by {s}",
+    "换引擎重译": "Retranslate with another engine",
+    "复制译文": "Copy translation",
+    "复制原文": "Copy original",
+    "已复制译文": "Translation copied",
+    "已复制原文": "Original copied",
+    "已换 {s} 重译": "Retranslated with {s}",
+    "换引擎后仍没翻成，原文留着": "Still failed after switching engine — original kept",
+    "这一段没有可重译的原文": "No original text to retranslate here",
+    "没有别的可用引擎，已重翻一次": "No other engine available — retranslated once",
   };
   window.I18N_STRINGS = S;
 })();

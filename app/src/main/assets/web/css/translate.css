@@ -41,3 +41,25 @@
 /* 译文：给被翻译过的段落一个极淡的底色，方便一眼看出哪些是译文。
  * 想要「完全看不出痕迹」就把下面这段删掉。 */
 [data-translated="true"] { background: transparent; }
+
+/* 译文来源：段尾一枚 9px 小签（百度 / DeepL / MyMemory）。
+ *
+ * 用 ::after 伪元素而不是往正文里塞一个 <span>：伪元素的内容不进
+ * textContent，复制出来的还是干净的译文，不会把「·百度」一起带走。
+ * 颜色按引擎分（蓝 / 紫 / 绿），一眼能看出哪段是谁翻的，也方便判断
+ * 「某家不可用时哪些段落掉队了」。点这一段可以换引擎重译。 */
+[data-tr-eng]::after {
+  content: attr(data-tr-eng-name);
+  margin-left: 5px;
+  font-size: 9px;
+  line-height: 0;
+  letter-spacing: .02em;
+  vertical-align: super;
+  opacity: .5;
+  color: var(--fg-muted, #8b949e);
+  -webkit-user-select: none;
+  user-select: none;
+}
+[data-tr-eng="baidu"]::after { color: #3b82f6; }
+[data-tr-eng="deepl"]::after { color: #a855f7; }
+[data-tr-eng="mymemory"]::after { color: #10b981; }

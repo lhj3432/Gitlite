@@ -731,6 +731,37 @@
   var RE_AGO = /^(\d+\s+(seconds?|s|minutes?|m|hours?|h|days?|d|weeks?|w|months?|years?|y)\s*ago|just now|now|yesterday|last (hour|day|week|month|year)|刚刚|分钟前|小时前|天前|周前|个月前|年前)$/i;
   var RE_LANG = /^(actionscript|ada|assembly|bash|c|c\+\+|c#|clojure|cmake|cobol|coffee(script)?|crystal|css|d|dart|dockerfile|elixir|erlang|f#|fortran|go|gradle|groovy|haskell|html|java|javascript|julia|jupyter(\s?notebook)?|kotlin|lua|matlab|nim|nix|objective-c|ocaml|pascal|perl|php|powershell|prolog|python|r|racket|ruby|rust|scala|scheme|shell|smalltalk|solidity|sql|svelte|swift|tcl|typescript|vb\.?net|vue|vue\.js|zig)$/i;
 
+  /* 正文里这些短串本来就不该翻：许可证名、常见文档标题、全大写缩写。
+     翻出来反而怪（「MIT License」→「麻省理工许可证」），还白占一次额度。
+     只作用于 md 正文、且 ≤12 字，界面文案不受影响。 */
+  var NO_TRANS_RE = /^(mit|apache( 2\.0)?|bsd(-[23](-clause)?)?|gpl(v?[23])?|lgpl(v?[23])?|agpl(v?3)?|mpl( 2\.0)?|isc|unlicense)( license)?$|^(all rights reserved|read ?me|changelog|license|notice|contributors|contributing|code of conduct|security policy|pull request|release notes|table of contents)$/i;
+  function skipShortEnglish(s) {
+    var t = norm(s).replace(/\s+/g, ' ').trim();
+    if (!t || t.length > 12) return false;
+    if (NO_TRANS_RE.test(t)) return true;
+    /* 全大写缩写（API / SDK / CLI / JSON / HTTP）也是术语 */
+    return /^[A-Z][A-Z0-9.+#-]{1,5}$/.test(t);
+  }
+
+  /* 中文段落里夹着的一整句英文（「…这版还改了 UI：the list now loads faster…」）。
+     isTargetLanguage 判定「已经是中文」会把整段放过，那句英文就永远留着 ——
+     这里把它单独抽出来，只翻这一句，前后中文原样不动。
+     门槛：至少 5 个英文词、≥19 个字符，免得把 ZIP / API 这种单词当句子。 */
+  var RE_ASCII_SPAN = /[A-Za-z0-9][A-Za-z0-9 .,'"()!?;:\-]{18,}/g;
+  function foreignSpan(s) {
+    var m, best = null;
+    RE_ASCII_SPAN.lastIndex = 0;
+    while ((m = RE_ASCII_SPAN.exec(s))) {
+      var frag = m[0].trim();
+      if ((frag.match(/[A-Za-z]{2,}/g) || []).length < 5) continue;   // 不足 5 个词不算句子
+      if (!needTranslate(frag)) continue;                              // URL / SHA / 版本号之类
+      var at = m[0].indexOf(frag);
+      var st = { s: m.index + at, e: m.index + at + frag.length, text: frag };
+      if (!best || st.text.length > best.text.length) best = st;
+    }
+    return best;
+  }
+
   function needTranslate(s) {
     var t = norm(s);
     if (t.length < 2) return false;
@@ -859,6 +890,8 @@
     return ['baidu', 'deepl', 'mymemory'];
   }
   var SHORT = { baidu: window.I18n.t('百度翻译'), deepl: 'DeepL', mymemory: 'MyMemory' };
+  /* 段尾那枚小签只用极短的名字：写「百度翻译」比正文还长 */
+  var BADGE = { baidu: window.I18n.t('百度'), deepl: 'DeepL', mymemory: 'MyMemory' };
   function engLabel(k) { return SHORT[k] || String(k || ''); }
   function offList() {
     var v = prefGet(KEY_OFF, []);
@@ -938,15 +971,36 @@
       var n = u.nodes[i];
       if (!n || n.__tr_done) continue;
       if (!document.contains(n)) continue;
+      /* 半句翻译：只把那一段英文换掉，前后中文原样。半句不挂来源标记 ——
+         「本段由谁译」在半句场景下会误导（其余部分是原文）。 */
+      if (n.__tr_span) {
+        var cur = String(n.nodeValue || '');
+        n.nodeValue = cur.slice(0, n.__tr_span.s) + out + cur.slice(n.__tr_span.e);
+        n.__tr_span = null;
+        n.__tr_done = true;         // 这一节点到此为止；再 collect 不要重翻这段
+
+        state.nodes.push(n);
+        continue;
+      }
       if (n.__tr_orig === undefined) n.__tr_orig = n.nodeValue;
       n.nodeValue = out;
       n.__tr_done = true;
       state.nodes.push(n);
       /* data-translated：规则要求的「已翻」标记。只在父元素里只有一个文本子节点时
-       * 打属性 —— 否则同一父元素里别的文本节点会被一起跳过。 */
+       * 打属性 —— 否则同一父元素里别的文本节点会被一起跳过。
+       * data-tr-eng / data-tr-src 顺带挂上：CSS 用 ::after 在段尾显示一枚极小的
+       * 引擎名（伪元素不进 textContent，复制出来是干净译文），点这段能换引擎重译。 */
       try {
         var p = n.parentElement;
-        if (p && p.childNodes && p.childNodes.length === 1) p.setAttribute('data-translated', 'true');
+        if (p && p.childNodes && p.childNodes.length === 1) {
+          p.setAttribute('data-translated', 'true');
+          var blk = (p.closest && p.closest('p,li,h1,h2,h3,h4,h5,h6,td,th,dd,blockquote')) || p;
+          if (u.eng && blk.setAttribute) {
+            blk.setAttribute('data-tr-eng', u.eng);
+            blk.setAttribute('data-tr-eng-name', BADGE[u.eng] || u.eng);
+            blk.setAttribute('data-tr-src', n.__tr_orig);
+          }
+        }
       } catch (e) { }
     }
   }
@@ -965,6 +1019,86 @@
     return true;
   }
   function failUnit(u, keepEngine) { if (!keepEngine) u.ci++; }
+
+  /* ================= 译文来源 / 换引擎重译 ================= */
+  /**
+   * 点一段译文 → 底部菜单：告诉你这段是谁翻的，并且能换一家重翻。
+   *
+   * 为什么是「点」不是「长按」：正文里的长按留给选词（WebView 里那是系统手势），
+   * 抢过来会让人没法复制一句话。点正文本身没有别的行为，用它是安全的。
+   * 选区非空时直接放过 —— 用户正在选字，别弹菜单。
+   */
+  var blockMenuBound = false;
+  function bindBlockMenu() {
+    if (blockMenuBound) return;
+    blockMenuBound = true;
+    document.addEventListener('click', function (e) {
+      var t = e.target;
+      if (!t || !t.closest) return;
+      if (t.closest('a,button,input,textarea,select,summary,label')) return;   // 链接/控件保持原行为
+      var el = t.closest('[data-tr-eng]');
+      if (!el) return;
+      var sel = '';
+      try { sel = String((window.getSelection && window.getSelection()) || ''); } catch (err) { }
+      if (sel) return;
+      var eng = el.getAttribute('data-tr-eng') || '';
+      UI.menu(window.tf('译文来自 {s}', { s: engLabel(eng) }), [
+        { icon: 'refresh', label: window.I18n.t('换引擎重译'), key: 're' },
+        { icon: 'copy', label: window.I18n.t('复制译文'), key: 'copy' },
+        { icon: 'copy', label: window.I18n.t('复制原文'), key: 'origs' }
+      ]).then(function (k) {
+        if (k === 'copy') return UI.copy(el.textContent || '', window.I18n.t('已复制译文'));
+        if (k === 'origs') return UI.copy(el.getAttribute('data-tr-src') || '', window.I18n.t('已复制原文'));
+        if (k === 're') return retranslate(el);
+      });
+    });
+  }
+
+  /**
+   * 用「另一家」引擎把这一段重翻一遍。
+   *
+   * 复用整条调度链（限速、占位符校验、落地、来源标记都是同一份实现），
+   * 只是把 u.ci 指到当前引擎的下一个可用项、并关掉缓存读 ——
+   * 否则会把百度那条旧结果原样拿回来，看着像「点了没反应」。
+   */
+  function retranslate(el) {
+    var src = el.getAttribute('data-tr-src') || '';
+    if (!src.trim()) return UI.toast(window.I18n.t('这一段没有可重译的原文'));
+    var node = null, kids = el.childNodes || [];
+    for (var i = 0; i < kids.length; i++) {
+      if (kids[i].nodeType === 3 && String(kids[i].nodeValue || '').trim()) { node = kids[i]; break; }
+    }
+    if (!node) return UI.toast(window.I18n.t('这一段没有可重译的原文'));
+
+    var pr = protect(src);
+    var u = { text: pr.text, src: src, tokens: pr.tokens, cls: classOf(pr.text, { md: true }),
+      nodes: [node], ci: 0, eng: '', out: null, noCache: 1 };
+    var ch = chainOf(u.cls);
+    var at = ch.indexOf(el.getAttribute('data-tr-eng'));
+    var picked = '';
+    for (var j = 1; j <= ch.length; j++) {
+      var c = (at + j) % ch.length;
+      if (usable(ch[c], u)) { u.ci = c; picked = ch[c]; break; }
+    }
+    /* 只有一家能用（比如没配 DeepL）：那就用同一家绕过缓存重翻一次，
+       提示换成「没有别的可用引擎」，别让人以为真换了 */
+    if (!picked) { u.ci = at >= 0 ? at : 0; picked = ch[u.ci]; }
+    node.__tr_span = null;
+    node.__tr_done = false;
+    var k = keyOf(u);
+    delete state.tries[k]; delete state.cool[k]; state.recent[k] = null;
+    el.removeAttribute('data-tr-eng');
+    setBusy(true);
+    routeUnits([u], state.seq).then(function () {
+      setBusy(false);
+      if (u.out != null) {
+        UI.toast(picked === el.getAttribute('data-tr-eng') || !u.eng
+          ? window.I18n.t('没有别的可用引擎，已重翻一次')
+          : window.tf('已换 {s} 重译', { s: engLabel(u.eng) }));
+      }
+      else UI.toast(window.I18n.t('换引擎后仍没翻成，原文留着'));
+    });
+  }
 
   /* ================= 批处理 ================= */
   function chunkByChars(units, maxChars, maxItems) {
@@ -1056,7 +1190,8 @@
           /* 缓存先于引擎：《翻译规则》「滚动时先查缓存」 */
           var hitEng = '', hit = null;
           var ch = chainOf(u.cls);
-          for (var c = u.ci; c < ch.length; c++) {
+          /* noCache：用户点「换引擎重译」时不许拿旧结果糊弄 */
+          for (var c = u.noCache ? ch.length : u.ci; c < ch.length; c++) {
             if (!usable(ch[c], u)) continue;
             var v = cacheGet(ck(ch[c], u.text));
             if (v) { hitEng = ch[c]; hit = v; break; }
@@ -1147,8 +1282,19 @@
       var src = norm(n.nodeValue);
       if (src.length < 2) continue;
       var mix = scriptMixed(src);
-      if (!mix.letters || isTargetLanguage(src, mix)) continue;
-      var pr = protect(src);
+      if (!mix.letters) continue;
+      /* 已经是目标语言的段落：只有 md 正文里「夹着一整句英文」才继续，
+         并且只翻那一句（sp 记下它的位置）。界面文字不做这种拆句。 */
+      var sp = null;
+      if (isTargetLanguage(src, mix)) {
+        if (!ctxMd) continue;
+        sp = foreignSpan(src);
+        if (!sp) continue;
+      }
+      var base = sp ? sp.text : src;
+      /* 正文里的许可证名 / 文档标题 / 全大写缩写：本来就不该翻，别发出去白占额度 */
+      if (!sp && ctxMd && skipShortEnglish(base)) continue;
+      var pr = protect(base);
       if (pr.text.length > BAIDU_MAX_CHARS) continue;       // 超长单节点不拆，留原文
       if (!needTranslate(pr.text)) continue;
       if (isOurOut(norm(pr.text))) continue;        // 页面重画时带回来的就是我们自己的译文
@@ -1159,11 +1305,19 @@
         top = r.top;
         if (!whole && !(r.bottom > -pad && r.top < vh + down)) continue;
       }
-      out.push({ node: n, text: pr.text, src: src, tokens: pr.tokens,
-        cls: classOf(pr.text, { md: !!ctxMd }), top: top });
+      out.push({ node: n, text: pr.text, src: base, tokens: pr.tokens,
+        cls: classOf(pr.text, { md: !!ctxMd }), top: top,
+        span: sp ? { s: sp.s, e: sp.e } : null });
     }
     out.sort(function (a, b) { return Math.abs(a.top - vh / 2) - Math.abs(b.top - vh / 2); });
     return out;
+  }
+
+  /* 同一个文本节点只收一次：collect 会随页面变化反复跑，同一个中文段落里那句英文
+     可能被算成四份候选并进同一个单元，落地时就把「百译:」连贴四遍。 */
+  function addNode(u, n) {
+    for (var i = 0; i < u.nodes.length; i++) if (u.nodes[i] === n) return;
+    u.nodes.push(n);
   }
 
   function makeUnits(cands) {
@@ -1178,7 +1332,10 @@
         byKey[key] = u;
         units.push(u);
       }
-      u.nodes.push(c.node);
+      /* 半句翻译的偏移是「这一处」的，挂在节点上而不是单元上 ——
+         同一个英文句子出现在两段里，前后偏移并不一样。 */
+      if (c.span) c.node.__tr_span = c.span;
+      addNode(u, c.node);
     }
     return units;
   }
@@ -1198,7 +1355,7 @@
     for (var i = 0; i < queue.length; i++) waiting[queue[i].cls + '|' + queue[i].text] = queue[i];
     for (var j = 0; j < units.length; j++) {
       var u = units[j], w = waiting[u.cls + '|' + u.text];
-      if (w) { for (var k = 0; k < u.nodes.length; k++) w.nodes.push(u.nodes[k]); }
+      if (w) { for (var k = 0; k < u.nodes.length; k++) addNode(w, u.nodes[k]); }
       else { waiting[u.cls + '|' + u.text] = u; queue.push(u); }
     }
     if (!t0) t0 = Date.now();
@@ -1726,6 +1883,7 @@
     patchHistory();
     watchView();
     watchScroll();
+    bindBlockMenu();
     if (prefGet(KEY_AUTO, false)) {
       setTimeout(function () {
         var units = collectNew();
@@ -1741,6 +1899,7 @@
     toggle: toggle,
     refresh: function () { refresh(); },
     menu: openMenu,
+    retranslate: retranslate,
     chooseEngine: engineSheet,
     manage: engineSheet,
     clearCache: function () { clearCache(true); },
