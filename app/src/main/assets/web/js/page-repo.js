@@ -5277,6 +5277,105 @@
   window.editFile = editFile;
   window.newFile = newFile;
 
+  /* ============ 上传失败怎么讲清楚 ============
+   * 上传失败有三种完全不同的原因，处置办法也完全不同：
+   *   · 网络/限流（transient）—— 等一会儿重试就行；
+   *   · 没权限 —— 换个有写权限的仓库或分支；
+   *   · 被仓库规则拦下（push protection：内容里检出密钥）—— 重试一万次也过不去，
+   *     要么改文件内容，要么去 GitHub 仓库设置里放行。
+   * toast 只有两行，塞 6 个文件名必然被截断；而且用户最先想知道的是
+   * 「这属于哪种、我该做什么」，所以把清单和处置建议放进可滚动的弹层。
+   */
+  /**
+   * 把 GitHub 的错误响应整理成「一句原因 + 是否被仓库规则拦下」。
+   *
+   * 为什么单独一份：422 的原因差得很远 —— 没权限、内容不合法、或者
+   * push protection 在文件里检出了密钥。只看 message 全都长成
+   * 「Repository rule violations found」，用户完全不知道该做什么。
+   * 真正的线索在 errors[]（例：Secret detected in content）。
+   */
+  function parseApiError(status, body) {
+    var T = window.I18n.t;
+    var msg = '', details = [];
+    try {
+      var b = JSON.parse(body || '{}') || {};
+      msg = b.message || '';
+      (b.errors || []).forEach(function (x) {
+        var t = (x && (x.message || x.code)) || '';
+        if (t && details.indexOf(t) < 0) details.push(t);
+      });
+    } catch (e) {
+    }
+    var low = (msg + ' ' + details.join(' ')).toLowerCase();
+    /* 只认真正的「密钥」字样。不能拿「Repository rule violations found」
+       当判据 —— 分支保护、提交信息规范也回这句，把它们都说成「检出密钥」
+       等于给用户指错方向。 */
+    var blocked = (status === 422 || status === 409) &&
+      (low.indexOf('secret') >= 0 || low.indexOf('push protection') >= 0);
+    var reason;
+    if (blocked) reason = T('内容里检测到疑似密钥');
+    else if (msg && details.length) reason = msg + '（' + details.join('；') + '）';
+    else reason = msg || details.join('；') || ('HTTP ' + status);
+    return { message: msg, details: details, blocked: blocked, reason: reason };
+  }
+
+  function uploadFailReason(x) {
+    var T = window.I18n.t;
+    if (!x || !x.error) return T('未知错误');
+    if (x.error.blocked) return T('内容里检测到疑似密钥');
+    var r = x.error.reason || x.error.message || T('未知错误');
+    var p = (x.item && x.item.path) || '';
+    /* error.message 自带「上传 xxx 失败：」前缀，清单里已经写了文件名，去掉免得重复 */
+    var pre = window.I18n.t('上传 ') + p + window.I18n.t(' 失败：');
+    if (p && r.indexOf(pre) === 0) r = r.slice(pre.length);
+    return r;
+  }
+
+  function uploadFailSummary(failed) {
+    var T = window.I18n.t;
+    var blocked = [], other = [];
+    (failed || []).forEach(function (x) {
+      var line = '· ' + (((x.item && x.item.path) || '?')) + '：' + uploadFailReason(x);
+      if (x.error && x.error.blocked) blocked.push(line);
+      else other.push(line);
+    });
+    var out = {
+      head: '', body: '', blocked: blocked.length, total: blocked.length + other.length
+    };
+    if (blocked.length) {
+      out.head = window.tf('{n} 个文件被仓库规则拦下', { n: blocked.length });
+      out.body = blocked.join('\n') +
+        '\n\n' + T('这不是网络问题，重试也不会通过。三种处理办法：') +
+        '\n' + T('1. 打开这些文件，把里面的密钥删掉或换成占位符，再上传一次；') +
+        '\n' + T('2. 或到 GitHub 网页端这个仓库的 Settings → Code security 里，对这次检测点「允许」，再回来上传；') +
+        '\n' + T('3. 也可以先把其他文件传上去，这几个之后单独处理。');
+      if (other.length) {
+        out.body += '\n\n' + window.tf('另外 {n} 个没传成功：', { n: other.length }) + '\n' +
+          other.join('\n');
+      }
+    } else {
+      out.head = window.tf('{n} 个文件没传成功', { n: other.length });
+      out.body = other.join('\n');
+    }
+    return out;
+  }
+
+  /** 长清单弹层：能滚动、能选中复制（toast 做不到） */
+  function showUploadFail(sum) {
+    if (!sum) return;
+    UI.sheet({
+      title: sum.head,
+      body: '<pre style="white-space:pre-wrap;word-break:break-all;font-size:13px;' +
+        'line-height:1.65;margin:0;color:var(--fg)">' + window.Util.esc(sum.body) + '</pre>',
+      foot: UI.sheetFoot({ cancel: window.I18n.t('知道了') }),
+      onMount: function (body, close) {
+        /* sheetFoot 只负责画按钮，点击要自己接（UI.sheet 不替调用方绑 data-no） */
+        var no = document.getElementById('sheet-root').querySelector('[data-no]');
+        if (no) no.onclick = close;
+      }
+    });
+  }
+
   /* ============ 上传文件到仓库（对标官网 Add file → Upload files） ============ */
   function uploadFile(repo, ref, dirpath) {
     if (!window.Session.isLogin) return UI.toast(window.I18n.t('请先登录'));
@@ -5533,12 +5632,20 @@
                 e0.transient = true;
                 throw e0;
               }
-              var m = '';
-              try { m = (JSON.parse(res.body) || {}).message || ''; } catch (e) {
-    }
-              var e1 = new Error(window.I18n.t('上传 ') + f.path + window.I18n.t(" 失败") +
-                (m ? '：' + m : '（HTTP ' + st + '）'));
-              e1.transient = isTransient(st, res && res.headers);
+              var pe = parseApiError(st, res.body);
+              var e1;
+              if (pe.blocked) {
+                /* 被仓库规则拦下：重试一万次也一样，别让它进重试队列 */
+                e1 = new Error(window.I18n.t('上传 ') + f.path +
+                  window.I18n.t(' 被仓库规则拦下：') + pe.reason);
+                e1.blocked = true;
+                e1.reason = pe.reason;
+              } else {
+                e1 = new Error(window.I18n.t('上传 ') + f.path + window.I18n.t(" 失败：") + pe.reason);
+                e1.reason = pe.reason;
+              }
+              e1.transient = pe.blocked ? false : isTransient(st, res && res.headers);
+              e1.status = st;
               throw e1;
             });
           }
@@ -5615,14 +5722,12 @@
             /* 失败隔离：一个文件传不上去，不该连累其余的。
                以前是「有失败 → 整批不提交」，234 个成功也白传。
                现在成功的照常提交，失败的列出来告诉用户。 */
-            var hard = null;
-            r.failed.forEach(function (x) {
-              if (!hard && x.error && !x.error.transient) hard = x.error;
-            });
             if (!entries.length) {
-              var first = hard || (r.failed[0] && r.failed[0].error);
-              throw new Error(r.failed.length + window.I18n.t(' 个文件上传失败：') +
-                (first && first.message ? first.message : window.I18n.t('未知错误')));
+              /* 一个都没传上去：结论 + 清单交给弹层，toast 只说这一句 */
+              var sumAll = uploadFailSummary(r.failed);
+              var e0 = new Error(window.tf('{n} 个文件都没传上去', { n: sumAll.total }));
+              e0.detail = sumAll;
+              throw e0;
             }
             /* 文件都传完了，剩下一段是「建树 + 提交」—— 这段时间不刷进度条，
                用户会以为卡住了，明确说一句正在进行哪一步 */
@@ -5634,11 +5739,11 @@
             return commitUploads(repo, branch, msg, entries).then(function () {
               if (r.failed.length) {
                 /* 提交成功了，但有部分文件没传上去 —— 说清楚，别假装没事 */
-                var pick = hard || r.failed[0].error;
-                var e = new Error(window.I18n.t("已提交 ") + entries.length + window.I18n.t(" 个文件，") +
-                  r.failed.length + window.I18n.t(" 个没传成功：") +
-                  (pick && pick.message ? pick.message : window.I18n.t('未知错误')));
+                var sumPart = uploadFailSummary(r.failed);
+                var e = new Error(window.tf('已提交 {ok} 个，{bad} 个没传上去',
+                  { ok: entries.length, bad: r.failed.length }));
                 e.partial = true;
+                e.detail = sumPart;
                 throw e;
               }
               return null;
@@ -5713,8 +5818,21 @@
                 window.Router.go('/' + repo.full_name + '/tree/' + encodeURIComponent(branch) +
                   (dir ? '/' + encodePath(dir) : ''));
                 window.Router.reload();
+                UI.toast(e.message || window.I18n.t('未知错误'));
+                /* 路由换页会把所有弹层关掉，所以清单等页面渲染完再开 */
+                if (e.detail) {
+                  var det = e.detail;
+                  setTimeout(function () { showUploadFail(det); }, 700);
+                }
+                return;
               }
-              UI.toast((e && e.partial ? '' : window.I18n.t('上传失败：')) + (e.message || window.I18n.t('未知错误')));
+              /* 全失败且原因不止一句（多数是被仓库规则拦下）：清单走弹层，
+                 toast 那两行放不下文件名和处置办法 */
+              if (e && e.detail) {
+                showUploadFail(e.detail);
+                return;
+              }
+              UI.toast(window.I18n.t('上传失败：') + (e && e.message ? e.message : window.I18n.t('未知错误')));
             });
             return;
           }
@@ -5769,11 +5887,12 @@
                   // _cb 的回执是 {status, body} —— 4xx/5xx 在这里转成失败，
                   // 让后面的 .catch 统一给提示（GitHub 的报错正文就在 body 里）
                   if (res && res.status >= 400) {
-                    var m = '';
-                    try { m = (JSON.parse(res.body) || {}).message || ''; } catch (e) {
-    }
-                    var e2 = new Error(m || ('HTTP ' + res.status));
-                    e2.transient = isTransient(res.status, res.headers);
+                    var pe2 = parseApiError(res.status, res.body);
+                    var e2 = new Error(pe2.reason);
+                    e2.reason = pe2.reason;
+                    e2.blocked = pe2.blocked;
+                    e2.status = res.status;
+                    e2.transient = pe2.blocked ? false : isTransient(res.status, res.headers);
                     throw e2;
                   }
                   return res;
@@ -5801,6 +5920,12 @@
               UI.loading(false);
               hideProg();
               unlock();
+              if (e && e.blocked) {
+                /* 单文件也可能被 push protection 拦（内容里有 token），
+                   处置办法和批量被拦完全一样，走同一个弹层 */
+                showUploadFail(uploadFailSummary([{ item: { path: path }, error: e }]));
+                return;
+              }
               UI.toast(window.I18n.t('上传失败：') + (e.status === 422 ? window.I18n.t("无写入权限或内容不合法") : e.message));
             });
         };
