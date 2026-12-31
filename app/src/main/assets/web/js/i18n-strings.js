@@ -2534,7 +2534,6 @@
     "在浏览器参与讨论": "Join this discussion in browser",
     "在浏览器打开讨论": "Open discussions in browser",
     /* ---- 1.4.3：没有详情地址的通知（CheckSuite 的 url 官方就是 null） ---- */
-    "这条通知没有详情地址，已打开最近一次运行": "No detail link in this notification — opened the latest run",
     "这条通知没有详情地址，已打开 Actions 列表": "No detail link in this notification — opened the Actions list",
     "这条通知没有可打开的详情": "This notification has no detail to open",
     /* ---- 1.4.6：译文来源小签 + 换引擎重译 ---- */

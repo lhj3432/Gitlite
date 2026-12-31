@@ -1,3 +1,42 @@
+# GitLite v1.4.16（通知里的 actions 条目先给列表，不再猜「最新一次运行」）
+
+> 版本 1.4.16 / 1004016。拿不到真实运行地址时，通知点进去只到仓库的 Actions 运行记录列表，
+> 不再替你挑一次运行。
+
+## 一、改了什么
+
+| 入口 | 改前 | 改后 |
+| --- | --- | --- |
+| 通知没有 url（ci_activity 常见） | 卡 10 分钟窗口，`?per_page=1` 取最新一次 → 直接进那次运行 | 提示「没有详情地址」，进 `/{repo}/actions` 列表 |
+| `subject.url` 是 `/check-suites/{id}` | 先拉 check-suite 详情拿 `head_sha`，再按提交反查运行 | 不拉详情，直接进 `/{repo}/actions` 列表 |
+| `subject.url` 是 `/actions/runs/{id}` | 进运行详情 | 不变（有真地址就进详情） |
+| 详情里有 `html_url` 但只是提交/检查页 | 按 `head_sha` 反查 `runs[0]`，失败退提交页 | 一律进 `/{repo}/actions` 列表 |
+
+为什么不再猜：最新那次未必是这条通知对应的运行，点进去看到别的提交反而像「点错了」；
+列表按时间倒序，要哪次点哪次更直给，还少一次接口请求。
+
+## 二、顺手省掉的请求
+
+- 删掉 `openNewestRunIfFresh()` 与 `RUN_FRESH_MS`（每次点击省 1 次 `/actions/runs?per_page=1`）
+- 删掉 `openSubject` 里的 `head_sha` 反查（省 1 次 `/actions/runs?head_sha=…`）
+- check-suite / check-run 的通知不再先拉详情（省 1 次 `/check-suites/{id}`）
+
+一次点击从最多 3 个请求降到 1 个（列表页自己那一次）。标已读逻辑不变，点开即读。
+
+## 三、实测
+
+| 场景 | 通知形态 | 结果 |
+| --- | --- | --- |
+| A | url 为 null、CheckSuite、有 repo | `#/{repo}/actions` + 提示，0 次猜测请求 |
+| B | `subject.url = /check-suites/99` | `#/{repo}/actions`，check-suite 详情 0 次 |
+| C | `subject.url = /actions/runs/456` | 正常运行详情 |
+| D | 同 A 的另一条 | `#/{repo}/actions` + 提示，0 次猜测请求 |
+
+四场景 `pageerror` 为空；八页中英冒烟 `ERR: []`；翻译链路回归 A–F 全过。
+
+**包信息**：1.4.16 / `1004016`，980 285 字节，SHA-256 `8bb3e6a6…d4fc0a`，
+`SRC_SHA256 = bf9421e8…57b0e4`；前端 32 文件 0 问题，证书一致，存储违规 0。**未推送。**
+
 # GitLite v1.4.15（兜底引擎换成 Bing 匿名链路，MyMemory 整块下掉）
 
 > 版本 1.4.15 / 1004015。按你给的脚本把 MyMemory 换成 Bing 网页版匿名通道：不用 Key、没有月额度，

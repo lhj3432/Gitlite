@@ -1411,6 +1411,14 @@
     var url = o.url || '', id = o.id, type = o.type || '', onRead = o.onRead;
     var full = repoOfApiUrl(url) || o.repo || '';
 
+    /* check-suite / check-run 的 id 不是运行 id，拿来也定不到具体是哪一次运行 ——
+       直接进仓库的 Actions 列表，连详情都不必拉（省一次请求），仍按「已打开」标已读。 */
+    if (isActionsType(type) && full && /\/check-(?:suites|runs)\/\d+/.test(url)) {
+      markReadThread(id, onRead);
+      window.Router.go('/' + full + '/actions');
+      return;
+    }
+
     /* 有些通知天生没有详情地址：CheckSuite 的 subject.url 在官方接口里**就是 null**
        （2026-12-30 实测仓库里两条 ci_activity 通知 url / latest_comment_url 均为 null，
        只给了标题「Build APK workflow run failed for main branch」）。
@@ -1419,10 +1427,11 @@
     if (!url) {
       markReadThread(id, onRead);
       if (isActionsType(type) && full) {
-        if (!openNewestRunIfFresh(full, o.updated)) {
-          UI.toast(window.I18n.t('这条通知没有详情地址，已打开 Actions 列表'));
-          window.Router.go('/' + full + '/actions');
-        }
+        /* 没有地址就不猜「最新一次运行」：最新未必是这条通知对应的那次，
+           点进去看到别的提交还会以为点错了。统一送到运行记录列表，
+           列表按时间倒序，要哪次点哪次（也省掉一次接口请求）。 */
+        UI.toast(window.I18n.t('这条通知没有详情地址，已打开 Actions 列表'));
+        window.Router.go('/' + full + '/actions');
         return;
       }
       UI.toast(window.I18n.t('这条通知没有可打开的详情'));
@@ -1455,37 +1464,6 @@
       if (w) { window.openWeb(w); return; }
       UI.toast(window.I18n.t("打开失败：") + e.message);
     });
-  }
-
-  /**
-   * CheckSuite 通知没有运行 id，只能「猜」一次：刚跑完的通知，最新那次运行就是它。
-   *
-   * 用通知的 updated_at 卡一个 10 分钟窗口 —— 超出窗口就不再猜（几天后才点开，
-   * 最新运行早就换了别的），直接给 Actions 列表更诚实。
-   * 猜是按「最新一次」取的，多花一个请求（per_page=1），只在这类没有地址的行上发生。
-   *
-   * @returns true 表示已经接手跳转，调用方不要再自己跳
-   */
-  var RUN_FRESH_MS = 10 * 60 * 1000;
-  function openNewestRunIfFresh(full, when) {
-    var t = Date.parse(when || '');
-    if (!t || Date.now() - t > RUN_FRESH_MS) return false;
-    UI.loading(true);
-    window.API.get('/repos/' + full + '/actions/runs', { per_page: 1 }, { cache: 0 }).then(function (r) {
-      UI.loading(false);
-      var run = ((r.data && r.data.workflow_runs) || [])[0];
-      if (run && run.id) {
-        UI.toast(window.I18n.t('这条通知没有详情地址，已打开最近一次运行'));
-        window.Router.go('/' + full + '/actions/' + run.id);
-      } else {
-        UI.toast(window.I18n.t('这条通知没有详情地址，已打开 Actions 列表'));
-        window.Router.go('/' + full + '/actions');
-      }
-    }).catch(function () {
-      UI.loading(false);
-      window.Router.go('/' + full + '/actions');
-    });
-    return true;
   }
 
   /**
@@ -1527,18 +1505,13 @@
       return true;
     }
     /* Actions：运行 id 能直接进运行详情；check-suite / check-run 的 id 不是运行 id，
-       先问一次拿 head_sha，剩下的交给 openSubject 那套「按 head_sha 反查运行」。 */
+       也不再拿 head_sha 去猜是哪一次运行 —— 直接进仓库的 Actions 列表。 */
     if ((m = surl.match(/\/repos\/([^/]+\/[^/]+)\/actions\/runs\/(\d+)/))) {
       window.Router.go('/' + m[1] + '/actions/' + m[2]);
       return true;
     }
     if ((m = surl.match(/\/repos\/([^/]+\/[^/]+)\/check-(?:suites|runs)\/(\d+)/))) {
-      var repoFull = m[1];
-      window.API.get(surl.replace('https://api.github.com', '')).then(function (r) {
-        openSubject(type, r.data || {}, surl, repoFull);
-      }).catch(function () {
-        window.Router.go('/' + repoFull + '/actions');
-      });
+      window.Router.go('/' + m[1] + '/actions');
       return true;
     }
     /* 讨论：站内没有页面，交给系统浏览器（走统一外链确认） */
@@ -1565,31 +1538,12 @@
       return;
     }
 
-    /* ② Actions：CheckSuite 的 id 不是运行 id，得反查一次 ——
-       /actions/runs?head_sha= 是官方唯一能按提交定位运行的过滤条件 */
+    /* ② Actions：只有链接里带运行 id 才进运行详情；其余（CheckSuite / CheckRun 的 id
+       不是运行 id）一律落到仓库的 Actions 列表 —— 不再按 head_sha 去猜「最新一次」，
+       猜错会把人带到别的提交上，还白花一次请求。列表按时间倒序，点哪次看哪次。 */
     if (isActionsType(type)) {
       var rm = html.match(/github\.com\/([^/]+\/[^/]+)\/actions\/runs\/(\d+)/);
       if (rm) { window.Router.go('/' + rm[1] + '/actions/' + rm[2]); return; }
-      var sha = d.head_sha || d.head_commit && d.head_commit.id || '';
-      if (full && sha) {
-        UI.loading(true);
-        window.API.get('/repos/' + full + '/actions/runs', { head_sha: sha, per_page: 5 }, { cache: 0 })
-          .then(function (r) {
-            UI.loading(false);
-            var runs = (r.data && r.data.workflow_runs) || [];
-            if (runs.length) window.Router.go('/' + full + '/actions/' + runs[0].id);
-            else window.Router.go('/' + full + '/commit/' + sha);
-          })
-          .catch(function () {
-            UI.loading(false);
-            window.Router.go('/' + full + '/commit/' + sha);
-          });
-        return;
-      }
-      if (d.pull_requests && d.pull_requests.length && d.pull_requests[0].number) {
-        window.Router.go('/' + full + '/pull/' + d.pull_requests[0].number);
-        return;
-      }
       if (full) { window.Router.go('/' + full + '/actions'); return; }
     }
 
