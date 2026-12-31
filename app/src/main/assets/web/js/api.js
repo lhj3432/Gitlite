@@ -743,6 +743,28 @@
       }
     },
 
+    /**
+     * 下载整个文件夹：清单交给原生打成一个 zip。
+     *
+     * 为什么不在这里逐个文件调 downloadRepoFile —— 落盘层只有「单层目录 +
+     * 扁平文件名」，逐个下会把结构压平，还会在下载管理页刷出一长串任务。
+     * 老桥没有这个方法时返回 false，调用方据此提示「请更新」。
+     *
+     * @param filesJson [{e,api,raw,size}]，e 是 zip 里的条目名（含顶层文件夹）
+     */
+    downloadDirZip: function (filesJson, zipName, headers) {
+      var NB = window.NativeBridge;
+      if (!(NB && typeof NB.downloadDirZip === 'function')) return false;
+      try {
+        var r = NB.downloadDirZip(String(filesJson || '[]'), zipName || 'folder.zip',
+          headers ? JSON.stringify(headers) : null);
+        return r !== false;
+      } catch (e) {
+        this._lastErr = (e && e.message) ? String(e.message) : String(e || '');
+        return false;
+      }
+    },
+
     installApk: function (url, filename, headers, category) {
       var NB = window.NativeBridge;
       if (!(NB && typeof NB.installApk === 'function')) {
@@ -1915,7 +1937,7 @@
      * 拿输出的哈希对「设置 → 关于 → 源码指纹」里显示的那串，
      * 一致就说明手上的包确实来自这份源码。
      */
-    SRC_SHA256: '7c508bacddf142a6d8f66dfa89b9673ccc05656ecc6ffae8dc168a605b812abe'
+    SRC_SHA256: 'a902efbd91d3c626d3f56e29964a48c87e64983d8a0641ae31bcd659df30fbf6'
   };
 
   window.API = API;

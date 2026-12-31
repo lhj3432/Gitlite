@@ -1575,6 +1575,95 @@
     window.openWeb(rawUrl);
   }
 
+  /* ------------------------------------------------------------
+   * 下载整个文件夹（原生打包成 zip）
+   * ------------------------------------------------------------
+   * 为什么不在这里逐个文件调下载 ——
+   *   落盘层是「单层目录 + 安全文件名」的模型（safeName 把 / 换成 _），
+   *   逐个下会把结构压平：sub/a.txt 落成 sub_a.txt；几十个文件还会在下载
+   *   管理页刷出一长串任务。原生打一个 zip：一条任务、一个文件、解压即得
+   *   完整目录树。
+   *
+   * 为什么用 trees 接口清点 ——
+   *   contents 要一层层问，目录深一点就是十几次往返；trees?recursive=1 一次
+   *   拿全，还带每个文件的 size（正好拿来算总进度）。它有 truncated 标志
+   *   （超大仓库会被截断），遇到就退回逐层收集 —— 宁可慢，也不漏文件。
+   * ------------------------------------------------------------ */
+  /* 与原生 DIRZIP_MAX_FILES 绑定：两边同时改，否则会「前端说要、原生只取一半」 */
+  var MAX_ZIP_FILES = 300;
+
+  function listDirFiles(repo, ref, dirPath) {
+    var prefix = dirPath ? dirPath + '/' : '';
+    return window.API.get('/repos/' + repo.full_name + '/git/trees/' + encodePath(ref),
+      { recursive: 1 }, { cache: 0 }).then(function (r) {
+      var d = r && r.data;
+      if (!d || !Array.isArray(d.tree) || d.truncated) return null;
+      var out = [];
+      d.tree.forEach(function (t) {
+        if (!t || t.type !== 'blob') return;
+        if (prefix && String(t.path).indexOf(prefix) !== 0) return;
+        out.push({ path: t.path, size: t.size > 0 ? t.size : 0 });
+      });
+      return out;
+    }).catch(function () { return null; });
+  }
+
+  function downloadRepoDir(repo, ref, dirPath, folderName) {
+    var T = window.I18n.t;
+    var notSupported = function () {
+      UI.toast(T('当前版本不支持打包下载，请更新到最新版'));
+    };
+    if (!window.Native || typeof window.Native.downloadDirZip !== 'function') {
+      notSupported();
+      return;
+    }
+    var name = folderName || fpathBase(dirPath) || 'folder';
+    UI.busy(true, T('正在清点文件夹…'));
+    /* 先 trees 一次拿全；截断或接口不通时退回逐层收集（没 size，进度按文件数走） */
+    return listDirFiles(repo, ref, dirPath).then(function (list) {
+      if (list !== null) return list;
+      return listFilesDeep(repo, dirPath, ref, [], 0, { files: 0, dirs: 0 })
+        .then(function (arr) {
+          return (arr || []).map(function (it) { return { path: it.path, size: 0 }; });
+        });
+    }).then(function (files) {
+      UI.busy(false);
+      if (!files || !files.length) {
+        UI.toast(T('这个文件夹是空的'));
+        return;
+      }
+      var cut = false;
+      if (files.length > MAX_ZIP_FILES) { files = files.slice(0, MAX_ZIP_FILES); cut = true; }
+      /* 令牌只给 contents 接口；raw 与镜像由原生摘掉凭据（和单文件下载同一套） */
+      var headers = null;
+      if (window.Native && typeof window.Native.authHeaders === 'function') {
+        headers = window.Native.authHeaders();
+        if (headers) headers.Accept = 'application/vnd.github.raw';
+      }
+      var base = dirPath ? dirPath + '/' : '';
+      var out = files.map(function (f) {
+        var rel = (base && f.path.indexOf(base) === 0) ? f.path.slice(base.length) : f.path;
+        return {
+          /* e 就是 zip 里的条目名：带一层同名文件夹，解压出来不会散成一地文件 */
+          e: name + '/' + rel,
+          api: 'https://api.github.com/repos/' + repo.full_name + '/contents/' +
+            encodePath(f.path) + '?ref=' + encodeURIComponent(ref),
+          raw: 'https://raw.githubusercontent.com/' + repo.full_name + '/' +
+            encodePath(ref) + '/' + encodePath(f.path),
+          size: f.size || 0
+        };
+      });
+      if (!window.Native.downloadDirZip(JSON.stringify(out), name + '.zip', headers || null)) {
+        notSupported();
+        return;
+      }
+      if (cut) UI.toast(window.tf('文件太多，只打包前 {n} 个', { n: MAX_ZIP_FILES }));
+    }).catch(function (e) {
+      UI.busy(false);
+      UI.toast(T('清点文件夹失败：') + (e && e.message ? e.message : e));
+    });
+  }
+
   function bindFileLongPress(repo, ref, entries, box) {
     if (!window.UI || typeof window.UI.bindLongPress !== 'function') return;
     var canWrite = window.Session.isLogin && canPush(repo);
@@ -1606,8 +1695,8 @@
    * 条目按**目标类型**（文件 / 文件夹）和**所处上下文**自动增删 ——
    *   · 列表里：「打开」有意义；正在看内容时没有（已经在看了）。
    *   · 文件：复制内容、复制 Raw 链接、下载文件、分享、重命名、移动、删除。
-   *   · 文件夹：没有内容和 Raw 链接可复制；整个目录的下载做不了，所以
-   *     菜单里不再出现「下载」这条（以前是一条点不动的灰条目）。
+   *   · 文件夹：没有内容和 Raw 链接可复制；整目录打包下载由原生做，
+   *     所以有一条「下载文件夹（zip）」。
    *
    * @param o {repo, ref, path, name, isDir, sha, el, box, canWrite,
    *           mode:'list'|'view', getText(), onDeleted()}
@@ -1626,13 +1715,14 @@
       items.push({ icon: isDir ? 'file-directory-fill' : 'file', label: T('打开'), key: 'open' });
     }
     /*
-      文件夹不再有「下载」这条。
-
-      原来给的是「下载（暂不支持整个目录）」—— 一个点不动的灰条目，摆在菜单里
-      只会让人以为是坏了。「整个目录打包下载」git 本身也没有（要先把子树的 blob
-      全拉下来再压，代价和失败面都大），所以整条删掉，而不是继续标灰。
-      文件那几条（复制内容 / Raw 链接 / 下载文件 / 分享）照旧按类型给。
+      文件夹只剩「下载文件夹（zip）」这一条 —— 下载文件那几条
+      （复制内容 / Raw 链接 / 下载文件 / 分享）只有文件才有。
+      整目录打包由原生做：一条任务、一个 zip，解压即得完整目录树；
+      这条路不进目录就无法实现（落盘层只认单层目录 + 扁平文件名）。
     */
+    if (isDir) {
+      items.push({ icon: 'download', label: T('下载文件夹（zip）'), key: 'dldir' });
+    }
     if (!isDir) {
       if (o.canWrite && o.mode === 'view') {
         /* 就地改字要一个渲染容器，所以只有「正在看这个文件」时才有这条 */
@@ -1684,6 +1774,7 @@
       }
       if (k === 'raw') return UI.copy(rawUrl, T('Raw 链接已复制'));
       if (k === 'dl') return downloadRepoEntry(repo, ref, path, entry);
+      if (k === 'dldir') return downloadRepoDir(repo, ref, path, name);
       if (k === 'share') {
         var shareUrl = repo.html_url + '/' + (isDir ? 'tree' : 'blob') + '/' +
           encodeURIComponent(ref) + '/' + path;

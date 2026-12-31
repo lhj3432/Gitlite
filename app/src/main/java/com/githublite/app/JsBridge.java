@@ -2254,6 +2254,338 @@ public class JsBridge {
     }
 
     /* ============================================================
+     * 下载文件夹：原生把整棵子树打成 zip
+     * ------------------------------------------------------------
+     * 为什么不是前端逐个文件下载 ——
+     *   落盘层只有「单层目录 + 扁平安全文件名」这一种模型（safeName 会把
+     *   / 换成 _），逐个下必然把目录结构压平；几十个文件还会在下载管理页
+     *   刷出一长串任务。这里一条任务、一个 zip，解压就是完整目录树。
+     *
+     * 通道怎么选 ——
+     *   和单文件下载同一套顺序：带令牌的 contents 接口 → raw 直连 →
+     *   镜像。区别只是「按文件走」：第一个文件定下哪条能走，后面的就跟着
+     *   走（prefer 记住下标），不为每个文件都把死路试一遍。
+     *
+     * 失败怎么算 ——
+     *   单个文件取不到不影响整包：记进失败清单，最后点名告诉用户哪几个
+     *   没取到，而不是整包作废。
+     * ============================================================ */
+    /** 与前端 MAX_ZIP_FILES 绑定：两边同时改，否则会出现「前端说要、原生只取一半」 */
+    private static final int DIRZIP_MAX_FILES = 300;
+    /** 小于这个体积的文件先落内存，取完再写进 zip —— 半路失败不会留下截断条目 */
+    private static final long DIRZIP_MEM_CAP = 8L * 1024 * 1024;
+
+    @JavascriptInterface
+    public void downloadDirZip(String filesJson, String zipName, String headersJson) {
+        final String name = (zipName == null || zipName.isEmpty()) ? "folder.zip" : safeName(zipName);
+        final java.util.List<String[]> items = new java.util.ArrayList<>();   /* {entry, api, raw, size} */
+        long sum = 0;
+        int skipped = 0;
+        try {
+            org.json.JSONArray a = new org.json.JSONArray(filesJson == null ? "[]" : filesJson);
+            for (int i = 0; i < a.length(); i++) {
+                org.json.JSONObject o = a.optJSONObject(i);
+                if (o == null) continue;
+                String entry = o.optString("e", "");
+                if (entry == null || entry.isEmpty()) continue;
+                /* 条目名来自仓库路径，正常不会有这些；留着是防「解压时写到目录外面」
+                   （zip slip）——压缩包会被别的工具解开，不能只信自己这一侧 */
+                if (entry.startsWith("/") || entry.contains("../")
+                        || entry.contains("\\")) continue;
+                if (items.size() >= DIRZIP_MAX_FILES) { skipped++; continue; }
+                long sz = o.optLong("size", -1);
+                items.add(new String[]{entry, o.optString("api", ""), o.optString("raw", ""),
+                        String.valueOf(sz)});
+                if (sz > 0) sum += sz;
+            }
+        } catch (Throwable ignored) { }
+        if (items.isEmpty()) {
+            toast("这个文件夹里没有文件");
+            return;
+        }
+        final boolean cut = skipped > 0;
+        final long totalBytes = sum > 0 ? sum : -1;
+        /* 一条任务：下载管理页靠它显示进度条与取消按钮。
+           candCount 给 1 —— 这条任务在列表里不该出现「更换通道」
+           （通道是按文件内部轮换的，用户点它没法表达「换哪个文件」）。 */
+        final StreamTask st = new StreamTask(streamSeq.getAndDecrement(), name, null, 1);
+        st.total = totalBytes;
+        streamTasks.put(st.id, st);
+        startWatch();
+        toast("开始打包下载：" + name);
+        pool.execute(() -> runDirZip(st, name, items, headersJson, cut));
+    }
+
+    /**
+     * 打一个目录的 zip：逐文件取、逐条写入、可取消。
+     *
+     * <p>写临时文件再用 {@link #moveToPublicDownloads} 落盘 —— 半路取消或
+     * 失败时用户不会在 Download/ 里看到一个坏 zip。
+     */
+    private void runDirZip(StreamTask st, String zipName, java.util.List<String[]> items,
+                           String headersJson, boolean cut) {
+        final File tmp = new File(stageDir(),
+                "dirzip-" + System.currentTimeMillis() + "-" + safeName(zipName));
+        /* 下载管理页那一栏的通道名：这条任务走的不是某一条加速线路，
+           而是「按文件轮换」的打包 —— 如实写出来，别让人以为在走直连 */
+        st.channel = "打包";
+        final java.util.List<String> fails = new java.util.ArrayList<>();
+        /* contents 接口要 Accept: raw 才吐文件字节；raw 与镜像必须摘掉令牌
+           （带着它只会把私有库判成匿名访问） */
+        final java.util.Map<String, String> apiH = headersFrom(headersJson);
+        apiH.put("Accept", "application/vnd.github.raw");
+        final java.util.Map<String, String> plainH = headersFrom(headersJson);
+        plainH.remove("Authorization");
+        plainH.remove("Cookie");
+        final java.util.List<String> mirrors = new java.util.ArrayList<>();
+        try {
+            for (DownloadChannels.Ch c : DownloadChannels.list()) {
+                if (c.prefix == null || c.prefix.isEmpty()) continue;
+                mirrors.add(c.prefix);
+            }
+        } catch (Throwable ignored) { }
+        java.util.zip.ZipOutputStream zos = null;
+        try {
+            zos = new java.util.zip.ZipOutputStream(
+                    new java.io.BufferedOutputStream(new java.io.FileOutputStream(tmp), 128 * 1024),
+                    java.nio.charset.StandardCharsets.UTF_8);
+            /* 打包下载要的是「快」不是「小」：BEST_SPEED 换时间，
+               源码与图片本来压不了多少 */
+            zos.setLevel(java.util.zip.Deflater.BEST_SPEED);
+            int prefer = 0;      /* 记住上一条能走的路，后续文件先试它 */
+            for (String[] it : items) {
+                if (st.canceled) throw new java.io.IOException("已取消");
+                String entry = it[0], api = it[1], raw = it[2];
+                prefer = zipFetchAndWrite(st, zos, entry, api, apiH, raw, plainH, mirrors, prefer, fails);
+            }
+            zos.finish();
+            zos.close();
+            zos = null;
+            if (st.canceled) throw new java.io.IOException("已取消");
+
+            String[] outName = new String[1];
+            /* 体量先量好：落盘是「复制」不是「改名」，但有的通道（用户自选目录）
+               会在发布后动到源文件，量晚一步就可能拿到 0 */
+            final long bytes = tmp.length();
+            if (!moveToPublicDownloads(tmp, zipName, null, outName)) {
+                throw new java.io.IOException("落盘失败（存储空间或权限）");
+            }
+            final String saved = (outName[0] == null || outName[0].isEmpty())
+                    ? safeName(zipName) : outName[0];
+            final int failN = fails.size();
+            final boolean trimmed = cut;
+            final String failBody = joinFails(fails);
+            recordDownloadHistory(zipName, saved, "", bytes, "", "打包", false);
+            activity.runOnUiThread(() -> {
+                Toast.makeText(activity, "已保存到 Download/" + dlRoot() + "/" + saved,
+                        Toast.LENGTH_SHORT).show();
+                if (trimmed) {
+                    toast("文件太多，这次只打包了前 " + DIRZIP_MAX_FILES + " 个");
+                }
+                if (failN > 0) {
+                    showFailDetail("有 " + failN + " 个文件没取到", failBody);
+                }
+            });
+        } catch (Throwable t) {
+            try { if (zos != null) zos.close(); } catch (Throwable ignored) { }
+            try { tmp.delete(); } catch (Throwable ignored) { }
+            if (st.canceled) {
+                toast("已取消下载 " + zipName);
+            } else {
+                final String why = (t.getMessage() == null || t.getMessage().isEmpty())
+                        ? t.toString() : t.getMessage();
+                showFailDetail("打包下载失败：" + zipName, why
+                        + (fails.isEmpty() ? "" : "\n\n已取到的 " + (items.size() - fails.size())
+                        + " 个文件也一并作废（不会留下半个 zip）。\n以下文件出错：\n" + joinFails(fails)));
+            }
+        } finally {
+            st.running = false;
+            streamTasks.remove(st.id);
+            try { tmp.delete(); } catch (Throwable ignored) { }
+        }
+    }
+
+    /**
+     * 取一个文件并写进 zip，返回下次优先使用的候选下标。
+     *
+     * <p>小文件先落内存再写条目 —— zip 流不能回退，直接边下边写的话，
+     * 半路断网会留下一个 CRC 错的截断条目，解压时整包都报错。绝大多数
+     * 源码/文档都在这个尺寸以内，等于「要么完整要么没有」。
+     */
+    private int zipFetchAndWrite(StreamTask st, java.util.zip.ZipOutputStream zos, String entry,
+                                 String api, java.util.Map<String, String> apiH,
+                                 String raw, java.util.Map<String, String> plainH,
+                                 java.util.List<String> mirrors, int prefer,
+                                 java.util.List<String> fails) {
+        java.util.List<String> urls = new java.util.ArrayList<>();
+        java.util.List<java.util.Map<String, String>> hs = new java.util.ArrayList<>();
+        if (api != null && !api.isEmpty()) { urls.add(api); hs.add(apiH); }
+        if (raw != null && !raw.isEmpty()) {
+            urls.add(raw); hs.add(plainH);
+            for (String p : mirrors) { urls.add(p + raw); hs.add(plainH); }
+        }
+        if (urls.isEmpty()) { fails.add(entry + "（没有可用地址）"); return prefer; }
+        /* 从上一次成功的那条开始试，绕一圈覆盖全部候选 */
+        String lastErr = "";
+        for (int k = 0; k < urls.size(); k++) {
+            if (st.canceled) return prefer;
+            int idx = (prefer + k) % urls.size();
+            try {
+                zipWriteOne(st, zos, entry, urls.get(idx), hs.get(idx));
+                return idx;
+            } catch (Throwable e) {
+                lastErr = (e.getMessage() == null || e.getMessage().isEmpty())
+                        ? e.toString() : e.getMessage();
+                if (st.canceled) return prefer;
+            }
+        }
+        fails.add(entry + "（" + lastErr + "）");
+        return prefer;
+    }
+
+    /** 单个文件：先读到内存（小文件）或直接流式写入 zip 条目 */
+    private void zipWriteOne(StreamTask st, java.util.zip.ZipOutputStream zos, String entry,
+                             String urlStr, java.util.Map<String, String> headers) throws Exception {
+        String current = urlStr;
+        java.util.Map<String, String> h = new java.util.HashMap<>(headers);
+        java.net.HttpURLConnection c = null;
+        for (int hop = 0; hop <= 6; hop++) {
+            String proto = new java.net.URL(current).getProtocol();
+            if (!"http".equalsIgnoreCase(proto) && !"https".equalsIgnoreCase(proto)) {
+                throw new java.io.IOException("地址不支持");
+            }
+            c = (java.net.HttpURLConnection) new java.net.URL(current).openConnection();
+            st.conn = c;
+            c.setInstanceFollowRedirects(false);
+            c.setConnectTimeout(7000);
+            c.setReadTimeout(45000);
+            c.setRequestProperty("User-Agent", "GitLite/1.0");
+            for (java.util.Map.Entry<String, String> e : h.entrySet()) {
+                String k = e.getKey(), v = e.getValue();
+                if (k == null || v == null || v.isEmpty()) continue;
+                if ("user-agent".equalsIgnoreCase(k) || "host".equalsIgnoreCase(k)) continue;
+                c.setRequestProperty(k, v);
+            }
+            int code = c.getResponseCode();
+            if (code >= 300 && code < 400) {
+                String loc = c.getHeaderField("Location");
+                try { c.disconnect(); } catch (Throwable ignored) { }
+                if (loc == null || loc.isEmpty()) throw new java.io.IOException("HTTP " + code);
+                String next = new java.net.URL(new java.net.URL(current), loc).toString();
+                if (!sameHostName(urlStr, next)) { h.remove("Authorization"); h.remove("Cookie"); }
+                current = next;
+                continue;
+            }
+            if (code < 200 || code >= 300) {
+                String msg = "HTTP " + code;
+                try { c.disconnect(); } catch (Throwable ignored) { }
+                /* 404 最常见：分支上这个文件被删了、或私有库没有权限 */
+                throw new java.io.IOException(msg);
+            }
+            /* 免费代理「200 + 一张错误页」的老毛病：类型先判一道 */
+            String ct = c.getContentType();
+            String lower = entry.toLowerCase(java.util.Locale.US);
+            boolean isHtml = lower.endsWith(".html") || lower.endsWith(".htm")
+                    || lower.endsWith(".xhtml");
+            if (!isHtml && ct != null && ct.toLowerCase(java.util.Locale.US).contains("text/html")) {
+                try { c.disconnect(); } catch (Throwable ignored) { }
+                throw new java.io.IOException("返回的是网页");
+            }
+            long len = -1;
+            try { len = c.getContentLengthLong(); } catch (Throwable ignored) { }
+            try (java.io.InputStream in = c.getInputStream()) {
+                if (len >= 0 && len <= DIRZIP_MEM_CAP) {
+                    /* 小文件：整份拿到内存，成功后才建条目 —— 失败不会污染 zip */
+                    long startDone = st.done;
+                    java.io.ByteArrayOutputStream bo =
+                            new java.io.ByteArrayOutputStream((int) Math.max(64, len));
+                    byte[] buf = new byte[64 * 1024];
+                    int n;
+                    long got = 0;
+                    while ((n = in.read(buf)) > 0) {
+                        if (st.canceled) throw new java.io.IOException("已取消");
+                        bo.write(buf, 0, n);
+                        got += n;
+                        bumpProgress(st, startDone, got);
+                        if (got > DIRZIP_MEM_CAP) throw new java.io.IOException("文件过大");
+                    }
+                    zos.putNextEntry(new java.util.zip.ZipEntry(entry));
+                    bo.writeTo(zos);
+                    zos.closeEntry();
+                    return;
+                }
+                /* 大文件（或长度未知）：只能边下边写，接受「断了就没这个文件」 */
+                long startDone = st.done;
+                zos.putNextEntry(new java.util.zip.ZipEntry(entry));
+                byte[] buf = new byte[64 * 1024];
+                int n;
+                long got = 0;
+                while ((n = in.read(buf)) > 0) {
+                    if (st.canceled) throw new java.io.IOException("已取消");
+                    zos.write(buf, 0, n);
+                    got += n;
+                    bumpProgress(st, startDone, got);
+                }
+                zos.closeEntry();
+                return;
+            } finally {
+                try { c.disconnect(); } catch (Throwable ignored) { }
+            }
+        }
+        throw new java.io.IOException("重定向次数过多");
+    }
+
+    /** 进度按 200ms 节流刷新（前端 1 秒轮询一次，写太密没意义） */
+    private void bumpProgress(StreamTask st, long startDone, long fileBytes) {
+        long now = System.currentTimeMillis();
+        if (now - st.lastDataAt > 200) st.lastDataAt = now;
+        st.done = startDone + fileBytes;
+    }
+
+    /**
+     * 追加一条「下载完成」历史。
+     *
+     * <p>抽出来是因为现在有两条路会落文件（单文件流式 / 目录打包）：两边
+     * 各写一遍「加锁 + 去重 + 截断」很容易一处改了另一处忘掉，历史里就会
+     * 出现重复条目或者长到撑爆本地存储。
+     */
+    private void recordDownloadHistory(String name, String saved, String url, long bytes,
+                                       String category, String channel, boolean install) {
+        try {
+            JSONObject o = new JSONObject();
+            o.put("name", name);
+            o.put("saved", saved);
+            o.put("url", url == null ? "" : url);
+            o.put("dlId", -1);
+            o.put("ok", true);
+            o.put("bytes", bytes);
+            o.put("sub", category == null ? "" : category);
+            o.put("time", System.currentTimeMillis());
+            o.put("install", install);
+            o.put("sha", "");
+            o.put("channel", channel == null ? "" : channel);
+            synchronized (dlHistory) {
+                loadHistoryLocked();
+                prependHistoryLocked(o);
+                dedupeLatestLocked();
+                while (dlHistory.length() > HISTORY_MAX) {
+                    dlHistory.remove(dlHistory.length() - 1);
+                }
+                saveHistoryLocked();
+            }
+        } catch (Throwable ignored) { }
+    }
+
+    private static String joinFails(java.util.List<String> fails) {
+        StringBuilder sb = new StringBuilder();
+        for (String f : fails) {
+            if (sb.length() > 0) sb.append('\n');
+            sb.append(f);
+        }
+        return sb.toString();
+    }
+
+    /* ============================================================
      * Actions 运行日志：下载 zip 并解压成文本交给前端
      * ------------------------------------------------------------
      * 为什么要原生来做 ——
@@ -4730,27 +5062,7 @@ public class JsBridge {
             final boolean fInstall = willInstall;
             activity.runOnUiThread(() -> {
                 try {
-                    JSONObject o = new JSONObject();
-                    o.put("name", name);
-                    o.put("saved", fSaved);
-                    o.put("url", url);
-                    o.put("dlId", -1);
-                    o.put("ok", true);
-                    o.put("bytes", fBytes);
-                    o.put("sub", category == null ? "" : category);
-                    o.put("time", System.currentTimeMillis());
-                    o.put("install", fInstall);
-                    o.put("sha", "");
-                    o.put("channel", fChannel);
-                    synchronized (dlHistory) {
-                        loadHistoryLocked();
-                        prependHistoryLocked(o);
-                        dedupeLatestLocked();
-                        while (dlHistory.length() > HISTORY_MAX) {
-                            dlHistory.remove(dlHistory.length() - 1);
-                        }
-                        saveHistoryLocked();
-                    }
+                    recordDownloadHistory(name, fSaved, url, fBytes, category, fChannel, fInstall);
                 } catch (Throwable ignored) { }
 
                 if (fInstall) {
