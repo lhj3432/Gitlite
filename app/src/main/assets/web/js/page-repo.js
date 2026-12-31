@@ -1236,8 +1236,18 @@
          收集顺序不重要（只是凑一份待删清单），并发是安全的。 */
       var dirs = [];
       items.forEach(function (it) {
-        if (it.type === 'dir') dirs.push(it);
-        else if (it.type === 'file') { out.push({ path: it.path, sha: it.sha }); stats.files++; }
+        if (it.type === 'dir') { dirs.push(it); return; }
+        /* 文件之外，符号链接与子模块（gitlink）也是要删的条目 ——
+           以前只收 type 'file'，含链接/子模块的目录走「按文件标删」时删不干净。
+           普通文件的 mode 留空（contents 分不清 100644 / 100755），
+           由调用方用 modeIndex 补；链接与子模块的 mode 这里就能定。 */
+        if (it.type !== 'file' && it.type !== 'symlink' && it.type !== 'submodule') return;
+        /* mode 就是 git 的 mode；kind 是 contents 的说法（file/symlink/submodule），
+           只用来过滤「能不能当文件下载」—— tree API 的 type 只认 blob / tree / commit，
+           把 kind 直接当 type 传上去会被 422 拒。 */
+        out.push({ path: it.path, sha: it.sha,
+                   mode: it.type === 'file' ? '' : modeOfContents(it), kind: it.type });
+        stats.files++;
       });
       stats.dirs += dirs.length;
       return mapLimit(dirs, UPLOAD_CONCURRENCY, function (d) {
@@ -1502,13 +1512,28 @@
     });
   }
 
-  /** 删整目录·第二条路：把每个文件都标成 sha:null（官方文档里的写法）。
-   *  目录里文件不多时请求体也就几 KB，几十上百条也只是一次提交。 */
-  function deletePathsInOneCommit(repo, ref, paths, msg) {
-    var entries = (paths || []).filter(Boolean).map(function (p) {
-      return { path: p, mode: '100644', type: 'blob', sha: null };
+  /** 删整目录·第二条路：把每个条目都标成 sha:null（官方文档里的写法）。
+   *  目录里文件不多时请求体也就几 KB，几十上百条也只是一次提交。
+   *
+   *  条目允许是路径字符串（老调用）或 {path,mode,type}。删除本身只看 sha:null，
+   *  mode 不参与匹配，但「这里写死 100644」被改名那条链抄走过一次、丢了可执行位 ——
+   *  所以统一按条目自带的 mode / type 落，缺的用递归树索引补，补不到才退 100644。 */
+  function deletePathsInOneCommit(repo, ref, items, msg) {
+    var list = (items || []).filter(Boolean).map(function (it) {
+      return (typeof it === 'string') ? { path: it } : it;
     });
-    return commitTreeChanges(repo, ref, entries, msg).then(function (r) {
+    if (!list.length) return Promise.reject(new Error(window.I18n.t('目录没有被改动')));
+    var needIdx = list.some(function (it) { return !it.mode; });
+    var idxP = needIdx ? modeIndex(repo, ref) : Promise.resolve(null);
+    return idxP.then(function (idx) {
+      var entries = list.map(function (it) {
+        var mode = it.mode || (idx && idx[it.path]) || '100644';
+        /* tree API 的 type 只有 blob / tree / commit：160000 是子模块（commit），
+           其余（含 120000 符号链接）都算 blob。 */
+        return { path: it.path, mode: mode, type: (mode === '160000') ? 'commit' : 'blob', sha: null };
+      });
+      return commitTreeChanges(repo, ref, entries, msg);
+    }).then(function (r) {
       if (!r.changed) throw new Error(window.I18n.t('目录没有被改动'));
       return r;
     });
@@ -1624,7 +1649,8 @@
       if (list !== null) return list;
       return listFilesDeep(repo, dirPath, ref, [], 0, { files: 0, dirs: 0 })
         .then(function (arr) {
-          return (arr || []).map(function (it) { return { path: it.path, size: 0 }; });
+          return (arr || []).filter(function (it) { return !it.kind || it.kind === 'file'; })
+            .map(function (it) { return { path: it.path, size: 0 }; });
         });
     }).then(function (files) {
       UI.busy(false);
@@ -1902,7 +1928,7 @@
         var out = [];
         files.forEach(function (f) {
           var rel = f.path.slice(oldPath.length);   // 以 / 开头
-          var mode = idx[f.path] || '100644';
+          var mode = f.mode || idx[f.path] || '100644';
           var type = (mode === '160000') ? 'commit' : 'blob';
           out.push({ path: newPath + rel, mode: mode, type: type, sha: f.sha });
           out.push({ path: f.path, mode: mode, type: type, sha: null });
@@ -2202,7 +2228,7 @@
           /* 先走最快那条（摘目录条目），不行再按文件标删，两条都被拒才退回逐个删 ——
              三层都失败通常是分支保护，那时逐个删同样会被挡，用户能看到具体报错。 */
           var oneShot = deleteDirInOneCommit(repo, ref, dirPath, msg).catch(function () {
-            return deletePathsInOneCommit(repo, ref, files.map(function (f) { return f.path; }), msg);
+            return deletePathsInOneCommit(repo, ref, files, msg);
           });
           return oneShot.then(function () {
             UI.busy(false);
