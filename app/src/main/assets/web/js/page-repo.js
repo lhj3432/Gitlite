@@ -1567,9 +1567,9 @@
   function fpathDir(p) { var i = String(p).lastIndexOf('/'); return i < 0 ? '' : String(p).slice(0, i); }
   function fpathBase(p) { var s2 = String(p); return s2.slice(s2.lastIndexOf('/') + 1); }
 
-  /** 把「旧路径 → 新路径」翻译成 tree 接口要的条目数组。
-   *  写入项带原 blob 的 sha（等于「内容不动，只换位置」），删除项 sha 置 null。 */
-  function pathEntries(repo, ref, treeSha, oldPath, newPath, isDir) {
+  /** 老办法：把整棵树摊平，逐个 blob 造「新路径 + 旧路径置空」两条条目。
+   *  只在「子树引用」那条捷径走不通时用（见 pathEntries）。 */
+  function pathEntriesLegacy(repo, ref, treeSha, oldPath, newPath, isDir) {
     function fromTree() {
       return window.API.get('/repos/' + repo.full_name + '/git/trees/' + treeSha,
         { recursive: 1 }, { cache: 0 }).then(function (r) {
@@ -1626,6 +1626,88 @@
        大仓库那棵树有好几 MB。文件夹没法用 contents 一次列全，才走 tree。 */
     if (!isDir) return fromContents();
     return fromTree().then(function (hit) { return hit || fromContents(); });
+  }
+
+  /** 这一次改名里读树的入口：同一棵树只请求一次（父树经常被读两遍）。 */
+  function treeReader(repo) {
+    var cache = {};
+    return function (tree) {
+      if (cache[tree]) return Promise.resolve(cache[tree]);
+      return window.API.get('/repos/' + repo.full_name + '/git/trees/' + tree,
+        null, { cache: 0 }).then(function (r) {
+        var list = (r && r.data && r.data.tree) || [];
+        cache[tree] = list;
+        return list;
+      });
+    };
+  }
+
+  /** 沿路径逐层下钻，找出某一段在树里的条目（含 mode / type / sha）与它的父树。
+   *  逐层取、不递归 —— recursive=1 在几十万文件的大仓库上会被服务端截断，
+   *  而「截断」意味着看不见的文件不会被搬走，改完名字目录里就少东西。 */
+  function digTreeEntry(read, baseTree, path) {
+    var segs = String(path || '').split('/').filter(Boolean);
+    if (!segs.length) return Promise.reject(new Error(window.I18n.t('没有找到要修改的文件')));
+    var chain = Promise.resolve({ tree: baseTree, parent: '', last: null });
+    segs.forEach(function (seg) {
+      chain = chain.then(function (st) {
+        return read(st.tree).then(function (list) {
+          for (var i = 0; i < list.length; i++) {
+            if (list[i].path === seg) return { tree: list[i].sha, parent: st.tree, last: list[i] };
+          }
+          throw new Error(window.I18n.t('没有找到要修改的文件'));
+        });
+      });
+    });
+    return chain;
+  }
+
+  /** 目标位置是不是已经有同名项：有就停下来，别把别人的文件覆盖掉 */
+  function pathTaken(read, baseTree, parentDir, name) {
+    var got = parentDir
+      ? digTreeEntry(read, baseTree, parentDir).then(function (st) { return st.tree; })
+      : Promise.resolve(baseTree);
+    return got.then(read).then(function (list) {
+      for (var i = 0; i < list.length; i++) if (list[i].path === name) return true;
+      return false;
+    }).catch(function () { return false; });   // 新路径的父目录还不存在 → 肯定没冲突
+  }
+
+  /** 把「旧路径 → 新路径」翻译成 tree 条目。
+   *
+   *  文件夹只给两条：新路径直接指向旧的子树 sha，旧路径置空。
+   *  内容是同一批 tree / blob 对象，等于「整棵子树挂到新位置」——
+   *  文件多少、套几层都一样是两条，mode（可执行位、symlink）也原样保留。
+   */
+  function pathEntriesViaTree(repo, baseTree, oldPath, newPath, isDir) {
+    var read = treeReader(repo);
+    return digTreeEntry(read, baseTree, oldPath).then(function (st) {
+      var hit = st.last || {};
+      if (isDir && hit.type !== 'tree') throw new Error(window.I18n.t('这不是文件夹'));
+      var entries = hit.type === 'tree'
+        ? [{ path: newPath, mode: '040000', type: 'tree', sha: hit.sha },
+           { path: oldPath, mode: '040000', type: 'tree', sha: null }]
+        : [{ path: newPath, mode: hit.mode || '100644', type: 'blob', sha: hit.sha },
+           { path: oldPath, mode: hit.mode || '100644', type: 'blob', sha: null }];
+      return pathTaken(read, baseTree, fpathDir(newPath), fpathBase(newPath)).then(function (taken) {
+        if (taken) {
+          var e = new Error(window.I18n.t('目标位置已经有同名项，换一个名字再试'));
+          e.conflict = true;
+          throw e;
+        }
+        return entries;
+      });
+    });
+  }
+
+  /** 统一入口：先走子树引用，走不通再退回摊平的老办法。
+   *  「目标重名」是我们自己的判断，必须原样报给用户，不能让老办法去覆盖。 */
+  function pathEntries(repo, ref, treeSha, oldPath, newPath, isDir) {
+    return pathEntriesViaTree(repo, treeSha, oldPath, newPath, isDir)
+      .catch(function (e) {
+        if (e && e.conflict) throw e;
+        return pathEntriesLegacy(repo, ref, treeSha, oldPath, newPath, isDir);
+      });
   }
 
   /** 一个提交里完成路径变更：读分支头 → 造新 tree → 造 commit → 挪分支 */
@@ -1690,7 +1772,7 @@
           ? window.I18n.t("只改名称，文件夹里的内容整体搬过去；不能含斜杠。")
           : window.I18n.t("只改名称，不改所在目录；改扩展名会让文件按另一种类型打开，请留意。")) + '</div></div>')
       + (isDir ? '<div class="hint" style="padding:0 12px 8px;color:var(--fg-muted)">' +
-          window.I18n.t("内容较多时会一次提交全部文件，可能等几秒。") + '</div>' : '')
+          window.I18n.t("整棵子树一次提交，文件再多、套几层都不会变慢。") + '</div>' : '')
       + '<div class="field"><label>' + window.I18n.t('提交说明') + '</label>' +
         UI.input({ id: 'mv-msg',
           value: (isMove ? window.I18n.t('移动 ') : window.I18n.t('重命名 ')) + base +
