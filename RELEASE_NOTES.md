@@ -1,3 +1,39 @@
+# GitLite v1.4.22（上传文件夹的目录名不再是一串 file_L3N0b3JhZ2Uv…）
+
+> 版本 1.4.22 / 1004022。修的是「文件夹明明叫 Download/5，仓库里却出现
+> `file_L3N0b3JhZ2UvZW11bGF0ZWQvMC9Eb3dubG9hZC9HaXRMaXRlLzU` 这么个目录」。
+
+## 一、问题出在「名字从哪来」
+
+所选目录的名字会成为仓库里的顶层文件夹。原来的做法是切 documentId 的最后一段：
+
+```java
+String docId = DocumentsContract.getTreeDocumentId(tree);   // primary:Download/GitLite
+String name = docId.substring(docId.lastIndexOf('/') + 1);  // GitLite
+```
+
+对 AOSP「内部存储」提供方一直侥幸正确。但 Downloads 与第三方文件管理器的提供方
+给的是**不透明 id**：`file_<base64(真实路径)>`。那串里没有 `/`，切出来就是整个
+id —— 而它 base64 解码后其实是 `/storage/emulated/0/Download/GitLite/5`。
+
+documentId 本来就是「标识」，不是「名字」，不该拿来猜。
+
+## 二、现在怎么取
+
+1. 先问 provider 要 `DISPLAY_NAME`（这是权威名字，各种提供方都得给）；
+2. 拿不到再从 documentId 退，认三种常见形态：
+   `primary:Download/GitLite` → `GitLite`；`raw:/storage/…/GitLite` → `GitLite`；
+   `file_<base64>` → 解码后取最后一段（上面那串就是 `5`）；
+3. 名字会拼进仓库路径，统一清一遍 `\ / : * ? " < > |` 与控制字符、去掉开头的点、
+   截到 100 字符，清空了就退回 `folder`。
+
+## 三、万一还是没解出来
+
+选完文件夹后，「上传到目录」那一栏会照旧自动填上（看得见、改得掉）。如果名字
+看起来像个不透明 id（`file_`/`raw_`/`msf_` 前缀，或 32 位以上纯 base64 字符），
+会多提示一句「文件夹名可能不可靠，可在『上传到目录』里改成你要的名字」——
+正常名字（含中文、空格、点）不会被打扰。
+
 # GitLite v1.4.21（上传被仓库规则拦下时，说清楚是什么、该怎么办）
 
 > 版本 1.4.21 / 1004021。修的是「上传文件夹失败，只给你一句

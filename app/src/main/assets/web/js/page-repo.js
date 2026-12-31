@@ -5277,6 +5277,20 @@
   window.editFile = editFile;
   window.newFile = newFile;
 
+  /**
+   * 这个名字像不像「系统的不透明 id」而不是真文件夹名。
+   *
+   * 判据故意窄：要么带 file_ 前缀，要么长且只由 base64 字符组成、没有空格 ——
+   * 正常文件夹名（含中文、空格、点）一律不判可疑，免得天天弹提示。
+   */
+  function looksLikeOpaqueId(name) {
+    var n = String(name || '');
+    if (!n) return false;
+    if (/^(file|raw|msf|content)[_:-]/i.test(n)) return true;
+    if (n.length >= 32 && /^[A-Za-z0-9+/=_-]+$/.test(n) && n.indexOf(' ') < 0) return true;
+    return false;
+  }
+
   /* ============ 上传失败怎么讲清楚 ============
    * 上传失败有三种完全不同的原因，处置办法也完全不同：
    *   · 网络/限流（transient）—— 等一会儿重试就行；
@@ -5527,6 +5541,11 @@
                  得说出来 —— 不然用户以为整个文件夹都传上去了 */
               if (files.length >= MAX_TREE_FILES) {
                 UI.toast(window.tf('文件太多，只取了前 {n} 个，请分批上传', { n: MAX_TREE_FILES }));
+              } else if (looksLikeOpaqueId(meta.name)) {
+                /* 有的文件提供方不给真名字，只给一串 id（原生已尽量解出真名，
+                   但万一没解出来，这串会原样变成仓库里的目录名）。
+                   提前说一句，比传完发现目录名不对要好。 */
+                UI.toast(window.I18n.t('文件夹名可能不可靠，可在「上传到目录」里改成你要的名字'));
               }
               paint();
             });

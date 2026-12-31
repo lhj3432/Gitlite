@@ -857,10 +857,15 @@ public class JsBridge {
                         Intent.FLAG_GRANT_READ_URI_PERMISSION);
             } catch (Exception ignored) { }
 
-            // 目录名：treeDocId 形如 "primary:Download/GitLite"，取最后一段
-            String docId = android.provider.DocumentsContract.getTreeDocumentId(tree);
-            String name = docId.substring(docId.lastIndexOf('/') + 1);
-            if (name.isEmpty()) name = "folder";
+            /* 目录名：它会成为仓库里的顶层文件夹名。
+               以前直接切 documentId 的最后一段 —— 对 `primary:Download/GitLite`
+               这种形态侥幸正确；但 Downloads / 第三方文件管理器的提供方给的是
+               `file_<base64(真实路径)>` 这种不透明 id，里面没有 `/`，切出来就是
+               整串，仓库里于是冒出一个 `file_L3N0b3JhZ2Uv...` 的文件夹。
+               现在先问 provider 要 DISPLAY_NAME（权威），拿不到再从 documentId
+               里退，认 primary: / raw: / file_<base64> 三种形态（见 FilePick.folderName）。 */
+            String name = FilePick.folderName(activity, tree);
+            if (name == null || name.isEmpty()) name = "folder";
 
             JSONObject jo = new JSONObject();
             jo.put("folder", true);

@@ -332,6 +332,100 @@ final class FilePick {
         return out;
     }
 
+    /**
+     * 所选目录的名字 —— 它会成为仓库里的顶层文件夹名。
+     *
+     * 为什么不能直接从 documentId 切最后一段：
+     *   AOSP 的 externalstorage 提供方给的是 `primary:Download/GitLite`，
+     *   切出来正好是名字，所以一直看着没问题。
+     *   但 Downloads / 第三方文件管理器的提供方给的是不透明 id，例如
+     *   `file_L3N0b3JhZ2UvZW11bGF0ZWQvMC9Eb3dubG9hZC9HaXRMaXRlLzU`
+     *   （解码后其实是 `/storage/emulated/0/Download/GitLite/5`）。
+     *   这种 id 里没有 `/`，切出来就是整串 —— 用户实际撞上的就是
+     *   仓库里冒出一个 `file_L3N0b3JhZ2Uv...` 的文件夹。
+     *
+     * 做法：先问 provider 要 DISPLAY_NAME（权威），拿不到再从 documentId
+     * 里退（认 `primary:` / `raw:` / `file_<base64>` 三种常见形态）。
+     */
+    static String folderName(Context ctx, Uri tree) {
+        try {
+            String docId = DocumentsContract.getTreeDocumentId(tree);
+            Uri doc = DocumentsContract.buildDocumentUriUsingTree(tree, docId);
+            Cursor c = null;
+            try {
+                c = ctx.getContentResolver().query(doc,
+                        new String[]{DocumentsContract.Document.COLUMN_DISPLAY_NAME},
+                        null, null, null);
+                if (c != null && c.moveToFirst()) {
+                    String n = c.getString(0);
+                    if (n != null && !n.trim().isEmpty()) return cleanFolderName(n.trim());
+                }
+            } finally {
+                if (c != null) { try { c.close(); } catch (Exception ignored) { } }
+            }
+        } catch (Throwable ignored) { }
+        try {
+            String n = nameFromDocId(DocumentsContract.getTreeDocumentId(tree));
+            if (n != null && !n.isEmpty()) return cleanFolderName(n);
+        } catch (Throwable ignored) { }
+        return "folder";
+    }
+
+    /**
+     * 从 documentId 里猜目录名（纯字符串逻辑，方便单独验证）。
+     *
+     * <p>`primary:Download/GitLite` → `GitLite`；`raw:/storage/…/GitLite` →
+     * `GitLite`；`file_<base64>` → 解码后取最后一段。
+     */
+    static String nameFromDocId(String docId) {
+        if (docId == null) return null;
+        String p = docId;
+        int colon = p.indexOf(':');
+        if (colon >= 0) {
+            p = p.substring(colon + 1);
+        } else if (p.startsWith("file_")) {
+            String dec = decodePathB64(p.substring(5));
+            if (dec != null && !dec.isEmpty()) p = dec;
+        } else if (p.startsWith("raw:")) {
+            p = p.substring(4);
+        }
+        p = p.replace('\\', '/');
+        int slash = p.lastIndexOf('/');
+        String n = slash >= 0 ? p.substring(slash + 1) : p;
+        return (n == null || n.isEmpty()) ? null : n;
+    }
+
+    /** `file_<base64>` 里的路径解码；不是合法 base64 或不像路径就返回 null */
+    private static String decodePathB64(String b64) {
+        try {
+            String t = b64.trim();
+            /* 没有 '=' 补齐时 java.util.Base64 会直接抛，补上再解 */
+            int pad = (4 - t.length() % 4) % 4;
+            for (int i = 0; i < pad; i++) t = t + "=";
+            byte[] raw = java.util.Base64.getDecoder().decode(t);
+            String out = new String(raw, java.nio.charset.StandardCharsets.UTF_8);
+            /* 解出来得像个路径：可打印、且以 / 开头或含 / —— 否则当没解出来 */
+            if (out.isEmpty() || out.indexOf('/') < 0) return null;
+            for (int i = 0; i < out.length(); i++) {
+                char ch = out.charAt(i);
+                if (ch < 0x20 || ch == 0x7f) return null;
+            }
+            return out;
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    /** 文件夹名会拼进仓库路径：去掉会被 git 或 API 当作分隔/保留的字符 */
+    static String cleanFolderName(String n) {
+        if (n == null) return "folder";
+        String s = n.trim().replaceAll("[\\\\/:*?\"<>|\\p{Cntrl}]", "_");
+        while (s.startsWith(".")) s = s.substring(1).trim();   /* . / .. 这类 */
+        if (s.isEmpty()) return "folder";
+        if (s.length() > 100) s = s.substring(0, 100);
+        return s;
+    }
+
     /** 按文件名猜 MIME（清单里没给时的兜底） */
     static String mimeFromName(String name) {
         String lower = name == null ? "" : name.toLowerCase(Locale.US);

@@ -2578,6 +2578,7 @@
     "正在删除 {n} 个文件…": "Deleting {n} files…",
     "正在重命名…": "Renaming…",
     "正在移动…": "Moving…",
+    "文件夹名可能不可靠，可在「上传到目录」里改成你要的名字": "The folder name may be unreliable — you can change it in \"Upload to folder\"",
     "内容里检测到疑似密钥": "a possible secret was detected in the content",
     " 被仓库规则拦下：": " was blocked by a repository rule: ",
     "{n} 个文件被仓库规则拦下": "{n} file(s) blocked by repository rules",
