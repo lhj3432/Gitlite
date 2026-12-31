@@ -1809,6 +1809,30 @@
   function fpathDir(p) { var i = String(p).lastIndexOf('/'); return i < 0 ? '' : String(p).slice(0, i); }
   function fpathBase(p) { var s2 = String(p); return s2.slice(s2.lastIndexOf('/') + 1); }
 
+  /** contents 响应的 type 只有 file / dir / symlink / submodule 四种 ——
+   *  符号链接必须是 120000、子模块是 160000，其余按普通文件 100644。
+   *  （contents 本身不给「100644 还是 100755」，那一位只能问树。） */
+  function modeOfContents(d) {
+    var t = (d && d.type) || '';
+    if (t === 'symlink') return '120000';
+    if (t === 'submodule') return '160000';
+    return '100644';
+  }
+
+  /** {路径: mode} 索引：一次递归树请求，专门给「contents 回退」补 mode。
+   *  截断/失败/超大仓库拿不到就返回空表，调用方退回由 contents 推断的那个值。 */
+  function modeIndex(repo, ref) {
+    return window.API.get('/repos/' + repo.full_name + '/git/trees/' + encodePath(ref),
+      { recursive: 1 }, { cache: 0 }).then(function (r) {
+      var t = (r && r.data) || {};
+      var idx = Object.create(null);
+      (t.tree || []).forEach(function (x) {
+        if (x && x.type === 'blob' && x.path && x.mode) idx[x.path] = x.mode;
+      });
+      return idx;
+    }).catch(function () { return Object.create(null); });
+  }
+
   /** 老办法：把整棵树摊平，逐个 blob 造「新路径 + 旧路径置空」两条条目。
    *  只在「子树引用」那条捷径走不通时用（见 pathEntries）。 */
   function pathEntriesLegacy(repo, ref, treeSha, oldPath, newPath, isDir) {
@@ -1824,41 +1848,64 @@
         if (!isDir) {
           var hit = null;
           for (var i = 0; i < all.length; i++) {
-            if (all[i].type === 'blob' && all[i].path === oldPath) { hit = all[i]; break; }
+            if (all[i].path === oldPath && (all[i].type === 'blob' || all[i].type === 'commit')) {
+              hit = all[i]; break;
+            }
           }
           if (!hit) return null;
-          out.push({ path: newPath, mode: hit.mode || '100644', type: 'blob', sha: hit.sha });
-          out.push({ path: oldPath, mode: hit.mode || '100644', type: 'blob', sha: null });
+          var hm = hit.mode || (hit.type === 'commit' ? '160000' : '100644');
+          out.push({ path: newPath, mode: hm, type: hit.type, sha: hit.sha });
+          out.push({ path: oldPath, mode: hm, type: hit.type, sha: null });
           return out;
         }
         var pre = oldPath + '/';
         all.forEach(function (x) {
-          if (x.type !== 'blob' || x.path.indexOf(pre) !== 0) return;
-          var mode = x.mode || '100644';
-          out.push({ path: newPath + '/' + x.path.slice(pre.length), mode: mode, type: 'blob', sha: x.sha });
-          out.push({ path: x.path, mode: mode, type: 'blob', sha: null });
+          /* blob 之外还要认 commit —— 那是子模块（gitlink）。以前只收 blob，
+             文件夹里挂着子模块的话，搬家会把它整个丢掉。 */
+          if (x.type !== 'blob' && x.type !== 'commit') return;
+          if (x.path.indexOf(pre) !== 0) return;
+          var mode = x.mode || (x.type === 'commit' ? '160000' : '100644');
+          out.push({ path: newPath + '/' + x.path.slice(pre.length), mode: mode,
+                     type: x.type, sha: x.sha });
+          out.push({ path: x.path, mode: mode, type: x.type, sha: null });
         });
         return out.length ? out : null;
       }).catch(function () { return null; });
     }
 
+    /* contents 回退也要保住 mode —— 以前这里一律写 100644：
+       · 改名一个可执行脚本 → 可执行位丢了（push 后拉下来就不「可执行」了）；
+       · 改名一个符号链接 → 变成一份内容等于链接目标的普通文件；
+       · 文件夹里有子模块 → 整个搬丢。
+       contents 自己认得出 symlink / submodule（type 字段），但「100644 还是
+       100755」它不给；所以再读一次**递归树**建 {路径: mode} 索引去补，
+       读不到就按 contents 的 type 推断。 */
     function fromContents() {
       if (!isDir) {
-        return window.API.get('/repos/' + repo.full_name + '/contents/' + encodePath(oldPath),
-          { ref: ref }, { cache: 0 }).then(function (r) {
-          var d = (r && r.data) || {};
+        return Promise.all([
+          window.API.get('/repos/' + repo.full_name + '/contents/' + encodePath(oldPath),
+            { ref: ref }, { cache: 0 }),
+          modeIndex(repo, ref)
+        ]).then(function (rs) {
+          var d = (rs[0] && rs[0].data) || {};
           if (!d.sha) throw new Error(window.I18n.t('读不到这个文件的内容'));
-          return [{ path: newPath, mode: '100644', type: 'blob', sha: d.sha },
-                  { path: oldPath, mode: '100644', type: 'blob', sha: null }];
+          var mode = rs[1][oldPath] || modeOfContents(d);
+          var type = (mode === '160000') ? 'commit' : 'blob';
+          return [{ path: newPath, mode: mode, type: type, sha: d.sha },
+                  { path: oldPath, mode: mode, type: type, sha: null }];
         });
       }
-      return listFilesDeep(repo, oldPath, ref).then(function (files) {
+      return Promise.all([listFilesDeep(repo, oldPath, ref), modeIndex(repo, ref)])
+        .then(function (rs) {
+        var files = rs[0] || [], idx = rs[1] || {};
         if (!files.length) throw new Error(window.I18n.t('这个文件夹是空的（git 不跟踪空目录），没有可移动的内容'));
         var out = [];
         files.forEach(function (f) {
           var rel = f.path.slice(oldPath.length);   // 以 / 开头
-          out.push({ path: newPath + rel, mode: '100644', type: 'blob', sha: f.sha });
-          out.push({ path: f.path, mode: '100644', type: 'blob', sha: null });
+          var mode = idx[f.path] || '100644';
+          var type = (mode === '160000') ? 'commit' : 'blob';
+          out.push({ path: newPath + rel, mode: mode, type: type, sha: f.sha });
+          out.push({ path: f.path, mode: mode, type: type, sha: null });
         });
         return out;
       });
@@ -1926,11 +1973,13 @@
     return digTreeEntry(read, baseTree, oldPath).then(function (st) {
       var hit = st.last || {};
       if (isDir && hit.type !== 'tree') throw new Error(window.I18n.t('这不是文件夹'));
+      /* type 必须照抄命中项：子模块是 type 'commit'（mode 160000），
+         写成 'blob' 会被服务端拒掉，或者干脆变成一份空文件。 */
       var entries = hit.type === 'tree'
         ? [{ path: newPath, mode: '040000', type: 'tree', sha: hit.sha },
            { path: oldPath, mode: '040000', type: 'tree', sha: null }]
-        : [{ path: newPath, mode: hit.mode || '100644', type: 'blob', sha: hit.sha },
-           { path: oldPath, mode: hit.mode || '100644', type: 'blob', sha: null }];
+        : [{ path: newPath, mode: hit.mode || '100644', type: hit.type || 'blob', sha: hit.sha },
+           { path: oldPath, mode: hit.mode || '100644', type: hit.type || 'blob', sha: null }];
       return pathTaken(read, baseTree, fpathDir(newPath), fpathBase(newPath)).then(function (taken) {
         if (taken) {
           var e = new Error(window.I18n.t('目标位置已经有同名项，换一个名字再试'));
