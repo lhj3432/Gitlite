@@ -1217,25 +1217,31 @@
    *   所以「删文件夹」实际是一串删文件请求，耗时与文件数成正比。
    * ------------------------------------------------------------ */
 
-  /** 把目录递归展开成一串待删文件路径（深度优先，子目录继续往下钻） */
-  function listFilesDeep(repo, dirPath, ref, out, depth) {
+  /** 把目录递归展开成一串待删文件路径（深度优先，子目录继续往下钻）
+   *  @param stats 可选。传 {} 进来会额外记两个数：files（文件总数）、dirs（子目录总数），
+   *               删除文件夹的提示要按「几个文件 + 几个子文件夹」说清楚，不能只说文件。
+   */
+  function listFilesDeep(repo, dirPath, ref, out, depth, stats) {
     out = out || [];
     depth = depth || 0;
+    stats = stats || { files: 0, dirs: 0 };
     /* 兜底：目录套得太深多半是仓库结构异常，别把接口打爆 */
     if (depth > 12) return Promise.resolve(out);
     return window.API.get('/repos/' + repo.full_name + '/contents/' + encodePath(dirPath),
       { ref: ref }, { cache: 0 }).then(function (r) {
       var items = r.data || [];
+      if (!Array.isArray(items)) items = [];
       /* 本层的文件直接收；子目录**并发**下钻。
          原来是挨个串行，目录一多光等往返就把时间耗光了。
          收集顺序不重要（只是凑一份待删清单），并发是安全的。 */
       var dirs = [];
       items.forEach(function (it) {
         if (it.type === 'dir') dirs.push(it);
-        else if (it.type === 'file') out.push({ path: it.path, sha: it.sha });
+        else if (it.type === 'file') { out.push({ path: it.path, sha: it.sha }); stats.files++; }
       });
+      stats.dirs += dirs.length;
       return mapLimit(dirs, UPLOAD_CONCURRENCY, function (d) {
-        return listFilesDeep(repo, d.path, ref, out, depth + 1);
+        return listFilesDeep(repo, d.path, ref, out, depth + 1, stats);
       });
     }).then(function () { return out; });
   }
@@ -1246,6 +1252,114 @@
       message: msg,
       sha: sha,
       branch: ref
+    });
+  }
+
+  /* ------------------------------------------------------------
+   * 整目录一次提交删除（Git Data 接口）
+   *
+   * 为什么不能靠并发 DELETE ——
+   *   contents 接口一次只删一个文件，而且每个 DELETE 都是「基于当前分支头新做一个提交」。
+   *   同一分支上并发发出去，只有第一个能落，其余全部撞 409（"is at A but expected B"）。
+   *   于是「删一个装了二三十个文件和几个子目录的文件夹」表现为：删掉几个、剩下的一堆失败、
+   *   目录还挂着 —— 这就是「删除文件夹」看着只能处理单文件的根因。
+   *
+   * 换一条路：把「要删哪些路径」写进一个树，再提交一次、挪一次分支头。
+   *   · 删除条目用 sha:null 表达（官方写法），base_tree 指向当前树
+   *   · 不管几十条还是几百条，都只有一次提交，不存在并发冲突
+   *   · 分支保护会拒绝挪 ref（403），抛错给上层，回退到逐个删除
+   *
+   * @returns Promise<{sha, count}>
+   * ------------------------------------------------------------ */
+  var TREE_BATCH = 200;   // 单次建树最多塞多少条，太大会被网关截
+
+  /* 名字不能叫 refHeadSha —— 文件后半段（上传 / 改路径那条链）已经有一个同名的
+     refHeadSha(full, branch)，后定义的会覆盖先定义的，传进来的是仓库对象就直接
+     拼成 "[object Object]"、请求全部 404。这里单独取名，两条链互不相干。 */
+  function branchTipSha(repo, ref) {
+    return window.API.get('/repos/' + repo.full_name + '/git/ref/heads/' + encodePath(ref),
+      null, { cache: 0 }).then(function (r) {
+      var d = r && r.data;
+      var list = Array.isArray(d) ? d : [d];
+      for (var i = 0; i < list.length; i++) {
+        var o = list[i] && list[i].object;
+        if (o && o.sha) return o.sha;
+      }
+      throw new Error(window.I18n.t('找不到这个分支，确认名字对不对'));
+    }).catch(function (e) {
+      /* 标签 / 历史提交能看不能写，报「读不到分支」比报 404 有用 */
+      if (e && e.status === 404) {
+        throw new Error(window.I18n.t('当前不在分支上（标签或历史提交是只读的），请切到分支后再操作'));
+      }
+      throw e;
+    });
+  }
+
+  /** 一次提交改一棵树：entries 语义同 GitHub tree API（sha:null 就是删掉这条）。
+   *  @returns Promise<{sha, changed}>  changed=false 表示服务端算出来的树和原来一样，
+   *           等于什么都没删 —— 上层据此换别的删法，绝不报「成功」糊弄。
+   */
+  function commitTreeChanges(repo, ref, entries, msg) {
+    entries = (entries || []).filter(Boolean);
+    if (!entries.length) return Promise.resolve({ sha: '', changed: false });
+    return branchTipSha(repo, ref).then(function (headSha) {
+      return window.API.get('/repos/' + repo.full_name + '/git/commits/' + headSha,
+        null, { cache: 0 }).then(function (c) {
+        var base = c.data && c.data.tree && c.data.tree.sha;
+        if (!base) throw new Error(window.I18n.t('读不到这个分支的目录树'));
+        /* 分批建树：每批拿上一批的结果当 base_tree，父提交始终是最初那个 ——
+           全程只产生一个提交，中途不挪 ref，也就不留孤儿提交 */
+        var chain = Promise.resolve({ tree: base, n: 0 });
+        for (var i = 0; i < entries.length; i += TREE_BATCH) {
+          (function (slice) {
+            chain = chain.then(function (state) {
+              return window.API.post('/repos/' + repo.full_name + '/git/trees',
+                { base_tree: state.tree, tree: slice }).then(function (t) {
+                return { tree: t.data && t.data.sha, n: state.n + slice.length };
+              });
+            });
+          })(entries.slice(i, i + TREE_BATCH));
+        }
+        return chain.then(function (state) {
+          return { tree: state.tree, base: base, parent: headSha, n: state.n };
+        });
+      }).then(function (st) {
+        if (!st.tree || st.tree === st.base) return { sha: '', changed: false };
+        return window.API.post('/repos/' + repo.full_name + '/git/commits',
+          { message: msg, tree: st.tree, parents: [st.parent] }).then(function (c2) {
+          var made = c2.data && c2.data.sha;
+          if (!made) throw new Error(window.I18n.t('提交没有返回'));
+          return window.API.patch('/repos/' + repo.full_name + '/git/refs/heads/' + encodePath(ref),
+            { sha: made, force: false }).then(function () {
+            return { sha: made, changed: true, count: st.n };
+          });
+        });
+      });
+    });
+  }
+
+  /** 删整目录·第一条路：把目录这一条 tree 条目从父树里摘掉。
+   *  一条 entry 就够，跟里面有多少文件、多少层子目录都没关系。
+   *  服务端要是算出来「没变化」或直接拒绝，抛错让上层换第二条路。 */
+  function deleteDirInOneCommit(repo, ref, dirPath, msg) {
+    if (!dirPath) return Promise.reject(new Error(window.I18n.t('目录没有被改动')));
+    return commitTreeChanges(repo, ref,
+      [{ path: dirPath, mode: '040000', type: 'tree', sha: null }], msg)
+      .then(function (r) {
+        if (!r.changed) throw new Error(window.I18n.t('目录没有被改动'));
+        return r;
+      });
+  }
+
+  /** 删整目录·第二条路：把每个文件都标成 sha:null（官方文档里的写法）。
+   *  目录里文件不多时请求体也就几 KB，几十上百条也只是一次提交。 */
+  function deletePathsInOneCommit(repo, ref, paths, msg) {
+    var entries = (paths || []).filter(Boolean).map(function (p) {
+      return { path: p, mode: '100644', type: 'blob', sha: null };
+    });
+    return commitTreeChanges(repo, ref, entries, msg).then(function (r) {
+      if (!r.changed) throw new Error(window.I18n.t('目录没有被改动'));
+      return r;
     });
   }
 
@@ -1690,36 +1804,57 @@
       });
   }
 
-  /** 删文件夹：先递归清点，把文件数摆出来再让用户确认 */
+  /** 删文件夹：先递归清点（文件 + 子文件夹），确认后一次提交删掉整棵子树 */
   function confirmDeleteDir(repo, ref, dirPath, name, el) {
+    var stats = { files: 0, dirs: 0 };
     UI.loading(true);
-    return listFilesDeep(repo, dirPath, ref).then(function (files) {
+    return listFilesDeep(repo, dirPath, ref, [], 0, stats).then(function (files) {
       UI.loading(false);
       if (!files.length) {
         return UI.toast(window.I18n.t("这个文件夹里没有可删的文件"));
       }
-      /* 文件多时逐个删要一会儿，先说清楚，别让人以为卡死了 */
-      var tip = window.I18n.t("将删除「") + name + window.I18n.t("」下的 ") + files.length + window.I18n.t(' 个文件') +
-        (files.length > 20 ? window.I18n.t("（文件较多，需要一点时间）") : '') + window.I18n.t("。不可撤销。");
-      return UI.confirm(window.I18n.t("删除文件夹"), tip, window.tf('删除 {n} 个文件', { n: files.length }), true)
-        .then(function (ok) {
-          if (!ok) return;
-          UI.loading(true);
-          /* 并发删。删文件之间没有依赖，排队纯属浪费 ——
-             30 个文件原来要等 30 轮往返，现在摊平成几轮。 */
-          return mapLimit(files, UPLOAD_CONCURRENCY, function (f) {
-            return deleteFile(repo, f.path, f.sha, ref, window.I18n.t('删除 ') + name + window.I18n.t("（清理目录）"));
-          }).then(function (r) {
-            UI.loading(false);
-            var done = r.done.length, failed = r.failed.length;
-            UI.toast(failed ? window.tf('已删 {ok} 个，{bad} 个失败', { ok: done, bad: failed })
-              : window.tf('已删除 {n} 个文件', { n: done }));
-            if (!failed && el && el.parentNode) el.parentNode.removeChild(el);
-          });
+      /* 说清楚到底删多少：只报文件数，用户不知道那几个子文件夹算不算在内 */
+      var tip = window.tf('将删除「{name}」下的 {n} 个文件、{d} 个子文件夹，不可撤销。',
+        { name: name, n: files.length, d: stats.dirs }) +
+        (files.length > 200 ? window.I18n.t("（数量较多，需要一点时间）") : '');
+      return UI.confirm(window.I18n.t("删除文件夹"), tip,
+        window.tf('删除 {n} 个文件', { n: files.length }), true).then(function (ok) {
+        if (!ok) return;
+        UI.loading(true);
+        var msg = window.I18n.t('删除 ') + name + window.I18n.t('（整个目录）');
+        /* 先走最快那条（摘目录条目），不行再按文件标删，两条都被拒才退回逐个删 ——
+           三层都失败通常是分支保护，那时逐个删同样会被挡，用户能看到具体报错。 */
+        var oneShot = deleteDirInOneCommit(repo, ref, dirPath, msg).catch(function () {
+          return deletePathsInOneCommit(repo, ref, files.map(function (f) { return f.path; }), msg);
         });
+        return oneShot.then(function () {
+          UI.loading(false);
+          UI.toast(window.tf('已删除 {n} 个文件、{d} 个子文件夹', { n: files.length, d: stats.dirs }));
+          if (el && el.parentNode) el.parentNode.removeChild(el);
+        }).catch(function () {
+          /* 分支保护 / 网关拒绝这条捷径时不能就此作罢：
+             退回逐个删除，与旧版行为一致，能删多少删多少 */
+          UI.toast(window.I18n.t('一次提交删除被拒，改为逐个删除'));
+          return deleteEntriesOneByOne(repo, ref, files, name, el);
+        });
+      });
     }).catch(function (e) {
       UI.loading(false);
       UI.toast(window.I18n.t("读取目录失败：") + e.message);
+    });
+  }
+
+  /** 逐个删除（批量那条被拒时的退路）：并发跑，删完报「几个成功几个失败」 */
+  function deleteEntriesOneByOne(repo, ref, files, name, el) {
+    return mapLimit(files, UPLOAD_CONCURRENCY, function (f) {
+      return deleteFile(repo, f.path, f.sha, ref,
+        window.I18n.t('删除 ') + name + window.I18n.t("（清理目录）"));
+    }).then(function (r) {
+      UI.loading(false);
+      var done = r.done.length, failed = r.failed.length;
+      UI.toast(failed ? window.tf('已删 {ok} 个，{bad} 个失败', { ok: done, bad: failed })
+        : window.tf('已删除 {n} 个文件', { n: done }));
+      if (!failed && el && el.parentNode) el.parentNode.removeChild(el);
     });
   }
 
