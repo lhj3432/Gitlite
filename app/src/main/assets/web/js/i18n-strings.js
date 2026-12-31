@@ -2445,7 +2445,7 @@
     "切换不会删除任何账号，令牌都留在本机，可随时切回来。": "Switching keeps every account; tokens stay on this device.",
     "初始化选项": "Initialize with",
     "协作者（": "Collaborators (",
-    "单个文件不超过 25MB；选文件夹会连同子目录一起上传，整批合成一个提交。": "Each file must be under 25MB; folders upload with their subfolders in one commit.",
+    "单个文件不超过 25MB、最多 600 个；选文件夹会连同子目录一起上传，文件夹名成为仓库里的顶层目录，整批一次提交。": "Up to 25 MB and 600 files per batch; folders upload with their subfolders and the folder name becomes the top-level directory, all in one commit.",
     "博客": "Blog",
     "去修改": "Edit",
     "只能包含字母、数字、连字符（-）、下划线（_）和点（.）": "Only letters, digits, hyphens (-), underscores (_) and dots (.)",
@@ -2573,6 +2573,18 @@
     "兜底：匿名网页链路，无需 Key": "Fallback: anonymous web endpoint, no key needed",
     "匿名通道 · 无需 Key（本月已用": "Anonymous channel, no key needed (sent this month: ",
     "字符）": " chars)",
+    "正在处理，请稍候": "Working on it — hold on",
+    "正在删除…": "Deleting…",
+    "正在删除 {n} 个文件…": "Deleting {n} files…",
+    "正在重命名…": "Renaming…",
+    "正在移动…": "Moving…",
+    "正在清点文件夹内容…": "Counting the folder's contents…",
+    "一次提交被拒，改为逐个删除…": "One-commit delete was rejected — deleting one by one…",
+    "正在整理目录并提交…": "Arranging folders and committing…",
+    "文件已在仓库里，内容一致，没有改动": "Already in the repo with identical content — nothing changed",
+    "文件已在仓库里，内容完全一致，无需提交": "Already in the repo with identical content — no commit needed",
+    "创建子目录失败：": "Failed to create a subfolder: ",
+    "文件太多，只取了前 {n} 个，请分批上传": "Too many files — only the first {n} were taken; upload in batches",
   };
   window.I18N_STRINGS = S;
 })();

@@ -107,6 +107,35 @@
       document.getElementById('progress').hidden = !on;
     },
 
+    /* ---------- 过程状态（耗时写操作压住整屏） ----------
+     * 删除 / 重命名 / 移动 点下去到回来之间，界面上原来只剩一条细进度条：
+     * 用户分不清「我到底点上了没有」，于是再点一次 —— 第二次必然失败
+     * （409 / 422），面板还叠得乱七八糟。
+     * 这一层同时干两件事：说清正在干什么（文案可随时改），把底下所有
+     * 按钮一起挡住（点不到就不会重发）。 */
+    busy: function (on, text) {
+      var el = document.getElementById('op-busy');
+      if (!on) {
+        if (!el) return;
+        el.style.opacity = '0';
+        setTimeout(function () { if (el.parentNode) el.parentNode.removeChild(el); }, 140);
+        return;
+      }
+      if (!el) {
+        el = document.createElement('div');
+        el.id = 'op-busy';
+        el.style.cssText = 'position:fixed;inset:0;z-index:260;display:flex;align-items:center;'
+          + 'justify-content:center;background:rgba(0,0,0,.34);transition:opacity .14s';
+        el.innerHTML = '<div style="display:flex;align-items:center;gap:10px;padding:14px 18px;'
+          + 'border-radius:14px;background:var(--surface);color:var(--fg);font-size:14px;'
+          + 'box-shadow:0 8px 28px rgba(0,0,0,.35);max-width:80vw">'
+          + '<span class="spinner"></span><span class="op-busy-txt"></span></div>';
+        document.body.appendChild(el);
+      }
+      var t = el.querySelector('.op-busy-txt');
+      if (t) t.textContent = text || window.I18n.t('处理中…');
+    },
+
     /* ---------- 复制 ---------- */
     copy: function (text, tip) {
       var done = function () { UI.toast(tip || window.I18n.t('已复制')); };

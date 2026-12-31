@@ -1256,6 +1256,35 @@
   }
 
   /* ------------------------------------------------------------
+   * 写操作互斥 + 过程状态
+   *
+   * 「点了没反应 → 再点一次」是最典型的误操作，代价还不小：
+   *   · 删除文件夹：第一次正在递归清点（几十个请求），第二次又从头清一遍，
+   *     两次都放行还会并发撞 409；
+   *   · 重命名 / 移动：第二次拿的还是旧路径，必然 409 / 422。
+   * 所以同一时刻只允许一个删除 / 改名在跑，全程压一层状态遮罩 ——
+   * 既说清在干什么（文案随阶段改），也把底下的按钮一起挡住。
+   * ------------------------------------------------------------ */
+  var writeBusy = false;
+  function runWriteOp(text, fn) {
+    if (writeBusy) {
+      UI.toast(window.I18n.t('正在处理，请稍候'));
+      return Promise.resolve(null);
+    }
+    writeBusy = true;
+    UI.busy(true, text);
+    return Promise.resolve().then(fn).then(function (r) {
+      writeBusy = false;
+      UI.busy(false);
+      return r;
+    }, function (e) {
+      writeBusy = false;
+      UI.busy(false);
+      throw e;
+    });
+  }
+
+  /* ------------------------------------------------------------
    * 整目录一次提交删除（Git Data 接口）
    *
    * 为什么不能靠并发 DELETE ——
@@ -1349,6 +1378,128 @@
         if (!r.changed) throw new Error(window.I18n.t('目录没有被改动'));
         return r;
       });
+  }
+
+  /* ------------------------------------------------------------
+   * 上传文件夹：自己逐层建树（自底向上），不把目录结构交给服务端猜
+   *
+   * 官方 Create a tree 文档写明：一次请求里只要同时出现「某个 tree」和
+   * 「它下面的嵌套路径」，这个 tree 的内容就会被「新路径内容」整体覆盖。
+   * 原实现全凭服务端按 `docs/a/b.txt` 隐式把 docs、docs/a 建出来，于是：
+   *   · 仓库里已经有 docs/ 时，本批只带 docs/a.txt → docs 里原有文件被覆盖；
+   *   · 文件多到分两批提交 → 第二批的 docs/x.txt 又盖掉第一批的 docs。
+   * 两种都表现为「传了文件夹，子目录里的东西却没上去几个」。
+   *
+   * 现在按 git 本来的做法：每个目录都是一个完整的 tree（只含本层条目，
+   * 子目录显式引用它自己的 sha），自底向上建，顶层挂到分支头上；
+   * 每层先读一遍原来的内容，没被覆盖的条目原样留下 —— 只增不删。
+   * ------------------------------------------------------------ */
+
+  /** 把「一串完整路径」折成目录树：{files: [{name,mode,sha}], dirs: {名字: 节点}} */
+  function groupEntriesByDir(entries) {
+    var root = { files: [], dirs: Object.create(null) };
+    (entries || []).forEach(function (en) {
+      var segs = String((en && en.path) || '').split('/').filter(Boolean);
+      if (!segs.length) return;
+      var node = root;
+      for (var i = 0; i < segs.length - 1; i++) {
+        if (!node.dirs[segs[i]]) node.dirs[segs[i]] = { files: [], dirs: Object.create(null) };
+        node = node.dirs[segs[i]];
+      }
+      node.files.push({ name: segs[segs.length - 1], mode: en.mode || '100644', sha: en.sha });
+    });
+    return root;
+  }
+
+  /** 两条 tree 条目是否完全一致（比 path / mode / type / sha，顺序无关） */
+  function sameTree(a, b) {
+    if ((a ? a.length : 0) !== (b ? b.length : 0)) return false;
+    var m = Object.create(null);
+    (a || []).forEach(function (x) { m[x.path] = x.mode + '|' + x.type + '|' + x.sha; });
+    for (var i = 0; i < (b || []).length; i++) {
+      var y = b[i];
+      if (m[y.path] !== (y.mode + '|' + y.type + '|' + y.sha)) return false;
+    }
+    return true;
+  }
+
+  /** 自底向上建一层树，返回这一层的新 tree sha。
+   *  @param baseTree 这一层原来的 tree sha（原来没有这个目录时给 null）
+   */
+  function buildUploadTree(repo, read, node, baseTree) {
+    var baseList = baseTree ? read(baseTree) : Promise.resolve([]);
+    return baseList.then(function (list) {
+      var baseMap = Object.create(null);
+      (list || []).forEach(function (x) { if (x && x.path) baseMap[x.path] = x; });
+      var names = Object.keys(node.dirs);
+      return mapLimit(names, 3, function (name) {
+        var b = baseMap[name];
+        /* 原来这层就有同名目录 → 拿它的 sha 当底继续合并；没有 → 从空开始 */
+        return buildUploadTree(repo, read, node.dirs[name], (b && b.type === 'tree') ? b.sha : null)
+          .then(function (sha) { return { name: name, sha: sha }; });
+      }).then(function (r) {
+        if (r.failed.length) {
+          var pick = r.failed[0].error;
+          throw new Error(window.I18n.t('创建子目录失败：') + (pick && pick.message ? pick.message : pick));
+        }
+        var dirSha = Object.create(null);
+        r.done.forEach(function (x) { dirSha[x.value.name] = x.value.sha; });
+        var fileMap = Object.create(null);
+        node.files.forEach(function (f) { fileMap[f.name] = f; });
+
+        var out = [];
+        (list || []).forEach(function (x) {
+          /* 被本批覆盖的同名项丢掉，其余（含没动过的子目录）原样保留 ——
+             子目录直接引用原 sha，不必把它的内容读出来 */
+          if (fileMap[x.path] || dirSha[x.path] !== undefined) return;
+          out.push({ path: x.path, mode: x.mode, type: x.type, sha: x.sha });
+        });
+        node.files.forEach(function (f) {
+          out.push({ path: f.name, mode: f.mode, type: 'blob', sha: f.sha });
+        });
+        Object.keys(dirSha).forEach(function (n) {
+          out.push({ path: n, mode: '040000', type: 'tree', sha: dirSha[n] });
+        });
+
+        /* 这一层跟原来一模一样（重传的正是仓库里已有的内容）：复用原 sha，
+           既省一个请求，也让「什么都没变」一路往上冒泡 */
+        if (baseTree && sameTree(list, out)) return baseTree;
+        return window.API.post('/repos/' + repo.full_name + '/git/trees', { tree: out }, { cache: 0 })
+          .then(function (res) {
+            var sha = res && res.data && res.data.sha;
+            if (!sha) throw new Error(window.I18n.t('创建目录树失败'));
+            return sha;
+          });
+      });
+    });
+  }
+
+  /** 上传的落库：读分支头 → 逐层建树 → 一次提交 → 挪分支指针。
+   *  整批只有一个提交，中途失败仓库里不会留半套文件。 */
+  function commitUploads(repo, branch, msg, entries) {
+    var read = treeReader(repo);   // 同一棵树只读一次
+    var root = groupEntriesByDir(entries);
+    return branchTipSha(repo, branch).then(function (head) {
+      return window.API.get('/repos/' + repo.full_name + '/git/commits/' + head, null, { cache: 0 })
+        .then(function (c) {
+          var baseTree = c && c.data && c.data.tree && c.data.tree.sha;
+          if (!baseTree) throw new Error(window.I18n.t('读不到这个分支的目录树'));
+          return buildUploadTree(repo, read, root, baseTree).then(function (tree) {
+            if (tree === baseTree) {
+              var e = new Error(window.I18n.t('文件已在仓库里，内容完全一致，无需提交'));
+              e.nochange = true;
+              throw e;
+            }
+            return window.API.post('/repos/' + repo.full_name + '/git/commits',
+              { message: msg, tree: tree, parents: [head] }).then(function (cm) {
+              var made = cm && cm.data && cm.data.sha;
+              if (!made) throw new Error(window.I18n.t('提交没有返回'));
+              return window.API.patch('/repos/' + repo.full_name + '/git/refs/heads/' + encodePath(branch),
+                { sha: made, force: false }).then(function () { return made; });
+            });
+          });
+        });
+    });
   }
 
   /** 删整目录·第二条路：把每个文件都标成 sha:null（官方文档里的写法）。
@@ -1823,44 +1974,46 @@
             newPath = (dir ? dir + '/' : '') + nn;
           }
           /* 目标已存在时 GitHub 会直接把它覆盖掉 —— 这个代价太大，先拦一道 */
-          var lastDir = fpathDir(newPath);
           var lastBase = fpathBase(newPath);
-          UI.loading(true);
-          window.API.get('/repos/' + repo.full_name + '/contents/' + encodePath(newPath), { ref: ref }, { cache: 0 })
-            .then(function (r) {
-              if (r && r.data) throw new Error(window.I18n.t('目标位置已存在同名项：') + lastBase);
-              return null;
-            })
-            .catch(function (e) {
-              /* 404 才是「不存在，可以用」，其余错误（网络/权限）按失败处理，
-                 不能因为读不到就当成空位往上写 */
-              if (e && e.status === 404) return null;
-              throw e;
-            })
-            .then(function () {
-              var msg = String(msgEl.value || '').trim() ||
-                (isMove ? (window.I18n.t('移动 ') + base + window.I18n.t(' 到 ') + newPath)
-                        : (window.I18n.t('重命名 ') + base + window.I18n.t(' 为 ') + fpathBase(newPath)));
-              return applyPathChange(repo, ref, fpath, newPath, isDir, msg);
-            })
-            .then(function () {
-              UI.loading(false);
-              UI.closeSheet();
-              UI.toast((isMove ? window.I18n.t('已移动到 ') : window.I18n.t('已重命名为 ')) + fpathBase(newPath));
-              /* 目录列表、文件页、README 全按路径缓存，改完必须清掉再重画 */
-              try { window.API.clearCache('/repos/' + repo.full_name + '/contents'); } catch (e) { }
-              try { window.API.clearCache('/repos/' + repo.full_name + '/git'); } catch (e) { }
-              try { window.App.invalidate('/' + repo.full_name); } catch (e) { }
-              window.Router.reload();
-            })
-            .catch(function (e) {
-              UI.loading(false);
-              var m = e && e.message ? e.message : e;
-              if (e && e.status === 403) m = window.I18n.t('没有写权限');
-              else if (e && e.status === 422) m = window.I18n.t('名称或路径被拒绝（可能已存在或含非法字符）');
-              else if (e && e.status === 409) m = window.I18n.t('分支刚被改动，请刷新后重试');
-              UI.toast(window.I18n.t('操作失败：') + m);
-            });
+          var cmt = String(msgEl.value || '').trim() ||
+            (isMove ? (window.I18n.t('移动 ') + base + window.I18n.t(' 到 ') + newPath)
+                    : (window.I18n.t('重命名 ') + base + window.I18n.t(' 为 ') + fpathBase(newPath)));
+          /* 面板先收起：留着它，用户会在等待里再点一次「保存」——
+             第二次拿的还是旧路径，必然 409 / 422，还把面板叠起来。
+             收起来之后由状态遮罩接管，说明「正在改名」且挡住一切按钮。 */
+          UI.closeSheet();
+          runWriteOp(isMove ? window.I18n.t('正在移动…') : window.I18n.t('正在重命名…'), function () {
+            return window.API.get('/repos/' + repo.full_name + '/contents/' + encodePath(newPath), { ref: ref }, { cache: 0 })
+              .then(function (r) {
+                if (r && r.data) throw new Error(window.I18n.t('目标位置已存在同名项：') + lastBase);
+                return null;
+              })
+              .catch(function (e) {
+                /* 404 才是「不存在，可以用」，其余错误（网络/权限）按失败处理，
+                   不能因为读不到就当成空位往上写 */
+                if (e && e.status === 404) return null;
+                throw e;
+              })
+              .then(function () {
+                return applyPathChange(repo, ref, fpath, newPath, isDir, cmt);
+              })
+              .then(function () {
+                UI.busy(false);
+                UI.toast((isMove ? window.I18n.t('已移动到 ') : window.I18n.t('已重命名为 ')) + fpathBase(newPath));
+                /* 目录列表、文件页、README 全按路径缓存，改完必须清掉再重画 */
+                try { window.API.clearCache('/repos/' + repo.full_name + '/contents'); } catch (e) { }
+                try { window.API.clearCache('/repos/' + repo.full_name + '/git'); } catch (e) { }
+                try { window.App.invalidate('/' + repo.full_name); } catch (e) { }
+                window.Router.reload();
+              }, function (e) {
+                UI.busy(false);
+                var m = e && e.message ? e.message : e;
+                if (e && e.status === 403) m = window.I18n.t('没有写权限');
+                else if (e && e.status === 422) m = window.I18n.t('名称或路径被拒绝（可能已存在或含非法字符）');
+                else if (e && e.status === 409) m = window.I18n.t('分支刚被改动，请刷新后重试');
+                UI.toast(window.I18n.t('操作失败：') + m);
+              });
+          });
         };
       }
     });
@@ -1870,28 +2023,30 @@
   function confirmDeleteFile(repo, ref, fpath, fsha, name, el) {
     return UI.confirm(window.I18n.t("删除文件"), window.I18n.t("确定删除 ") + name + window.I18n.t(" 吗？这个操作不可撤销。"), window.I18n.t('删除'), true)
       .then(function (ok) {
-        if (!ok) return;
-        UI.loading(true);
-        return deleteFile(repo, fpath, fsha, ref, window.I18n.t('删除 ') + name)
-          .then(function () {
-            UI.loading(false);
-            UI.toast(window.I18n.t('已删除 ') + name);
-            if (el && el.parentNode) el.parentNode.removeChild(el);
-          })
-          .catch(function (e) {
-            UI.loading(false);
-            UI.toast(window.I18n.t('删除失败：') + (e.status === 403 ? window.I18n.t("没有写权限") :
-              e.status === 409 ? window.I18n.t("文件已被改动，请刷新后重试") : e.message));
-          });
+        if (!ok) return null;
+        return runWriteOp(window.I18n.t('正在删除…'), function () {
+          return deleteFile(repo, fpath, fsha, ref, window.I18n.t('删除 ') + name)
+            .then(function () {
+              UI.busy(false);
+              UI.toast(window.I18n.t('已删除 ') + name);
+              if (el && el.parentNode) el.parentNode.removeChild(el);
+            }, function (e) {
+              UI.busy(false);
+              UI.toast(window.I18n.t('删除失败：') + (e.status === 403 ? window.I18n.t("没有写权限") :
+                e.status === 409 ? window.I18n.t("文件已被改动，请刷新后重试") : e.message));
+            });
+        });
       });
   }
 
   /** 删文件夹：先递归清点（文件 + 子文件夹），确认后一次提交删掉整棵子树 */
   function confirmDeleteDir(repo, ref, dirPath, name, el) {
     var stats = { files: 0, dirs: 0 };
-    UI.loading(true);
-    return listFilesDeep(repo, dirPath, ref, [], 0, stats).then(function (files) {
-      UI.loading(false);
+    /* 清点本身就是几十个请求 —— 也要挡住第二次点击，并说清在干什么 */
+    return runWriteOp(window.I18n.t('正在清点文件夹内容…'), function () {
+      return listFilesDeep(repo, dirPath, ref, [], 0, stats);
+    }).then(function (files) {
+      if (!files) return null;        // 被互斥拦下（另一次操作正在跑）
       if (!files.length) {
         return UI.toast(window.I18n.t("这个文件夹里没有可删的文件"));
       }
@@ -1901,27 +2056,29 @@
         (files.length > 200 ? window.I18n.t("（数量较多，需要一点时间）") : '');
       return UI.confirm(window.I18n.t("删除文件夹"), tip,
         window.tf('删除 {n} 个文件', { n: files.length }), true).then(function (ok) {
-        if (!ok) return;
-        UI.loading(true);
+        if (!ok) return null;
         var msg = window.I18n.t('删除 ') + name + window.I18n.t('（整个目录）');
-        /* 先走最快那条（摘目录条目），不行再按文件标删，两条都被拒才退回逐个删 ——
-           三层都失败通常是分支保护，那时逐个删同样会被挡，用户能看到具体报错。 */
-        var oneShot = deleteDirInOneCommit(repo, ref, dirPath, msg).catch(function () {
-          return deletePathsInOneCommit(repo, ref, files.map(function (f) { return f.path; }), msg);
-        });
-        return oneShot.then(function () {
-          UI.loading(false);
-          UI.toast(window.tf('已删除 {n} 个文件、{d} 个子文件夹', { n: files.length, d: stats.dirs }));
-          if (el && el.parentNode) el.parentNode.removeChild(el);
-        }).catch(function () {
-          /* 分支保护 / 网关拒绝这条捷径时不能就此作罢：
-             退回逐个删除，与旧版行为一致，能删多少删多少 */
-          UI.toast(window.I18n.t('一次提交删除被拒，改为逐个删除'));
-          return deleteEntriesOneByOne(repo, ref, files, name, el);
+        return runWriteOp(window.tf('正在删除 {n} 个文件…', { n: files.length }), function () {
+          /* 先走最快那条（摘目录条目），不行再按文件标删，两条都被拒才退回逐个删 ——
+             三层都失败通常是分支保护，那时逐个删同样会被挡，用户能看到具体报错。 */
+          var oneShot = deleteDirInOneCommit(repo, ref, dirPath, msg).catch(function () {
+            return deletePathsInOneCommit(repo, ref, files.map(function (f) { return f.path; }), msg);
+          });
+          return oneShot.then(function () {
+            UI.busy(false);
+            UI.toast(window.tf('已删除 {n} 个文件、{d} 个子文件夹', { n: files.length, d: stats.dirs }));
+            if (el && el.parentNode) el.parentNode.removeChild(el);
+          }, function () {
+            /* 分支保护 / 网关拒绝这条捷径时不能就此作罢：
+               退回逐个删除，与旧版行为一致，能删多少删多少。
+               这一步可能删很久，状态文案要跟着换，别让人以为还在第一条路上 */
+            UI.busy(true, window.I18n.t('一次提交被拒，改为逐个删除…'));
+            return deleteEntriesOneByOne(repo, ref, files, name, el);
+          });
         });
       });
     }).catch(function (e) {
-      UI.loading(false);
+      UI.busy(false);
       UI.toast(window.I18n.t("读取目录失败：") + e.message);
     });
   }
@@ -1932,7 +2089,7 @@
       return deleteFile(repo, f.path, f.sha, ref,
         window.I18n.t('删除 ') + name + window.I18n.t("（清理目录）"));
     }).then(function (r) {
-      UI.loading(false);
+      UI.busy(false);     // 先收起遮罩，提示才看得见
       var done = r.done.length, failed = r.failed.length;
       UI.toast(failed ? window.tf('已删 {ok} 个，{bad} 个失败', { ok: done, bad: failed })
         : window.tf('已删除 {n} 个文件', { n: done }));
@@ -5037,6 +5194,9 @@
         window.I18n.t("当前环境无法选择本地文件。请安装最新版应用后重试。"), window.I18n.t('知道了')).then(function () {});
     }
     var MAX = 25 * 1024 * 1024;   // 与官网网页上传的单文件上限一致
+    /* 原生 FilePick.MAX_TREE_FILES 的镜像 —— 两边必须一致：
+       那边列到这么多就停，这边据此判断「是被截断了」而不是「就这么些」 */
+    var MAX_TREE_FILES = 600;
     var file = null;      // 单文件模式（pickFile 的结果）
     var folder = null;    // 文件夹模式：{folder:true, name, uri}
     var files = null;     // 文件夹展开后的文件清单（含相对路径）
@@ -5049,7 +5209,7 @@
       '<button class="btn block" style="flex:1" id="uf-folder">' + window.icon('upload', 15) + window.I18n.t(' 选择文件夹</button>') +
       '</div>' +
       '<div id="uf-file" class="upload-list"></div>' +
-      window.I18n.t('<div class="hint">单个文件不超过 25MB；选文件夹会连同子目录一起上传，整批合成一个提交。</div>') +
+      window.I18n.t('<div class="hint">单个文件不超过 25MB、最多 600 个；选文件夹会连同子目录一起上传，文件夹名成为仓库里的顶层目录，整批一次提交。</div>') +
       '</div></div>' +
       window.I18n.t('<div class="field"><label>上传到目录</label>') +
       UI.input({ id: 'uf-dir', mono: 1, value: dirpath || '', placeholder: window.I18n.t('留空则上传到仓库根目录') }) + '</div>' +
@@ -5160,8 +5320,24 @@
               file = null;
               folder = meta;
               files = list;
+              /* 文件夹名要成为仓库里的顶层目录 —— 选完就顺手填进「上传到目录」，
+                 用户看得见、也改得掉（和官网拖文件夹上传一致）。
+                 已经手改过那一栏就不动它，免得覆盖用户的输入。 */
+              var dirEl = root.querySelector('#uf-dir');
+              if (dirEl) {
+                var nowDir = String(dirEl.value || '').trim().replace(/^\/+|\/+$/g, '');
+                var homeDir = String(dirpath || '').replace(/^\/+|\/+$/g, '');
+                if (!nowDir || nowDir === homeDir) {
+                  dirEl.value = homeDir ? homeDir + '/' + meta.name : meta.name;
+                }
+              }
               var tb = 0; files.forEach(function (f) { tb += f.size; });
               showWhy(tb);
+              /* 原生最多列 600 个（回执要过 Binder），到此为止就是「被截断了」，
+                 得说出来 —— 不然用户以为整个文件夹都传上去了 */
+              if (files.length >= MAX_TREE_FILES) {
+                UI.toast(window.tf('文件太多，只取了前 {n} 个，请分批上传', { n: MAX_TREE_FILES }));
+              }
               paint();
             });
           }).catch(function (e) {
@@ -5309,51 +5485,8 @@
             }).catch(function () { return Object.create(null); });
         }
 
-        /* 一批里提交多少个文件。
-           整批合成一个提交看着干净，但批次越大越容易中途出岔子，且一炸
-           全炸。50 个一批：已成功的批次立刻落袋为安，失败只影响那一批。 */
-        var BATCH_SIZE = 50;
-
-        /** 提交一批（每批都要重读分支顶端 —— 上一批提交后 HEAD 已经变了） */
-        function commitBatch(branch, msg, batch) {
-          return waitRate().then(function () {
-            return window.API.get('/repos/' + repo.full_name + '/git/ref/heads/' + branch,
-              null, { cache: 0 });
-          }).then(function (r) {
-            var parentSha = r.data.object.sha;
-            return window.API.get('/repos/' + repo.full_name + '/git/commits/' + parentSha,
-              null, { cache: 0 }).then(function (cr) {
-                return window.API.post('/repos/' + repo.full_name + '/git/trees', {
-                  base_tree: cr.data.tree.sha,
-                  tree: batch
-                }).then(function (tr) {
-                  return window.API.post('/repos/' + repo.full_name + '/git/commits', {
-                    message: msg,
-                    tree: tr.data.sha,
-                    parents: [parentSha]
-                  });
-                }).then(function (cm) {
-                  return window.API.patch('/repos/' + repo.full_name +
-                    '/git/refs/heads/' + branch, { sha: cm.data.sha, force: false });
-                });
-              });
-          });
-        }
-
-        /** 分批顺序提交；某一批失败就停下，前面已提交的批保留 */
-        function commitAll(branch, msg, entries) {
-          var i = 0, doneBatches = 0;
-          function next() {
-            if (i >= entries.length) return Promise.resolve(doneBatches);
-            var batch = entries.slice(i, i + BATCH_SIZE);
-            i += BATCH_SIZE;
-            return commitBatch(branch, msg, batch).then(function () {
-              doneBatches++;
-              return next();
-            });
-          }
-          return next();
-        }
+        /* 落库不再分批：commitUploads 每层都重建一棵完整 tree，
+           「加分批」反而会让后一批把前一批建好的目录盖掉（见那边的注释）。 */
 
         /** 这一批里「仓库已有、跳过没传」的数量 */
         var skipped = 0;
@@ -5400,7 +5533,14 @@
               throw new Error(r.failed.length + window.I18n.t(' 个文件上传失败：') +
                 (first && first.message ? first.message : window.I18n.t('未知错误')));
             }
-            return commitAll(branch, msg, entries).then(function () {
+            /* 文件都传完了，剩下一段是「建树 + 提交」—— 这段时间不刷进度条，
+               用户会以为卡住了，明确说一句正在进行哪一步 */
+            if (onProgress) {
+              onProgress(items.length, items.length);
+            }
+            var pt = root.querySelector('#uf-progtxt');
+            if (pt) pt.textContent = window.I18n.t('正在整理目录并提交…');
+            return commitUploads(repo, branch, msg, entries).then(function () {
               if (r.failed.length) {
                 /* 提交成功了，但有部分文件没传上去 —— 说清楚，别假装没事 */
                 var pick = hard || r.failed[0].error;
@@ -5416,9 +5556,25 @@
         }
 
         root.querySelector('[data-no]').onclick = function () { UI.closeSheet(); };
-        root.querySelector('[data-yes]').onclick = function () {
+        /* 提交按钮只认一次：连点两下会真发两轮上传 —— 第二轮的文件仓库里可能
+           已经有了，白烧一遍配额，历史里还多出一条空提交 */
+        var submitting = false;
+        var yesBtn = root.querySelector('[data-yes]');
+        yesBtn.onclick = function () {
+          if (submitting) return;
           var dir = root.querySelector('#uf-dir').value.trim().replace(/^\/+|\/+$/g, '');
           var branch = root.querySelector('#uf-branch').value.trim() || repo.default_branch;
+
+          function lock() {
+            submitting = true;
+            yesBtn.disabled = true;
+            yesBtn.style.opacity = '.55';
+          }
+          function unlock() {
+            submitting = false;
+            yesBtn.disabled = false;
+            yesBtn.style.opacity = '';
+          }
 
           /* ═══ 文件夹模式 ═══ */
           if (folder) {
@@ -5428,6 +5584,7 @@
             if (!items.length) return UI.toast(window.I18n.t("文件都超过 25MB，无法上传"));
             var msg = root.querySelector('#uf-msg').value.trim() || 'Add files via upload';
 
+            lock();
             UI.loading(true);
             showProg(0, items.length);
             uploadTree(branch, msg, items, dir, showProg).then(function () {
@@ -5448,7 +5605,14 @@
             }).catch(function (e) {
               UI.loading(false);
               hideProg();
-              /* partial = 部分成功：已经提交的批保留，只是有几个文件没上去。
+              unlock();
+              /* 整批内容和仓库里一模一样：没有东西可提交，这不是失败 */
+              if (e && e.nochange) {
+                UI.closeSheet();
+                UI.toast(window.I18n.t('文件已在仓库里，内容一致，没有改动'));
+                return;
+              }
+              /* partial = 部分成功：已经提交的那批保留，只是有几个文件没上去。
                  这种情况要关掉弹层并刷新 —— 仓库里确实有东西进去了，
                  停在原页面会让人以为全失败了。 */
               if (e && e.partial) {
@@ -5470,6 +5634,7 @@
           if (!msg) msg = 'Add ' + file.name + ' via upload';
           var path = (dir ? dir + '/' : '') + file.name;
 
+          lock();
           UI.loading(true);
           showProg(0, 1);
           var existed = false;
@@ -5544,6 +5709,7 @@
             }).catch(function (e) {
               UI.loading(false);
               hideProg();
+              unlock();
               UI.toast(window.I18n.t('上传失败：') + (e.status === 422 ? window.I18n.t("无写入权限或内容不合法") : e.message));
             });
         };

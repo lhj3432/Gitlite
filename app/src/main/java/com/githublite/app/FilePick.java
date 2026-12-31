@@ -25,8 +25,11 @@ final class FilePick {
     static final int REQ_PICK_FOLDER = 4713;
 
     /** 文件夹上传的文件数上限：防止一个几千文件的目录把 JSON 回执撑爆
-     *  （evaluateJavascript 底层是 Binder IPC，单次事务约 1MB） */
-    static final int MAX_TREE_FILES = 300;
+     *  （evaluateJavascript 底层是 Binder IPC，单次事务约 1MB）。
+     *  600 个 × 约 350 字节（含 content:// uri）≈ 210KB，离上限还有富余；
+     *  ⚠️ 前端 page-repo.js 的 MAX_TREE_FILES 必须与这里一致 —— 它靠这个数
+     *  判断「列表是被截断了」还是「就这么多文件」。 */
+    static final int MAX_TREE_FILES = 600;
 
     /** 目录递归的深度保险：GitHub 仓库本身也没这么深的合理目录 */
     static final int MAX_TREE_DEPTH = 12;
