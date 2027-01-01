@@ -813,6 +813,7 @@
     "删除文件夹": "Delete folder",
     "删除此发布": "Delete this release",
     "删除此文件": "Delete this file",
+    "没有拿到文件的版本号，请刷新后再删": "Couldn't get the file version — refresh and try deleting again",
     "删除评论？": "Delete comment?",
     "参数不对：": "Invalid parameters: ",
     "发布失败：": "Failed to publish: ",

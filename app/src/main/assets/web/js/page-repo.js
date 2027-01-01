@@ -1256,8 +1256,11 @@
     }).then(function () { return out; });
   }
 
-  /** 删单个文件：DELETE /contents/{path}，必须带 sha + message + branch */
+  /** 删单个文件：DELETE /contents/{path}，必须带 sha + message + branch。
+   *  sha 是服务端的并发校验值，给空串它只会回一句 Invalid request ——
+   *  与其让用户对着那句英文发愣，不如在这里就说清「版本号没拿到」。 */
   function deleteFile(repo, fpath, sha, ref, msg) {
+    if (!sha) return Promise.reject(new Error(window.I18n.t('没有拿到文件的版本号，请刷新后再删')));
     return window.API.del('/repos/' + repo.full_name + '/contents/' + encodePath(fpath), {
       message: msg,
       sha: sha,
@@ -1690,6 +1693,21 @@
     });
   }
 
+  /** 删除要用 sha 做并发校验。列表里的行带着它，文件内容页没有 ——
+   *  内容页那条菜单以前传的是空串，DELETE 一律 422，表现就是
+   *  「右上角 ⋯ 里点删除，弹一句看不懂的报错 / 什么也没发生」。
+   *  这里在 sha 缺时现问一次 contents（只为了拿 sha，一个请求）。 */
+  function ensureFileSha(repo, ref, fpath, sha) {
+    if (sha) return Promise.resolve(sha);
+    return window.API.get('/repos/' + repo.full_name + '/contents/' + encodePath(fpath),
+      { ref: ref }, { cache: 0 }).then(function (r) {
+      var d = r && r.data;
+      var got = (d && !Array.isArray(d) && d.sha) || '';
+      if (!got) throw new Error(window.I18n.t('没有拿到文件的版本号，请刷新后再删'));
+      return got;
+    });
+  }
+
   function bindFileLongPress(repo, ref, entries, box) {
     if (!window.UI || typeof window.UI.bindLongPress !== 'function') return;
     var canWrite = window.Session.isLogin && canPush(repo);
@@ -1812,8 +1830,17 @@
       if (k === 'move') return openPathSheet(repo, ref, entry, path, isDir, 'move', o.el);
       if (k === 'del') {
         var p = isDir ? confirmDeleteDir(repo, ref, path, name, o.el)
-                      : confirmDeleteFile(repo, ref, path, o.sha, name, o.el);
-        return p && p.then ? p.then(function () { if (o.onDeleted) o.onDeleted(); }) : p;
+                      : ensureFileSha(repo, ref, path, o.sha).then(function (sha) {
+                          return confirmDeleteFile(repo, ref, path, sha, name, o.el);
+                        }).catch(function (e) {
+                          /* 补 sha 这一步就会失败（文件被删过、路径变了、网络）——
+                             要当场说清，不能让它变成一条没人接的 rejection */
+                          UI.toast(window.I18n.t('删除失败：') + (e && e.message ? e.message : e));
+                          return false;
+                        });
+        /* 只有真删掉了才回调：以前失败（403 分支保护、409 被人先改过）也照样回调，
+           文件内容页于是把用户甩回目录，还看不到失败原因 */
+        return p && p.then ? p.then(function (ok) { if (ok && o.onDeleted) o.onDeleted(); }) : p;
       }
       return null;
     });
@@ -2196,10 +2223,12 @@
               UI.busy(false);
               UI.toast(window.I18n.t('已删除 ') + name);
               if (el && el.parentNode) el.parentNode.removeChild(el);
+              return true;      // 调用方据此决定要不要「从这一页退出去」
             }, function (e) {
               UI.busy(false);
               UI.toast(window.I18n.t('删除失败：') + (e.status === 403 ? window.I18n.t("没有写权限") :
                 e.status === 409 ? window.I18n.t("文件已被改动，请刷新后重试") : e.message));
+              return false;
             });
         });
       });
