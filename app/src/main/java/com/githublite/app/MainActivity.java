@@ -12,6 +12,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.util.Rational;
 import android.window.OnBackInvokedDispatcher;
+import org.json.JSONObject;
 import android.util.Log;
 import android.view.View;
 import android.view.ViewGroup;
@@ -471,6 +472,16 @@ public class MainActivity extends Activity {
                    主界面是 SPA，站内路由走 pushState 不会到这里；到这里的都是
                    真·外部地址（target=_blank、第三方站点、raw 文件等）。 */
                 if (url.startsWith("http://") || url.startsWith("https://")) {
+                    /* GitHub 站内的链接先交回前端：GhLink 认识的直接落在应用内那一页，
+                       不认识的（wiki、discussions、网页版设置）前端会带确认框交系统浏览器。
+                       这是最后一道闸 —— 只要某条渲染路漏了 JS 侧的改址，用户也不会
+                       被莫名其妙踢进浏览器（点 README 里的 issues 链接跳浏览器，
+                       多数人第一反应是「这 App 又坏了」）。 */
+                    if (isGitHubUrl(url) && view != null) {
+                        view.evaluateJavascript(
+                            "try{window.__openGitHubLink(" + JSONObject.quote(url) + ")}catch(e){}", null);
+                        return true;
+                    }
                     openExternal(url);
                     return true;
                 }
@@ -690,6 +701,26 @@ public class MainActivity extends Activity {
             } catch (Exception ignored) {}
             toastTrouble("无法打开链接", Toast.LENGTH_SHORT);
         }
+    }
+
+    /** 是不是 GitHub 自家域名下的地址（站内路由 / 下载 / 头像图片都在这几个域） */
+    private static boolean isGitHubUrl(String url) {
+        if (url == null) return false;
+        String u = url.trim().toLowerCase(java.util.Locale.ROOT);
+        if (u.startsWith("https://") || u.startsWith("http://")) {
+            u = u.substring(u.indexOf("//") + 2);
+        } else {
+            return false;
+        }
+        String host = u;
+        int cut = host.indexOf('/');
+        if (cut >= 0) host = host.substring(0, cut);
+        int q = host.indexOf('?');
+        if (q >= 0) host = host.substring(0, q);
+        return host.equals("github.com") || host.equals("www.github.com")
+            || host.equals("gist.github.com")
+            || host.equals("raw.githubusercontent.com")
+            || host.equals("codeload.github.com");
     }
 
     /** 是不是 http/https 链接（只有这类才该带 CATEGORY_BROWSABLE） */

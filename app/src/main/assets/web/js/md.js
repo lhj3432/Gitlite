@@ -861,29 +861,16 @@
    *   http… → 不许 WebView 自己导航。主帧一导航，SPA 就没了 ——
    *           外链交给系统浏览器，下载直链交给原生下载通道；
    *   mailto 等其他协议放行，原生层认得。 */
-  window.UI.$$('.md a', container).forEach(function (a) {
-    a.onclick = function (e) {
-      var href = a.getAttribute('href') || '';
-      if (href.charAt(0) === '#') {
-        e.preventDefault();
-        if (href.charAt(1) === '/') window.Router.go(href.substring(1));
-        return;
-      }
-      if (/^https?:\/\//i.test(href)) {
-        e.preventDefault();
-        var hit = (window.GhLink && window.GhLink.parse) ? window.GhLink.parse(href) : null;
-        if (hit && hit.kind === 'download' && window.Native && window.Native.downloadFile) {
-          // 来源分类由页面提供（议题 / Release 说明），归档用；落盘仍在同一个目录
-          var cat = (window.Attach && Attach.currentCategory) ? Attach.currentCategory() : '';
-          window.Native.downloadFile(hit.url, hit.name, { headers: window.Native.authHeaders(), category: cat });
-          return;
-        }
-        var u = (hit && hit.kind === 'external') ? hit.url : href;
-        if (window.Native && window.Native.openInApp) window.Native.openInApp(u, 'GitHub');
-        else window.open(u, '_blank');
-      }
-    };
-  });
+  /* 这里**不再**逐元素绑 onclick。
+   *
+   * 以前这里自己有一份分流：`#/` 进路由、下载直链进下载通道、其余交浏览器 ——
+   * 但唯独漏了 hit.kind === 'route' 这一支，于是 README 里
+   * `https://github.com/owner/repo/issues/7` 这种链接点下去照样跳浏览器；
+   * 而且它和 app.js 的全局委托会各跑一遍（一次点击触发两次下载 / 两次确认）。
+   *
+   * 现在统一由 document 上的全局委托 → window.openAnyLink 处理
+   * （站内落站内、下载走下载、其余交系统浏览器并带确认）。
+   * md 正文、议题正文、发布说明、通知列表从此是同一份判断，改一处全生效。 */
   }
 
   var MD = {

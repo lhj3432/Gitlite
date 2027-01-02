@@ -687,18 +687,7 @@
    * 这里再写一套正则迟早两边对不上（同一条链接在首页和正文里去向不同）。
    */
   function openShortcut(hs) {
-    var hit = (window.GhLink && window.GhLink.parse) ? window.GhLink.parse(hs.url) : null;
-    if (hit && hit.kind === 'route') {
-      window.Router.go(hit.path);
-      return;
-    }
-    if (hit && hit.kind === 'download' && window.Native && window.Native.downloadFile) {
-      window.Native.downloadFile(hit.url, hit.name, {
-        headers: window.Native.authHeaders ? window.Native.authHeaders() : null
-      });
-      return;
-    }
-    window.openWeb((hit && hit.url) || hs.url, hs.label);
+    window.openAnyLink(hs.url, hs.label);
   }
 
   function editShortcut(host) {
@@ -1461,7 +1450,7 @@
         return;
       }
       var w = webUrlOfSubject(url, full, type);
-      if (w) { window.openWeb(w); return; }
+      if (w) { window.openAnyLink(w); return; }
       UI.toast(window.I18n.t("打开失败：") + e.message);
     });
   }
@@ -1554,21 +1543,16 @@
     /* ④ 提交 */
     if (d.sha) { window.Router.go('/' + full + '/commit/' + d.sha); return; }
 
-    /* ⑤ 剩下的一律按链接类型分流（站内 / 下载 / 系统浏览器） */
+    /* ⑤ 剩下的一律按链接类型分流（站内 / 下载 / 系统浏览器）——
+       判断只有 openAnyLink 这一份，跟正文里点链接走的是同一条路 */
     if (html) {
-      var hit = (window.GhLink && window.GhLink.parse) ? window.GhLink.parse(html) : null;
-      if (hit && hit.kind === 'route') { window.Router.go(hit.path); return; }
-      if (hit && hit.kind === 'download' && window.Native && window.Native.downloadFile) {
-        window.Native.downloadFile(hit.url, hit.name, {
-          headers: window.Native.authHeaders ? window.Native.authHeaders() : null
-        });
-        return;
-      }
-      window.openWeb((hit && hit.url) || html);
+      window.openAnyLink(html);
       return;
     }
     var w = webUrlOfSubject(url, full, type);
-    if (w) { window.openWeb(w); return; }
+    /* 推出来的都是 github.com 站内地址 → 交给统一入口，能渲染的就在站内渲染；
+       推不出来的（安全告警这类本来没网页页的）仍然走它自己那段 → 外链确认 */
+    if (w) { window.openAnyLink(w); return; }
     UI.toast(window.I18n.t("暂不支持打开该类型"));
   }
 
@@ -2151,7 +2135,7 @@
           '<span class="ol-sub mono">' + U.esc(curHit.sub) + '</span></span>' +
           window.icon('chevron-right', 16) + '</button>' +
           window.I18n.t('<button class="ol-alt" id="olalt">仍然搜索</button>');
-        UI.$('#olgo', wrap).onclick = function () { openHit(curHit); };
+        UI.$('#olgo', wrap).onclick = function () { openHit(curHit, input.value.trim()); };
         /* 「仍然搜索」是给「我确实就想搜这串 URL」留的出口 ——
            默认行为是打开，但把这条路彻底堵死同样不合理。 */
         UI.$('#olalt', wrap).onclick = function () {
@@ -2161,22 +2145,12 @@
         };
       }
 
-      /** 按识别结果执行：跳转 / 系统浏览器 / 下载 */
-      function openHit(hit) {
+      /** 按识别结果执行：站内 / 系统浏览器 / 下载 —— 判断只在 openAnyLink 里有一份。
+       *  传原文而不是 hit：route 类型的 hit 只有内部路径（/owner/repo/issues/7），
+       *  那不是能被 GhLink 认出来的地址，得把用户手里那串原样交给统一入口。 */
+      function openHit(hit, raw) {
         if (!hit) return;
-        if (hit.kind === 'route') { window.Router.go(hit.path); return; }
-        if (hit.kind === 'external') {
-          if (window.Native && window.Native.openInApp) window.Native.openInApp(hit.url, 'GitHub');
-          else window.open(hit.url, '_blank');
-          return;
-        }
-        /* 下载走原生通道而不是丢给浏览器：浏览器的下载管理器受 SAF（分区存储）
-           限制，下完了还得去浏览器里翻；原生这条是 App 自己的下载管理，
-           发布详情页那份 APK 也是这么下的，行为必须一致。
-           认证头照带上 —— 私有仓库的附件、API 给出的直链都需要它。 */
-        if (hit.kind === 'download' && window.Native && window.Native.downloadFile) {
-          window.Native.downloadFile(hit.url, hit.name, { headers: window.Native.authHeaders() });
-        }
+        window.openAnyLink(raw || hit.url || '');
       }
 
       function doSearch(text, keepFocus) {
@@ -2184,7 +2158,7 @@
         /* 链接优先：粘一条链接进来通常是想「打开它」，不是想搜这串 URL。
            命中就走，不写搜索历史 —— 那一长串 https://… 躺在历史里只会碍事。 */
         var hit = window.GhLink ? window.GhLink.parse(text) : null;
-        if (hit) { openHit(hit); return; }
+        if (hit) { openHit(hit, text); return; }
         runSearch(text, keepFocus);
       }
 

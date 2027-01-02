@@ -2628,20 +2628,41 @@
       if (dest) { e.preventDefault(); window.Router.go(dest); }
     }, true);
 
-    // 外链统一交给系统（内置浏览器已移除，网页与非网页 scheme 都走系统）
+    /* 链接点击的唯一出口。
+     *
+     * 以前只拦 a[target="_blank"]，而且一律丢给系统浏览器 —— 于是 README、
+     * 议题正文、发布说明里那些 github.com/owner/repo/... 的链接，明明应用里
+     * 就有那一页，点一下也要跳到浏览器去。现在先问 GhLink：
+     *   站内的        → Router.go，直接落在应用里那一页
+     *   下载直链      → 走下载通道
+     *   应用里没有的  → 系统浏览器（带「打开外部链接？」确认）
+     * 不带 target 的裸 <a href="https://github.com/…"> 同样走这里，
+     * 所有渲染路（Markdown、原生 HTML、翻译回填）共用一份判断。 */
     document.addEventListener('click', function (e) {
-      var a = e.target && e.target.closest ? e.target.closest('a[target="_blank"]') : null;
+      var a = e.target && e.target.closest ? e.target.closest('a[href]') : null;
       if (!a) return;
       /* 正文里的图片让路：GitHub 把上传的截图包在 <a target=_blank> 里，
        * 点图片应该看大图（md.js 绑的），长按才是打开这个链接页。
        * 这里挂在捕获阶段，跑在 img 自己的 onclick 之前 —— 不让路的话
        * 内嵌浏览器直接就开了，「查看大图」永远轮不到出场。 */
       if (e.target.tagName === 'IMG' && e.target.closest('.md')) return;
-      e.preventDefault();
+      /* 已经各自带处理函数的（下载、站内跳转）别再抢一遍 */
+      if (a.hasAttribute('data-dl') || a.hasAttribute('data-go') || a.hasAttribute('data-p')) return;
       var href = a.getAttribute('href') || '';
-      /* 走全应用唯一的外链入口（openWeb → Native.openInApp），这样这里也
-         自动带上「打开外部链接？」的确认，不必各写一份。mailto: / tel: 同理。 */
-      if (/^(https?:|mailto:|tel:)/i.test(href)) window.openWeb(href);
+      if (!href) return;
+      /* 页内锚点（#标题）保持浏览器的默认滚动；#/ 开头的是站内路由 */
+      if (href.charAt(0) === '#') {
+        if (href.charAt(1) === '/' || href.charAt(1) === '!') {
+          e.preventDefault();
+          window.Router.go(href.slice(1));
+        }
+        return;
+      }
+      /* 相对地址（README 里漏网的 x / ./x）由 md.js 的 normalizeLink 补，
+         这里只接「明确的地址」；非网页 scheme 交给系统（mailto: / tel: 等） */
+      if (!/^(https?:|\/\/|mailto:|tel:|sms:|tg:|intent:)/i.test(href)) return;
+      e.preventDefault();
+      window.openAnyLink(href);
     }, true);
 
     // 原生侧触发的刷新/返回

@@ -877,6 +877,58 @@
    * @param title 已不再使用（内置浏览器没了，没有标题栏可写），保留参数位兼容旧调用
    * @param opt   { confirm:false } 跳过「打开外部链接？」确认弹窗
    */
+  /**
+   * 「点了一个链接」的唯一判断 —— 站内落站内，下载走下载，其余交系统浏览器。
+   *
+   * 判据全在 GhLink.parse（纯字符串映射，不碰 DOM）：github.com / gist /
+   * raw.githubusercontent / codeload 的路径它都认识；认不出的（wiki、
+   * discussions、网页版设置）标成 external，交给系统浏览器并带确认。
+   *
+   * 为什么要有这一层、而不在每个渲染处各写一份：README 走 md.js，议题正文
+   * 走 issue-extras，发布说明走 page-detail，通知与搜索结果各是一块 ——
+   * 少改一处，用户就会在那里被丢进浏览器。所有地方都调到这一个函数。
+   *
+   * @returns true 表示这次点击已经被接管
+   */
+  window.openAnyLink = function (href, title, opt) {
+    var h = String(href == null ? '' : href).trim();
+    if (!h) return false;
+    /* 内部路由写法（md.js 已经把认得出的站内链接改成了这个）*/
+    if (h.charAt(0) === '#') {
+      if (h.charAt(1) === '/' || h.charAt(1) === '!') { window.Router.go(h.slice(1)); return true; }
+      return false;                       // 页内锚点，交给默认滚动
+    }
+    /* 协议相对地址（//github.com/x）先补个 https，GhLink 才认 */
+    if (h.slice(0, 2) === '//') h = 'https:' + h;
+    var hit = window.GhLink ? window.GhLink.parse(h) : null;
+    if (hit && hit.kind === 'route' && hit.path) {
+      window.Router.go(hit.path);
+      return true;
+    }
+    if (hit && hit.kind === 'download' && hit.url) {
+      /* releases/download/…、codeload 的源码包：这是要下下来的东西，
+         不该「打开一个二进制页面」。下载器不可用才退回浏览器。 */
+      var nm = hit.name || 'download';
+      if (window.Native && typeof window.Native.downloadFile === 'function' &&
+          window.Native.downloadFile(hit.url, nm, {
+            headers: window.Native.authHeaders ? window.Native.authHeaders() : null,
+            category: 'release'
+          })) {
+        window.UI.toast(window.tf('开始下载 {name}', { name: nm }));
+        return true;
+      }
+    }
+    window.openWeb((hit && hit.kind === 'external' && hit.url) || h, title, opt);
+    return true;
+  };
+
+  /* 原生那层（shouldOverrideUrlLoading）遇到站内链接时把地址丢回来，
+     由这里决定「进应用内还是交浏览器」—— 万一某条渲染路漏了改址，
+     用户也不会被莫名其妙踢进浏览器。 */
+  window.__openGitHubLink = function (href) {
+    return window.openAnyLink(href);
+  };
+
   window.openWeb = function (url, title, opt) {
     if (!url) return;
     if (window.Native && typeof window.Native.openInApp === 'function') {
@@ -1937,7 +1989,7 @@
      * 拿输出的哈希对「设置 → 关于 → 源码指纹」里显示的那串，
      * 一致就说明手上的包确实来自这份源码。
      */
-    SRC_SHA256: '6318c2a86301382dff9163358684cf61ea7356898ce4106d3a4712cff66ae7e4'
+    SRC_SHA256: '2ca7becd5527acbb1b3f394b8006f03b3510d89a9da245e13d46b3131e1f40a8'
   };
 
   window.API = API;

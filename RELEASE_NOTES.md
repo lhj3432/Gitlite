@@ -1,3 +1,49 @@
+# GitLite v1.4.26（指向 GitHub 站内的链接，一律在应用内打开）
+
+> 版本 1.4.26 / 1004026。修的是「README 里点一条议题 / 一个目录 / 一份文件，跳进了
+> 系统浏览器 —— 还得重新登录一遍」。
+
+## 一、三个漏点
+
+1. **裸链接没人拦**：全局点击委托只认 `a[target="_blank"]`。README 里 `<a href="https://github.com/…">`
+   不带 target，走 WebView 默认导航 → 原生 `shouldOverrideUrlLoading` 一律交系统浏览器
+   （而且不问一声）。
+2. **md.js 自己那份分流漏了站内这一支**：`.md a` 的 onclick 只处理 external / download，
+   `hit.kind === 'route'` 落到「按原地址打开」，于是 `github.com/o/r/issues/7` 被送进浏览器。
+3. **同一个点击跑两遍**：那份 onclick 和全局委托各分流一次，一次点击触发两次下载。
+
+## 二、改法：一个入口，一个判断
+
+新增 `window.openAnyLink(href, title, opt)`（`api.js`）：
+- `#/…` → 直接进路由；`//xx` 补成 `https://`
+- 交给 `GhLink.parse`：`route` 进站内路由、`download` 走原生下载（带认证头）、
+  `external` 或认不出来 → 弹确认后交系统浏览器
+
+然后所有分流点都收口到它：
+
+| 位置 | 原来 | 现在 |
+| --- | --- | --- |
+| `app.js` 全局委托 | 只拦 `a[target="_blank"]` | 拦所有 `a[href]`（跳过 `data-dl`/`data-go`/`data-p`、`.md` 里的图片、`#` 锚点） |
+| `md.js` | `.md a` 自带走一份分流 | 整块删除（含重复触发下载的那条） |
+| `page-home.js` 搜索框建议 | 三支各写一遍 | `openHit(hit, raw)` → `openAnyLink` |
+| `page-home.js` 通知点击第 ⑤ 段 | 同上 | `openAnyLink` |
+| `page-home.js` 首页快捷按钮 | 同上 | 一行 |
+| `page-home.js` 通知兜底（详情读失败 / 推网页地址） | `openWeb` | `openAnyLink` |
+| `MainActivity` | 站内地址直接 `openExternal` | 新增 `isGitHubUrl` + `evaluateJavascript` 回投 `__openGitHubLink`，作为最后一道闸 |
+
+讨论（`/discussions/`）站内本来没有页面，仍旧走外链确认 —— 与之前一致。
+
+## 三、验收
+
+- `_tshot/readme-links.js`（README 五来源）：议题 → `#/me/r1/issues/7`、相对路径 →
+  `#/me/r1/blob/main/docs/a.md`、wiki 弹确认后开一次、APK 只下载 **1** 次（重复已消）、
+  原生 HTML 写的 `/pulls` → `#/me/r1/pulls`。
+- `_tshot/ghlink-open.js`（裸 `<a>` 六场景）：route / blob / tap / external / download / 锚点全对。
+- `_tshot/home-links.js`：搜索框粘链接 → `#/me/r1/issues/9`；通知列表点议题 → `#/me/r1/issues/5`，全程 0 次浏览器。
+- `ui11.js` 八页冒烟 `bad: 0` / `ERR: []`；`rename-dir` / `del-dir` / `file-del` 回归全绿。
+
+---
+
 # GitLite v1.4.25（文件详情页右上角 ⋯ 里的删除，终于能用）
 
 > 版本 1.4.25 / 1004025。修的是「在文件内容页点 ⋯ → 删除此文件，只弹一句看不懂的
