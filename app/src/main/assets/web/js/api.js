@@ -902,6 +902,8 @@
     if (h.slice(0, 2) === '//') h = 'https:' + h;
     var hit = window.GhLink ? window.GhLink.parse(h) : null;
     if (hit && hit.kind === 'route' && hit.path) {
+      /* note：这一页站内没有，退到了上一级（见 ghlink.js 的 NO_PAGE_SUB） */
+      if (hit.note && window.UI && window.UI.toast) window.UI.toast(hit.note);
       window.Router.go(hit.path);
       return true;
     }
@@ -1989,7 +1991,7 @@
      * 拿输出的哈希对「设置 → 关于 → 源码指纹」里显示的那串，
      * 一致就说明手上的包确实来自这份源码。
      */
-    SRC_SHA256: '2ca7becd5527acbb1b3f394b8006f03b3510d89a9da245e13d46b3131e1f40a8'
+    SRC_SHA256: '23e57b566b062514a56765fbf9a683bbdc91a3b78eebdefaf844083051c5dfc5'
   };
 
   window.API = API;

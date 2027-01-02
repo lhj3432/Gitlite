@@ -49,6 +49,15 @@
      查询串和锚点一律丢弃：utm 参数、?tab=readme、#issuecomment-xxx 都不影响去向。 */
   var URL_RE = /^(?:https?:\/\/)?(?:www\.)?(github\.com|gist\.github\.com|raw\.githubusercontent\.com|codeload\.github\.com)((?:\/[^?#\s]*)?)(?:[?#].*)?$/i;
 
+  /* 仓库之下「确实有这个页面、但 App 里没有对应视图」的子路径。
+     命中就落到仓库主页（附一句说明），不再把人踢进浏览器。 */
+  var NO_PAGE_SUB = {
+    wiki: 1, discussions: 1, projects: 1, compare: 1, network: 1, pulse: 1,
+    graphs: 1, community: 1, activity: 1, deployments: 1, packages: 1,
+    sponsors: 1, codespaces: 1, webhooks: 1, rules: 1, insights: 1,
+    traffic: 1, security: 1, advisories: 1, 'dependency-graph': 1
+  };
+
   var IS_HEXish = /^[0-9a-f]{20,40}$/i;
 
   function safeDecode(s) {
@@ -145,17 +154,18 @@
         (kind === 'blob' ? window.I18n.t('打开文件 ') : window.I18n.t('打开目录 ')) + short(name, 24));
     }
 
-    /* ---- 议题 / 拉取请求 ---- */
-    if (sub === 'issues' || sub === 'pull') {
+    /* ---- 议题 / 拉取请求 ----
+       网页上单条 PR 有两个写法：/pull/12 和 /pulls/12（列表页点进去就是后者），
+       两个都进同一页 —— 以前只认 /pull/12，/pulls/12 被降级成列表页。 */
+    if (sub === 'issues' || sub === 'pull' || sub === 'pulls') {
       if (/^\d+$/.test(rest[0] || '')) {
-        return out(base + '/' + sub + '/' + rest[0],
+        return out(base + '/' + (sub === 'issues' ? 'issues' : 'pull') + '/' + rest[0],
           (sub === 'issues' ? window.I18n.t('打开议题 #') : window.I18n.t('打开拉取请求 #')) + rest[0]);
       }
       // /issues/new、/issues?q=…、光秃秃的 /issues：都落到列表那一页
       return out(base + '/' + (sub === 'issues' ? 'issues' : 'pulls'),
         window.I18n.t('打开') + (sub === 'issues' ? window.I18n.t('议题') : window.I18n.t('拉取请求')) + window.I18n.t('列表'));
     }
-    if (sub === 'pulls') return out(base + '/pulls', window.I18n.t('打开拉取请求列表'));
 
     /* ---- 发布 ----
        tag 走查询参数（?tag=）而不是第 4 段：
@@ -183,6 +193,21 @@
       return out(base + '/releases', window.I18n.t('打开发布列表'));
     }
 
+    /* ---- /owner/repo/latest ----
+       GitHub 上这是「最新一次发布」的短地址（README 里常见写法：「下载最新版」）。
+       以前它不在任何一支里，被当成认不出的地址丢给系统浏览器 —— 明明是站内页。 */
+    if (sub === 'latest') return out(base + '/releases', window.I18n.t('打开最新发布'));
+
+    /* ---- /owner/repo/archive/refs/heads/main.zip ----
+       网页上的「Download ZIP」：要的是文件，不是页面。 */
+    if (sub === 'archive' && rest.length) {
+      var af = rest[rest.length - 1];
+      return {
+        kind: 'download', url: '', name: repo + '-' + af,
+        label: window.I18n.t('下载源码包 ') + short(af, 24), sub: short(url, 40)
+      };
+    }
+
     /* ---- 提交 / Actions ---- */
     if (sub === 'commit' && rest[0]) {
       return out(base + '/commit/' + encodeURIComponent(rest[0]),
@@ -202,8 +227,21 @@
     /* ---- 其余 tab ---- */
     if (REPO_TABS[sub]) return out(base + '/' + sub, window.I18n.t('打开仓库 ') + short(owner + '/' + repo, 24));
 
-    /* wiki、discussions、projects、compare、security、graph、pulse…
-       App 里没有对应页面，别硬塞。 */
+    /* wiki、discussions、projects、compare、network、pulse、graphs…
+       这些**确实是这个仓库的站内页**，只是 App 里没有对应视图。
+       以前一律丢系统浏览器，用户在 README 里点一条 wiki 就被踢出应用、还得重新登录。
+       现在落到仓库主页并说明一句；真要那一页，从仓库页顶部的「在浏览器打开」走。
+       只限已知的这些子页 —— 纯粹瞎写的路径仍然交给浏览器，不猜。 */
+    if (NO_PAGE_SUB[sub]) {
+      return {
+        kind: 'route', path: base,
+        label: window.I18n.t('打开仓库 ') + owner + '/' + repo,
+        sub: short(url, 40),
+        note: window.tf('站内暂无「{name}」页，已打开仓库', { name: sub })
+      };
+    }
+
+    /* 剩下认不出的：宁可不猜，交浏览器 */
     return {
       kind: 'external', url: 'https://github.com' + joinPath(segs),
       label: window.I18n.t('用系统浏览器打开'), sub: short(url, 40)

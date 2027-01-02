@@ -1,3 +1,47 @@
+# GitLite v1.4.27（README 里那条「下载最新版」不再跳浏览器）
+
+> 版本 1.4.27 / 1004027。1.4.26 把站内链接收口到一个入口之后，还剩一类别名地址
+> 没被认出来 —— 典型的 `github.com/<owner>/<repo>/latest`。
+
+## 一、为什么 `…/latest` 会弹「打开外部链接」
+
+`ghlink.js` 的 `repoLevel` 只认固定那几个子页（tree / blob / issues / pull /
+releases / commits / actions / 标签页）。`latest` 不在里面，一路落到末尾那条
+「认不出来 → external」，于是 1.4.26 的统一入口规规矩矩地弹确认、交系统浏览器。
+链接本身是站内的，但它是个**别名**（GitHub 上等价于「最新一次发布」）。
+
+## 二、本次补齐的别名与降级
+
+1. `…/<repo>/latest` → 仓库的发布页（列表按时间倒序，第一条就是最新）。
+2. `…/<repo>/pulls/12` → 单条 PR 页。网页上 PR 有两个写法，以前只认 `/pull/12`，
+   `/pulls/12` 被降级成列表页。
+3. `…/<repo>/archive/refs/heads/main.zip` → 走下载通道（网页「Download ZIP」）。
+4. `…/<repo>/wiki`、`/discussions`、`/projects`、`/compare`、`/network`、`/pulse`、
+   `/graphs`、`/security`、`/packages`、`/community`、`/activity` 等
+   **确实是这个仓库的站内页、但 App 里没有对应视图**的路径：落到仓库主页，
+   并 toast 一句「站内暂无「wiki」页，已打开仓库」—— 不再把人踢进浏览器重新登录。
+   真要那一页，从仓库页顶部的「在浏览器打开」走。
+5. 白名单之外、纯粹认不出的路径仍然交给浏览器 —— 不猜。
+
+## 三、验收
+
+`_tshot/readme-links.js`（README 七来源，新增 latest 与 pulls/12）：
+
+| 链接 | 去向 | 浏览器 |
+| --- | --- | --- |
+| `/issues/7` | `#/me/r1/issues/7` | 0 |
+| `docs/a.md` | `#/me/r1/blob/main/docs/a.md` | 0 |
+| `/wiki/Home` | `#/me/r1` + 提示 | 0（原为确认后开浏览器） |
+| `/releases/download/v1/x.apk` | 下载 1 次 | 0 |
+| 原生 HTML `/pulls` | `#/me/r1/pulls` | 0 |
+| `/latest` | `#/me/r1/releases` | 0 |
+| `/pulls/12` | `#/me/r1/pull/12` | 0 |
+
+`_tshot/ghlink-open.js`（裸 `<a>` 七场景）：wiki 落站内 0 次浏览器，`not-a-page`
+仍确认后交浏览器 1 次，其余不变。`ui11.js` 八页冒烟 `bad: 0` / `ERR: []`。
+
+---
+
 # GitLite v1.4.26（指向 GitHub 站内的链接，一律在应用内打开）
 
 > 版本 1.4.26 / 1004026。修的是「README 里点一条议题 / 一个目录 / 一份文件，跳进了
